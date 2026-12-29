@@ -1,0 +1,45 @@
+# Product identity. Every displayed string (app name, About, branding files) is generated from
+# this file by branding/generate.sh; nothing else hard-codes the product name.
+#
+# "GeoSpoof Browser" is a working name (the maintainer's open decision, docs/decisions.md). Internal
+# identifiers use the company name, not the product name, so a rename changes display strings
+# only. The name must be final before the first public release.
+
+[display]
+name = "GeoSpoof Browser"
+short_name = "GeoSpoof"
+vendor = "GeoSpoof LLC"
+
+[identifiers]
+# --with-app-name: the binary and internal app name.
+app_name = "geospoof"
+# --with-distribution-id
+distribution_id = "com.geospoof"
+# macOS CFBundleIdentifier
+bundle_id = "com.geospoof.browser"
+# Profile folder name (under ~/Library/Application Support/ on macOS). Step 4b confirms which
+# build variable Firefox derives this from on ESR 153.
+profile_dir = "GeoSpoof"
+
+[release]
+# GeoSpoof Browser's own release, shown in About ("0.1 beta · 153.9.0esr") and as the update's
+# displayVersion. Firefox's version stays Mozilla's (config/upstream.toml), so the user agent and
+# add-on compatibility match stock ESR (docs/decisions.md, "Releases are labelled 0.1 beta;
+# Firefox's version stays Mozilla's").
+version = "0.1"
+label = "0.1 beta"
+# Our respin number for the same Firefox version, in tags: browser-v153.9.0esr-<number>.
+number = 1
+# Mozilla's ESR builds use the esr channel; stock ESR is the oracle. Only the release build has
+# the updater (mozconfigs/macos-release.mozconfig); development builds use --disable-updater.
+update_channel = "esr"
+# The updater refuses a MAR whose channel id isn't this one (ACCEPTED_MAR_CHANNEL_IDS).
+mar_channel_id = "geospoof-browser-esr"
+# application.ini's [AppUpdate] URL (product patch B10). A static feed keyed by build id: each
+# release writes an update.xml for every earlier build id (scripts/update-feed.sh).
+update_url = "https://cdn.geospoof.com/browser/update/%CHANNEL%/%BUILD_TARGET%/%BUILD_ID%/update.xml"
+# Where the DMG, MARs and source archives are published.
+download_base_url = "https://cdn.geospoof.com/browser/releases"
+[apple]
+# The Developer ID team the release is signed and notarized with (scripts/release.sh).
+team_id = "9445Q654K8"

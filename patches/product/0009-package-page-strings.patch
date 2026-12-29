@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 13:42:21 -0500
+Subject: [PATCH] [product] Package Mozilla's localizations of page-visible
+ strings
+
+GeoSpoof-Patch: product/0009-package-page-strings
+Why: a page reads strings the browser writes (validationMessage, form labels, image document
+ titles, XML parse errors, the XSLT error and XML pretty-print text), and Mozilla's Japanese and
+ French builds write them in their language where this build writes English (measured:
+ language-parity, 2026-12-28). Engine patches E8 and E13 pick them in a document's strings
+ locale, so the build carries them: dom/locales/moz.build includes page-l10n.mozbuild, which
+ scripts/prepare-tree.sh generates from Mozilla's signed macOS langpacks, and the package
+ manifest ships resource://gre/res/page-l10n/<locale>/. Pages can't load these files
+ (resource://gre/ isn't content-accessible; stock-parity checks).
+Upstream: none
+Tests: browser/components/geospoof/test/xpcshell/test_geospoof_page_l10n.js
+Leak-matrix: browser-strings-properties
+---
+ browser/installer/package-manifest.in | 1 +
+ dom/locales/moz.build                 | 6 ++++++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/browser/installer/package-manifest.in b/browser/installer/package-manifest.in
+index 5936f8a..33b8e0b 100644
+--- a/browser/installer/package-manifest.in
++++ b/browser/installer/package-manifest.in
+@@ -330,6 +330,7 @@
+ @RESPATH@/res/locale/layout/xmlparser.properties
+ @RESPATH@/res/locale/dom/dom.properties
+ @RESPATH@/res/locale/necko/necko.properties
++@RESPATH@/res/page-l10n/*
+ #ifdef XP_MACOSX
+ @RESPATH@/res/MainMenu.nib/
+ #endif
+diff --git a/dom/locales/moz.build b/dom/locales/moz.build
+index 8900136..4e71a65 100644
+--- a/dom/locales/moz.build
++++ b/dom/locales/moz.build
+@@ -58,3 +58,9 @@ RESOURCE_FILES.locale.layout += [
+ RESOURCE_FILES.locale.dom += [
+     "en-US/chrome/dom/dom.properties",
+ ]
++
++# Mozilla's localizations of the strings above that pages can read, and of the Fluent files
++# dom/xslt.ftl and dom/XMLPrettyPrint.ftl, for a document whose language override names a
++# strings locale (engine patches E8, E13): resource://gre/res/page-l10n/<locale>/. GeoSpoof
++# Browser's scripts/prepare-tree.sh generates the directory from Mozilla's signed langpacks.
++include("page-l10n/page-l10n.mozbuild")

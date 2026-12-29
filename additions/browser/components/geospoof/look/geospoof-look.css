@@ -1,0 +1,56 @@
+/* GeoSpoof Browser's look, approved by the maintainer on 2026-12-28 (docs/decisions.md, "The look is
+ * WaveFox's attached tabs with Lepton's icons, built in").
+ *
+ * Third-party code, kept whole and unchanged except where listed below:
+ * - WaveFox v1.99.153 (commit cdb4d9c), https://github.com/QNetITQ/WaveFox,
+ *   MIT, Copyright (c) 2021 QNetITQ. The licence is LICENSE-WaveFox beside this file. This file
+ *   is WaveFox's userChrome.css cut down to the modules below, and modules/ holds them.
+ * - Lepton (Firefox-UI-Fix) icons and their stylesheet, https://github.com/black7375/Firefox-UI-Fix,
+ *   as bundled in that WaveFox commit, MPL-2.0 (modules/general_styles/Firefox-UI-Fix/icons/,
+ *   LICENSE there).
+ *
+ * GeoSpoof's changes:
+ * - Only the modules the approved settings use are kept: the transparency modules (Windows and
+ *   Linux only), firefox-csshacks' iconized menus (WaveFox.Icons 1; ours is 2), the floating-tab
+ *   modules (wavefox_web_page, wavefox_one_line, wavefox_tabs_below_url: every rule in them sits
+ *   under a pref the approved settings don't set) and all of vertical_tabs/ are left out, and so
+ *   are the Lepton icons no kept stylesheet names.
+ * - wavefox_tab_shadows.css: shadow saturation 11% in light mode and 45% in dark (upstream 25% and
+ *   100%), as approved.
+ * - A page gets exactly the size it has without the look (look-size in the leak suite, and
+ *   browser_geospoof_look.js), which needed two changes, both measured on 2026-12-29:
+ *   wavefox_tabs.css no longer sets the tab height for each density (compact was 3px shorter),
+ *   and the drag space above the tabs applies in full screen too
+ *   (WaveFox.HorizontalTabs.AttachedTabs.DragSpace 3 instead of the approved 2; with 2 a
+ *   full-screen page was 8px taller). Normal and maximized windows look as approved.
+ * - Popup panels get 22px corners and a thin border (the last rule below), approved from a mock-up
+ *   on 2026-12-29.
+ * - Installed in the browser, not in a profile's chrome folder: GeoSpoofLook.sys.mjs adds this
+ *   sheet to each browser window as a user sheet, the origin userChrome.css has, only while
+ *   geospoof.look.enabled is true, vertical tabs are off and a built-in theme is active. The
+ *   settings are default prefs in branding/geospoof-prefs.js.
+ */
+@layer BasicPriority, HighPriority, VeryHighPriority;
+/* ---------- General styles ---------- */
+@import "modules/general_styles/wavefox_toolbar.css"                   layer(BasicPriority); /* supports() -moz-pref("", false) */
+@import "modules/general_styles/Firefox-UI-Fix/icons/Firefox-UI-Fix_icons.css"      layer(BasicPriority) /* supports() */ -moz-pref("WaveFox.Icons", 2);
+/* ---------- Horizontal tabs ---------- */
+@import "modules/horizontal_tabs/wavefox_tabs.css"                      layer(BasicPriority) /* supports() */ -moz-pref("sidebar.verticalTabs", false);
+@import "modules/horizontal_tabs/wavefox_tab_media_icons_and_text.css"  layer(BasicPriority) /* supports() */ -moz-pref("sidebar.verticalTabs", false);
+@import "modules/horizontal_tabs/wavefox_toolbar_buttons.css"           layer(BasicPriority) /* supports() */ -moz-pref("sidebar.verticalTabs", false);
+@import "modules/horizontal_tabs/wavefox_tab_separators.css"            layer(BasicPriority) /* supports() */ -moz-pref("sidebar.verticalTabs", false);
+@import "modules/horizontal_tabs/wavefox_tab_shadows.css"               layer(BasicPriority) /* supports() */ -moz-pref("sidebar.verticalTabs", false);
+@import "modules/horizontal_tabs/wavefox_drag_space.css"                layer(BasicPriority) /* supports() */ -moz-pref("sidebar.verticalTabs", false);
+/* ---------- GeoSpoof Browser: panels ---------- */
+/* Approved by the maintainer from a mock-up on 2026-12-29: popup panels (the ☰ menu, extension
+ * popups and the other toolbar panels, all panel[type="arrow"]) get rounder corners and a visible
+ * thin border. Right-click menus are menupopups and stay native macOS menus. A theme that sets
+ * its own popup border colour (popup_border, which LightweightThemeConsumer writes on the root
+ * as an inline --panel-border-color) keeps it. !important because this is a user sheet, which
+ * loses to the browser's own (author) rules otherwise. */
+panel[type="arrow"] {
+  --panel-border-radius: 22px !important;
+}
+:root:not([style*="--panel-border-color"]) panel[type="arrow"] {
+  --panel-border-color: color-mix(in srgb, light-dark(black, white) 45%, transparent) !important;
+}

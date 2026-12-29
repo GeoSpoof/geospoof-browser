@@ -1,0 +1,767 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 17:18:07 -0500
+Subject: [PATCH] [engine] Fluent strings pages can read follow the language
+ override's strings locale
+
+GeoSpoof-Patch: engine/0013-fluent-page-strings
+Why: the error document of an XML file whose stylesheet can't be used (dom/xslt.ftl) and the
+ header of an unstyled XML document's pretty-print view (dom/XMLPrettyPrint.ftl) came from the
+ app's language whatever the tab's language override said; Mozilla's Japanese and French builds
+ write them in their language, and mark the header with their locale, so it is laid out with
+ that language's font prefs (measured: language-parity, 2026-12-28, browser-strings-fluent).
+ With a strings locale (E8's third part), the XSLT processor and the pretty printer now take
+ them from a registry of their own (L10nRegistry::GetPageStrings): one per process, created
+ lazily, holding the copy of that locale packaged at resource://gre/res/page-l10n/<locale>/
+ (product patch B9) and the app's own strings as fallback. It is never the global registry,
+ so the app's available locales and its locale don't change. A DOMLocalization created with
+ such a registry gives its roots that locale's lang and dir instead of the app's.
+ GetPageStringsBundle's locale lookup becomes nsContentUtils::GetPageStringsLocale, shared by
+ both. One tag, two parts, an unpackaged strings part and Resist Fingerprinting keep today's
+ behaviour.
+Upstream: none
+Tests: dom/base/test/browser_geospoof_fluent_strings.js
+Leak-matrix: browser-strings-fluent
+---
+ dom/base/nsContentUtils.cpp                   |  81 ++++++----
+ dom/base/nsContentUtils.h                     |   6 +
+ dom/base/test/browser.toml                    |   6 +
+ .../test/browser_geospoof_fluent_strings.js   | 150 ++++++++++++++++++
+ dom/base/test/file_geospoof_unstyled.xml      |   2 +
+ dom/base/test/file_geospoof_xslt_error.xml    |   3 +
+ dom/l10n/DOMLocalization.cpp                  |  30 ++--
+ dom/l10n/DOMLocalization.h                    |  11 +-
+ dom/l10n/DocumentL10n.cpp                     |  13 +-
+ dom/l10n/DocumentL10n.h                       |   8 +-
+ dom/xml/nsXMLPrettyPrinter.cpp                |   7 +-
+ dom/xslt/xslt/txMozillaXSLTProcessor.cpp      |   7 +
+ intl/l10n/L10nRegistry.cpp                    |  60 +++++++
+ intl/l10n/L10nRegistry.h                      |  14 ++
+ intl/l10n/Localization.cpp                    |  16 +-
+ intl/l10n/Localization.h                      |   9 +-
+ 16 files changed, 357 insertions(+), 66 deletions(-)
+ create mode 100644 dom/base/test/browser_geospoof_fluent_strings.js
+ create mode 100644 dom/base/test/file_geospoof_unstyled.xml
+ create mode 100644 dom/base/test/file_geospoof_xslt_error.xml
+
+diff --git a/dom/base/nsContentUtils.cpp b/dom/base/nsContentUtils.cpp
+index 0c2de77..45130bf 100644
+--- a/dom/base/nsContentUtils.cpp
++++ b/dom/base/nsContentUtils.cpp
+@@ -5336,12 +5336,38 @@ nsresult nsContentUtils::GetMaybeLocalizedString(PropertiesFile aFile,
+   return FormatMaybeLocalizedString(aFile, aKey, aDocument, {}, aResult);
+ }
+ 
+-/* static */
+-nsIStringBundle* nsContentUtils::GetPageStringsBundle(Document* aDocument,
+-                                                      const char* aPath) {
++// A page-strings bundle by URL, loaded once; null for one that didn't load.
++static nsIStringBundle* LoadPageStringsBundle(const nsACString& aURL) {
++  if (!sPageStringBundles) {
++    sPageStringBundles =
++        new nsTHashMap<nsCStringHashKey, nsCOMPtr<nsIStringBundle>>();
++  }
++  return sPageStringBundles
++      ->LookupOrInsertWith(aURL,
++                           [&]() -> nsCOMPtr<nsIStringBundle> {
++                             nsCOMPtr<nsIStringBundleService> service =
++                                 components::StringBundle::Service();
++                             nsCOMPtr<nsIStringBundle> bundle;
++                             nsCOMPtr<nsISimpleEnumerator> strings;
++                             if (!service ||
++                                 NS_FAILED(service->CreateBundle(
++                                     PromiseFlatCString(aURL).get(),
++                                     getter_AddRefs(bundle))) ||
++                                 NS_FAILED(bundle->GetSimpleEnumeration(
++                                     getter_AddRefs(strings)))) {
++                               return nullptr;
++                             }
++                             return bundle;
++                           })
++      .get();
++}
++
++/* static */
++nsAutoCString nsContentUtils::GetPageStringsLocale(Document* aDocument) {
++  nsAutoCString locale;
+   if (!aDocument || !NS_IsMainThread() ||
+       ShouldResistFingerprinting(aDocument, RFPTarget::JSLocale)) {
+-    return nullptr;
++    return locale;
+   }
+   BrowsingContext* bc = aDocument->GetBrowsingContext();
+   if (!bc) {
+@@ -5350,50 +5376,35 @@ nsIStringBundle* nsContentUtils::GetPageStringsBundle(Document* aDocument,
+     bc = window ? window->GetBrowsingContext() : nullptr;
+   }
+   if (!bc) {
+-    return nullptr;
++    return locale;
+   }
+-  const nsAutoCString locale =
+-      LanguageOverrideStrings(bc->Top()->GetLanguageOverride());
++  locale = LanguageOverrideStrings(bc->Top()->GetLanguageOverride());
+   if (locale.IsEmpty()) {
+-    return nullptr;
+-  }
+-  if (!sPageStringBundles) {
+-    sPageStringBundles =
+-        new nsTHashMap<nsCStringHashKey, nsCOMPtr<nsIStringBundle>>();
++    return locale;
+   }
+-  auto load = [](const nsACString& aURL) -> nsIStringBundle* {
+-    return sPageStringBundles
+-        ->LookupOrInsertWith(aURL,
+-                             [&]() -> nsCOMPtr<nsIStringBundle> {
+-                               nsCOMPtr<nsIStringBundleService> service =
+-                                   components::StringBundle::Service();
+-                               nsCOMPtr<nsIStringBundle> bundle;
+-                               nsCOMPtr<nsISimpleEnumerator> strings;
+-                               if (!service ||
+-                                   NS_FAILED(service->CreateBundle(
+-                                       PromiseFlatCString(aURL).get(),
+-                                       getter_AddRefs(bundle))) ||
+-                                   NS_FAILED(bundle->GetSimpleEnumeration(
+-                                       getter_AddRefs(strings)))) {
+-                                 return nullptr;
+-                               }
+-                               return bundle;
+-                             })
+-        .get();
+-  };
+   // Only a packaged locale is loaded: locales.properties lists them, because
+   // a missing resource: file is a crash in automation (CheckForBrokenChromeURL).
+-  nsIStringBundle* index =
+-      load("resource://gre/res/page-l10n/locales.properties"_ns);
++  nsIStringBundle* index = LoadPageStringsBundle(
++      "resource://gre/res/page-l10n/locales.properties"_ns);
+   nsAutoString packaged;
+   if (!index || NS_FAILED(index->GetStringFromName(locale.get(), packaged))) {
++    locale.Truncate();
++  }
++  return locale;
++}
++
++/* static */
++nsIStringBundle* nsContentUtils::GetPageStringsBundle(Document* aDocument,
++                                                      const char* aPath) {
++  const nsAutoCString locale = GetPageStringsLocale(aDocument);
++  if (locale.IsEmpty()) {
+     return nullptr;
+   }
+   nsAutoCString url("resource://gre/res/page-l10n/"_ns);
+   url.Append(locale);
+   url.Append('/');
+   url.Append(aPath);
+-  return load(url);
++  return LoadPageStringsBundle(url);
+ }
+ 
+ /* static */
+diff --git a/dom/base/nsContentUtils.h b/dom/base/nsContentUtils.h
+index 21a9880..01eb34d 100644
+--- a/dom/base/nsContentUtils.h
++++ b/dom/base/nsContentUtils.h
+@@ -1534,6 +1534,12 @@ class nsContentUtils {
+   static nsIStringBundle* GetPageStringsBundle(Document* aDocument,
+                                                const char* aPath);
+ 
++  /**
++   * The strings locale GetPageStringsBundle reads aDocument's strings in
++   * ("ja-JP-mac"), or empty when it would return null for every file.
++   */
++  static nsAutoCString GetPageStringsLocale(Document* aDocument);
++
+   /**
+    * Returns true if aDocument is a chrome document
+    */
+diff --git a/dom/base/test/browser.toml b/dom/base/test/browser.toml
+index c9072fb..70b9272 100644
+--- a/dom/base/test/browser.toml
++++ b/dom/base/test/browser.toml
+@@ -314,3 +314,9 @@ support-files = ["file_geospoof_echo_headers.sjs"]
+ ["browser_geospoof_page_strings.js"]
+ 
+ ["browser_geospoof_widget_locale.js"]
++
++["browser_geospoof_fluent_strings.js"]
++support-files = [
++  "file_geospoof_unstyled.xml",
++  "file_geospoof_xslt_error.xml",
++]
+diff --git a/dom/base/test/browser_geospoof_fluent_strings.js b/dom/base/test/browser_geospoof_fluent_strings.js
+new file mode 100644
+index 0000000..c3445f8
+--- /dev/null
++++ b/dom/base/test/browser_geospoof_fluent_strings.js
+@@ -0,0 +1,150 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// The Fluent strings a page can read follow the strings locale of the
++// language override ("ja-JP|ja,en-US,en|ja-JP-mac"), as Mozilla's build in
++// that language writes them: the error document of an XML file whose
++// stylesheet can't be used (dom/xslt.ftl) and the header of an unstyled XML
++// document's pretty-print view (dom/XMLPrettyPrint.ftl). They come from the
++// copy packaged at resource://gre/res/page-l10n/<locale>/ through a registry of
++// their own, so the app's available locales and its locale don't change. Two
++// parts, one tag and Resist Fingerprinting keep the app's strings.
++
++const PAGE = "https://example.com/browser/dom/base/test/dummy.html";
++const DIR = "https://example.com/browser/dom/base/test/";
++const STRINGS = "resource://gre/res/page-l10n/ja-JP-mac/";
++
++function japanese(resource) {
++  const registry = new L10nRegistry();
++  registry.registerSources([
++    new L10nFileSource("geospoof-test-ja", "app", ["ja-JP-mac"], STRINGS),
++  ]);
++  return new Localization([resource], true, registry, ["ja-JP-macos"]);
++}
++
++function locales() {
++  return {
++    available: Services.locale.availableLocales.join(","),
++    app: Services.locale.appLocaleAsBCP47,
++  };
++}
++
++function read(browser) {
++  return SpecialPowers.spawn(browser, [DIR], async dir => {
++    const framed = (src, readDoc) =>
++      new Promise(resolve => {
++        const frame = content.document.createElement("iframe");
++        frame.onload = () =>
++          content.setTimeout(() => {
++            const value = readDoc(frame.contentDocument);
++            frame.remove();
++            resolve(value);
++          }, 300);
++        frame.src = dir + src;
++        content.document.body.append(frame);
++      });
++    return {
++      xsltError: await framed(
++        "file_geospoof_xslt_error.xml",
++        doc => doc.documentElement.firstChild.data
++      ),
++      prettyPrint: await framed("file_geospoof_unstyled.xml", doc => {
++        const header =
++          doc.documentElement.openOrClosedShadowRoot.getElementById("header");
++        return { text: header.textContent.trim(), lang: header.lang };
++      }),
++      // A content process's LocaleService has no availableLocales (only the
++      // parent's, which the test checks there); its app locales are its own.
++      locales: {
++        app: Services.locale.appLocalesAsBCP47.join(","),
++        regional: Services.locale.regionalPrefsLocales.join(","),
++      },
++    };
++  });
++}
++
++add_task(async function test_fluent_strings_follow_the_strings_locale() {
++  const xslt = japanese("dom/xslt.ftl");
++  // The text before the error's own message ("Error loading stylesheet: ").
++  const prefix = l10n =>
++    l10n.formatValueSync("xslt-loading-error", { error: "|" }).split("|")[0];
++  const jaPrefix = prefix(xslt);
++  const enPrefix = prefix(new Localization(["dom/xslt.ftl"], true));
++  const jaHeader = japanese("dom/XMLPrettyPrint.ftl").formatValueSync(
++    "xml-nostylesheet"
++  );
++  isnot(jaPrefix, enPrefix, "the packaged Japanese xslt.ftl differs");
++  const parentBefore = locales();
++
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const bc = browser.browsingContext;
++    const english = await read(browser);
++    ok(
++      english.xsltError.startsWith(enPrefix),
++      `the app's XSLT error: ${english.xsltError}`
++    );
++    isnot(english.prettyPrint.text, jaHeader, "the app's pretty-print header");
++    is(
++      english.prettyPrint.lang,
++      Services.locale.appLocaleAsBCP47,
++      "the header's language is the app's"
++    );
++
++    bc.languageOverride = "ja-JP|ja,en-US,en|ja-JP-mac";
++    const r = await read(browser);
++    ok(
++      r.xsltError.startsWith(jaPrefix),
++      `the XSLT error is Japanese: ${r.xsltError}`
++    );
++    isnot(
++      r.xsltError.slice(jaPrefix.length),
++      english.xsltError.slice(enPrefix.length),
++      "the XSLT error's own message is Japanese too"
++    );
++    is(r.prettyPrint.text, jaHeader, "the pretty-print header is Japanese");
++    // Mozilla's Japanese build marks the header with its app locale, so it is
++    // laid out with the Japanese font prefs (16 px monospace, not 13).
++    is(r.prettyPrint.lang, "ja-JP-macos", "the header's language is Japanese");
++    Assert.deepEqual(
++      r.locales,
++      english.locales,
++      "the content process's available locales and app locale don't change"
++    );
++    Assert.deepEqual(
++      locales(),
++      parentBefore,
++      "the parent's available locales and app locale don't change"
++    );
++
++    for (const override of ["ja-JP|ja,en-US,en", "ja-JP"]) {
++      bc.languageOverride = override;
++      const { locales: _, ...strings } = await read(browser);
++      const { locales: __, ...app } = english;
++      Assert.deepEqual(strings, app, `${override}: the app's strings`);
++    }
++
++    // Resist Fingerprinting spoofs the locale only with privacy.spoof_english =
++    // 2, and a document decides it when it is created (the frames are new).
++    await SpecialPowers.pushPrefEnv({
++      set: [
++        ["privacy.resistFingerprinting", true],
++        ["privacy.spoof_english", 2],
++      ],
++    });
++    BrowserTestUtils.startLoadingURIString(browser, PAGE);
++    await BrowserTestUtils.browserLoaded(browser);
++    browser.browsingContext.languageOverride = "ja-JP|ja,en-US,en|ja-JP-mac";
++    const rfp = await read(browser);
++    is(rfp.xsltError, english.xsltError, "Resist Fingerprinting keeps English");
++    Assert.deepEqual(
++      rfp.prettyPrint,
++      english.prettyPrint,
++      "and its pretty-print header"
++    );
++    await SpecialPowers.popPrefEnv();
++    browser.browsingContext.languageOverride = "";
++  });
++  Assert.deepEqual(locales(), parentBefore, "the parent's locales after");
++});
+diff --git a/dom/base/test/file_geospoof_unstyled.xml b/dom/base/test/file_geospoof_unstyled.xml
+new file mode 100644
+index 0000000..658a4d3
+--- /dev/null
++++ b/dom/base/test/file_geospoof_unstyled.xml
+@@ -0,0 +1,2 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<a>a</a>
+diff --git a/dom/base/test/file_geospoof_xslt_error.xml b/dom/base/test/file_geospoof_xslt_error.xml
+new file mode 100644
+index 0000000..ed5ab38
+--- /dev/null
++++ b/dom/base/test/file_geospoof_xslt_error.xml
+@@ -0,0 +1,3 @@
++<?xml version="1.0"?>
++<?xml-stylesheet type="text/xsl" href=""?>
++<a>a</a>
+diff --git a/dom/l10n/DOMLocalization.cpp b/dom/l10n/DOMLocalization.cpp
+index c31ebb5..734a2c5 100644
+--- a/dom/l10n/DOMLocalization.cpp
++++ b/dom/l10n/DOMLocalization.cpp
+@@ -47,9 +47,13 @@ DOMLocalization::DOMLocalization(nsIGlobalObject* aGlobal, bool aIsSync,
+   mMutations = new L10nMutations(this);
+ }
+ 
+-DOMLocalization::DOMLocalization(nsIGlobalObject* aGlobal, bool aIsSync,
+-                                 const nsTArray<nsCString>& aLocales)
+-    : Localization(aGlobal, aIsSync, aLocales) {
++DOMLocalization::DOMLocalization(
++    nsIGlobalObject* aGlobal, bool aIsSync, const nsTArray<nsCString>& aLocales,
++    const intl::ffi::GeckoL10nRegistry* aRegistry)
++    : Localization(aGlobal, aIsSync, aLocales, aRegistry) {
++  if (aRegistry && !aLocales.IsEmpty()) {
++    mRootLocale = aLocales[0];
++  }
+   mMutations = new L10nMutations(this);
+ }
+ 
+@@ -408,11 +412,12 @@ class L10nRootTranslationHandler final : public PromiseNativeHandler {
+   NS_DECL_CYCLE_COLLECTING_ISUPPORTS
+   NS_DECL_CYCLE_COLLECTION_CLASS(L10nRootTranslationHandler)
+ 
+-  explicit L10nRootTranslationHandler(Element* aRoot) : mRoot(aRoot) {}
++  L10nRootTranslationHandler(Element* aRoot, const nsACString& aLocale)
++      : mRoot(aRoot), mLocale(aLocale) {}
+ 
+   void ResolvedCallback(JSContext* aCx, JS::Handle<JS::Value> aValue,
+                         ErrorResult& aRv) override {
+-    DOMLocalization::SetRootInfo(mRoot);
++    DOMLocalization::SetRootInfo(mRoot, mLocale);
+   }
+ 
+   void RejectedCallback(JSContext* aCx, JS::Handle<JS::Value> aValue,
+@@ -422,6 +427,7 @@ class L10nRootTranslationHandler final : public PromiseNativeHandler {
+   ~L10nRootTranslationHandler() = default;
+ 
+   RefPtr<Element> mRoot;
++  nsCString mLocale;
+ };
+ 
+ NS_IMPL_CYCLE_COLLECTION(L10nRootTranslationHandler, mRoot)
+@@ -447,7 +453,7 @@ already_AddRefed<Promise> DOMLocalization::TranslateRoots(ErrorResult& aRv) {
+     // once the localization finishes.
+     if (root->IsElement()) {
+       RefPtr<L10nRootTranslationHandler> nativeHandler =
+-          new L10nRootTranslationHandler(root->AsElement());
++          new L10nRootTranslationHandler(root->AsElement(), mRootLocale);
+       promise->AppendNativeHandler(nativeHandler);
+     }
+ 
+@@ -486,14 +492,18 @@ void DOMLocalization::GetTranslatables(
+ }
+ 
+ /* static */
+-void DOMLocalization::SetRootInfo(Element* aElement) {
+-  nsAutoCString primaryLocale;
+-  LocaleService::GetInstance()->GetAppLocaleAsBCP47(primaryLocale);
++void DOMLocalization::SetRootInfo(Element* aElement,
++                                  const nsACString& aLocale) {
++  nsAutoCString primaryLocale(aLocale);
++  if (aLocale.IsEmpty()) {
++    LocaleService::GetInstance()->GetAppLocaleAsBCP47(primaryLocale);
++  }
+   aElement->SetAttr(kNameSpaceID_None, nsGkAtoms::lang,
+                     NS_ConvertUTF8toUTF16(primaryLocale), true);
+ 
+   nsAutoString dir;
+-  if (LocaleService::GetInstance()->IsAppLocaleRTL()) {
++  if (aLocale.IsEmpty() ? LocaleService::GetInstance()->IsAppLocaleRTL()
++                        : LocaleService::IsLocaleRTL(aLocale)) {
+     nsGkAtoms::rtl->ToString(dir);
+   } else {
+     nsGkAtoms::ltr->ToString(dir);
+diff --git a/dom/l10n/DOMLocalization.h b/dom/l10n/DOMLocalization.h
+index 9abbbf7..f9a50e4 100644
+--- a/dom/l10n/DOMLocalization.h
++++ b/dom/l10n/DOMLocalization.h
+@@ -87,9 +87,10 @@ class DOMLocalization : public intl::Localization {
+                                ErrorResult& aRv);
+ 
+   /**
+-   * Sets the root information such as locale and direction.
++   * Sets the root information such as locale and direction: aLocale's when
++   * given, else the app locale's.
+    */
+-  static void SetRootInfo(Element* aElement);
++  static void SetRootInfo(Element* aElement, const nsACString& aLocale = ""_ns);
+ 
+   /**
+    * Applies l10n translations on translatable elements.
+@@ -118,12 +119,16 @@ class DOMLocalization : public intl::Localization {
+   DOMLocalization(nsIGlobalObject* aGlobal, bool aIsSync,
+                   const intl::ffi::LocalizationRc* aRaw);
+   DOMLocalization(nsIGlobalObject* aGlobal, bool aSync,
+-                  const nsTArray<nsCString>& aLocales);
++                  const nsTArray<nsCString>& aLocales,
++                  const intl::ffi::GeckoL10nRegistry* aRegistry = nullptr);
+ 
+  protected:
+   virtual ~DOMLocalization();
+   void OnChange() override;
+   void DisconnectMutations();
++  // The locale roots get instead of the app's: the first of aLocales for one
++  // created with a registry of its own (L10nRegistry::GetPageStrings).
++  nsCString mRootLocale;
+   void DisconnectRoots();
+   void ReportL10nOverlaysErrors(nsTArray<L10nOverlaysError>& aErrors);
+   void ConvertStringToL10nArgs(const nsCString& aL10nId, const nsString& aInput,
+diff --git a/dom/l10n/DocumentL10n.cpp b/dom/l10n/DocumentL10n.cpp
+index f7ce289..f784ff0 100644
+--- a/dom/l10n/DocumentL10n.cpp
++++ b/dom/l10n/DocumentL10n.cpp
+@@ -47,9 +47,11 @@ RefPtr<DocumentL10n> DocumentL10n::Create(Document* aDocument, bool aSync) {
+   return l10n.forget();
+ }
+ 
+-RefPtr<DocumentL10n> DocumentL10n::Create(Document* aDocument, bool aSync,
+-                                          const nsTArray<nsCString>& aLocales) {
+-  RefPtr<DocumentL10n> l10n = new DocumentL10n(aDocument, aSync, aLocales);
++RefPtr<DocumentL10n> DocumentL10n::Create(
++    Document* aDocument, bool aSync, const nsTArray<nsCString>& aLocales,
++    const intl::ffi::GeckoL10nRegistry* aRegistry) {
++  RefPtr<DocumentL10n> l10n =
++      new DocumentL10n(aDocument, aSync, aLocales, aRegistry);
+ 
+   IgnoredErrorResult rv;
+   l10n->mReady = Promise::Create(l10n->mGlobal, rv);
+@@ -69,8 +71,9 @@ DocumentL10n::DocumentL10n(Document* aDocument, bool aSync)
+ }
+ 
+ DocumentL10n::DocumentL10n(Document* aDocument, bool aSync,
+-                           const nsTArray<nsCString>& aLocales)
+-    : DOMLocalization(aDocument->GetScopeObject(), aSync, aLocales),
++                           const nsTArray<nsCString>& aLocales,
++                           const intl::ffi::GeckoL10nRegistry* aRegistry)
++    : DOMLocalization(aDocument->GetScopeObject(), aSync, aLocales, aRegistry),
+       mDocument(aDocument),
+       mState(DocumentL10nState::Constructed) {
+   mContentSink = do_QueryInterface(aDocument->GetCurrentContentSink());
+diff --git a/dom/l10n/DocumentL10n.h b/dom/l10n/DocumentL10n.h
+index da8f6a3..4e8675c 100644
+--- a/dom/l10n/DocumentL10n.h
++++ b/dom/l10n/DocumentL10n.h
+@@ -45,13 +45,15 @@ class DocumentL10n final : public DOMLocalization {
+   NS_DECL_CYCLE_COLLECTION_CLASS_INHERITED(DocumentL10n, DOMLocalization)
+ 
+   static RefPtr<DocumentL10n> Create(Document* aDocument, bool aSync);
+-  static RefPtr<DocumentL10n> Create(Document* aDocument, bool aSync,
+-                                     const nsTArray<nsCString>& aLocales);
++  static RefPtr<DocumentL10n> Create(
++      Document* aDocument, bool aSync, const nsTArray<nsCString>& aLocales,
++      const intl::ffi::GeckoL10nRegistry* aRegistry = nullptr);
+ 
+  protected:
+   explicit DocumentL10n(Document* aDocument, bool aSync);
+   explicit DocumentL10n(Document* aDocument, bool aSync,
+-                        const nsTArray<nsCString>& aLocales);
++                        const nsTArray<nsCString>& aLocales,
++                        const intl::ffi::GeckoL10nRegistry* aRegistry);
+   virtual ~DocumentL10n() = default;
+ 
+   RefPtr<Document> mDocument;
+diff --git a/dom/xml/nsXMLPrettyPrinter.cpp b/dom/xml/nsXMLPrettyPrinter.cpp
+index 435991d..07af3bb 100644
+--- a/dom/xml/nsXMLPrettyPrinter.cpp
++++ b/dom/xml/nsXMLPrettyPrinter.cpp
+@@ -102,9 +102,14 @@ nsresult nsXMLPrettyPrinter::PrettyPrint(Document* aDocument,
+   // Create a DocumentL10n, as the XML document is not allowed to have one.
+   // Make it sync so that the test for bug 590812 does not require a setTimeout.
+   RefPtr<DocumentL10n> l10n;
++  AutoTArray<nsCString, 2> pageLangs;
++  const intl::ffi::GeckoL10nRegistry* pageStrings = nullptr;
+   if (aDocument->ShouldResistFingerprinting(RFPTarget::JSLocale)) {
+     AutoTArray<nsCString, 1> langs = {nsRFPService::GetSpoofedJSLocale()};
+     l10n = DocumentL10n::Create(aDocument, true, langs);
++  } else if ((pageStrings = intl::L10nRegistry::GetPageStrings(aDocument,
++                                                               pageLangs))) {
++    l10n = DocumentL10n::Create(aDocument, true, pageLangs, pageStrings);
+   } else {
+     l10n = DocumentL10n::Create(aDocument, true);
+   }
+@@ -114,7 +119,7 @@ nsresult nsXMLPrettyPrinter::PrettyPrint(Document* aDocument,
+   // Localize the shadow DOM header
+   Element* l10nRoot = shadowRoot->GetElementById(u"header"_ns);
+   NS_ENSURE_TRUE(l10nRoot, NS_ERROR_UNEXPECTED);
+-  l10n->SetRootInfo(l10nRoot);
++  l10n->SetRootInfo(l10nRoot, pageStrings ? pageLangs[0] : ""_ns);
+   l10n->ConnectRoot(*l10nRoot, true, err);
+   if (NS_WARN_IF(err.Failed())) {
+     return err.StealNSResult();
+diff --git a/dom/xslt/xslt/txMozillaXSLTProcessor.cpp b/dom/xslt/xslt/txMozillaXSLTProcessor.cpp
+index ec29190..9428367 100644
+--- a/dom/xslt/xslt/txMozillaXSLTProcessor.cpp
++++ b/dom/xslt/xslt/txMozillaXSLTProcessor.cpp
+@@ -1075,10 +1075,17 @@ void txMozillaXSLTProcessor::reportError(nsresult aResult,
+         "dom/xslt.ftl"_ns,
+     };
+     RefPtr<mozilla::intl::Localization> l10n;
++    AutoTArray<nsCString, 2> pageLangs;
++    const mozilla::intl::ffi::GeckoL10nRegistry* pageStrings = nullptr;
+     if (mSource &&
+         mSource->OwnerDoc()->ShouldResistFingerprinting(RFPTarget::JSLocale)) {
+       AutoTArray<nsCString, 1> langs = {nsRFPService::GetSpoofedJSLocale()};
+       l10n = mozilla::intl::Localization::Create(resIds, true, langs);
++    } else if (mSource &&
++               (pageStrings = mozilla::intl::L10nRegistry::GetPageStrings(
++                    mSource->OwnerDoc(), pageLangs))) {
++      l10n = mozilla::intl::Localization::Create(resIds, true, pageLangs,
++                                                 pageStrings);
+     } else {
+       l10n = mozilla::intl::Localization::Create(resIds, true);
+     }
+diff --git a/intl/l10n/L10nRegistry.cpp b/intl/l10n/L10nRegistry.cpp
+index 5a075c9..84950b5 100644
+--- a/intl/l10n/L10nRegistry.cpp
++++ b/intl/l10n/L10nRegistry.cpp
+@@ -20,6 +20,8 @@
+ #include "mozilla/Preferences.h"
+ #include "mozilla/Services.h"
+ #include "nsIObserverService.h"
++#include "mozilla/ClearOnShutdown.h"
++#include "mozilla/intl/LocaleService.h"
+ 
+ using namespace mozilla;
+ using namespace mozilla::dom;
+@@ -131,6 +133,64 @@ already_AddRefed<L10nRegistry> L10nRegistry::GetInstance(
+       global, dont_AddRef(ffi::l10nregistry_instance_get()));
+ }
+ 
++// GetPageStrings's registry, released at shutdown.
++static const ffi::GeckoL10nRegistry* sPageStrings = nullptr;
++
++// Registers a source named aName for aLocale at aPrePath in sPageStrings.
++static bool AddPageStringsSource(const nsACString& aName,
++                                 const nsACString& aLocale,
++                                 const nsACString& aPrePath) {
++  const nsAutoCString metaSource("app"_ns);
++  nsTArray<nsCString> locales = {nsCString(aLocale)};
++  ffi::L10nFileSourceStatus status;
++  RefPtr<const ffi::FileSource> source = dont_AddRef(ffi::l10nfilesource_new(
++      &aName, &metaSource, &locales, &aPrePath, false, &status));
++  if (!source) {
++    return false;
++  }
++  nsTArray<const ffi::FileSource*> sources = {source.get()};
++  ffi::l10nregistry_register_sources(sPageStrings, &sources);
++  return true;
++}
++
++/* static */
++const ffi::GeckoL10nRegistry* L10nRegistry::GetPageStrings(
++    Document* aDocument, nsTArray<nsCString>& aLocales) {
++  nsAutoCString locale = nsContentUtils::GetPageStringsLocale(aDocument);
++  nsAutoCString fallback;
++  if (locale.IsEmpty() || PastShutdownPhase(ShutdownPhase::XPCOMShutdown) ||
++      NS_FAILED(LocaleService::GetInstance()->GetDefaultLocale(fallback))) {
++    return nullptr;
++  }
++  if (!sPageStrings) {
++    sPageStrings = ffi::l10nregistry_new(true);
++    RunOnShutdown(
++        [] {
++          ffi::l10nregistry_release(sPageStrings);
++          sPageStrings = nullptr;
++        },
++        ShutdownPhase::XPCOMShutdown);
++    AddPageStringsSource("app"_ns, fallback,
++                         "resource://gre/localization/{locale}/"_ns);
++  }
++  // The locale's own path, not "{locale}": the source maps "ja-JP-mac" to
++  // "ja-JP-macos", whose directory doesn't exist.
++  nsAutoCString name("page-l10n-"_ns);
++  name.Append(locale);
++  nsAutoCString prePath("resource://gre/res/page-l10n/"_ns);
++  prePath.Append(locale);
++  prePath.Append('/');
++  ffi::L10nRegistryStatus status;
++  if ((!ffi::l10nregistry_has_source(sPageStrings, &name, &status) &&
++       !AddPageStringsSource(name, locale, prePath)) ||
++      !LocaleService::CanonicalizeLanguageId(locale)) {
++    return nullptr;
++  }
++  aLocales.AppendElement(locale);
++  aLocales.AppendElement(fallback);
++  return sPageStrings;
++}
++
+ JSObject* L10nRegistry::WrapObject(JSContext* aCx,
+                                    JS::Handle<JSObject*> aGivenProto) {
+   return L10nRegistry_Binding::Wrap(aCx, this, aGivenProto);
+diff --git a/intl/l10n/L10nRegistry.h b/intl/l10n/L10nRegistry.h
+index 9fc4c10..9b9f1a8 100644
+--- a/intl/l10n/L10nRegistry.h
++++ b/intl/l10n/L10nRegistry.h
+@@ -16,6 +16,7 @@
+ class nsIGlobalObject;
+ 
+ namespace mozilla::dom {
++class Document;
+ class L10nFileSourceDescriptor;
+ }
+ 
+@@ -88,6 +89,19 @@ class L10nRegistry final : public nsWrapperCache {
+   static void RegisterFileSourcesFromParentProcess(
+       const nsTArray<dom::L10nFileSourceDescriptor>& aDescriptors);
+ 
++  /**
++   * For a Localization of the Fluent strings aDocument's page can read: a
++   * registry of Mozilla's localization in the strings locale of its language
++   * override (nsContentUtils::GetPageStringsLocale), packaged at
++   * resource://gre/res/page-l10n/<locale>/, with the app's own strings in its
++   * default locale as fallback, and those two locales appended to aLocales.
++   * One registry per process, on the main thread, never the global one, so
++   * the app's available locales don't change. Null when there is no such
++   * locale.
++   */
++  static const ffi::GeckoL10nRegistry* GetPageStrings(
++      dom::Document* aDocument, nsTArray<nsCString>& aLocales);
++
+   static nsresult Load(const nsACString& aPath,
+                        nsIStreamLoaderObserver* aObserver);
+   static nsresult LoadSync(const nsACString& aPath, void** aData,
+diff --git a/intl/l10n/Localization.cpp b/intl/l10n/Localization.cpp
+index 622c2b2..de1990b 100644
+--- a/intl/l10n/Localization.cpp
++++ b/intl/l10n/Localization.cpp
+@@ -106,8 +106,10 @@ already_AddRefed<Localization> Localization::Create(
+ /* static */
+ already_AddRefed<Localization> Localization::Create(
+     const nsTArray<nsCString>& aResourceIds, bool aIsSync,
+-    const nsTArray<nsCString>& aLocales) {
+-  return MakeAndAddRef<Localization>(aResourceIds, aIsSync, aLocales);
++    const nsTArray<nsCString>& aLocales,
++    const ffi::GeckoL10nRegistry* aRegistry) {
++  return MakeAndAddRef<Localization>(aResourceIds, aIsSync, aLocales,
++                                     aRegistry);
+ }
+ 
+ /* static */
+@@ -125,9 +127,10 @@ Localization::Localization(const nsTArray<nsCString>& aResIds, bool aIsSync) {
+ }
+ 
+ Localization::Localization(const nsTArray<nsCString>& aResIds, bool aIsSync,
+-                           const nsTArray<nsCString>& aLocales) {
++                           const nsTArray<nsCString>& aLocales,
++                           const ffi::GeckoL10nRegistry* aRegistry) {
+   auto ffiResourceIds{L10nRegistry::ResourceIdsToFFI(aResIds)};
+-  ffi::localization_new_with_locales(&ffiResourceIds, aIsSync, nullptr,
++  ffi::localization_new_with_locales(&ffiResourceIds, aIsSync, aRegistry,
+                                      &aLocales, getter_AddRefs(mRaw));
+ }
+ 
+@@ -163,10 +166,11 @@ Localization::Localization(nsIGlobalObject* aGlobal, bool aIsSync,
+ }
+ 
+ Localization::Localization(nsIGlobalObject* aGlobal, bool aIsSync,
+-                           const nsTArray<nsCString>& aLocales)
++                           const nsTArray<nsCString>& aLocales,
++                           const ffi::GeckoL10nRegistry* aRegistry)
+     : mGlobal(aGlobal) {
+   nsTArray<ffi::GeckoResourceId> resIds;
+-  ffi::localization_new_with_locales(&resIds, aIsSync, nullptr, &aLocales,
++  ffi::localization_new_with_locales(&resIds, aIsSync, aRegistry, &aLocales,
+                                      getter_AddRefs(mRaw));
+ }
+ 
+diff --git a/intl/l10n/Localization.h b/intl/l10n/Localization.h
+index 75b8274..b12a19a 100644
+--- a/intl/l10n/Localization.h
++++ b/intl/l10n/Localization.h
+@@ -94,7 +94,8 @@ class Localization : public nsIObserver,
+       const nsTArray<nsCString>& aResourceIds, bool aIsSync);
+   static already_AddRefed<Localization> Create(
+       const nsTArray<nsCString>& aResourceIds, bool aIsSync,
+-      const nsTArray<nsCString>& aLocales);
++      const nsTArray<nsCString>& aLocales,
++      const ffi::GeckoL10nRegistry* aRegistry = nullptr);
+   static already_AddRefed<Localization> Create(
+       const nsTArray<ffi::GeckoResourceId>& aResourceIds, bool aIsSync);
+ 
+@@ -144,7 +145,8 @@ class Localization : public nsIObserver,
+  protected:
+   Localization(const nsTArray<nsCString>& aResIds, bool aIsSync);
+   Localization(const nsTArray<nsCString>& aResIds, bool aIsSync,
+-               const nsTArray<nsCString>& aLocales);
++               const nsTArray<nsCString>& aLocales,
++               const ffi::GeckoL10nRegistry* aRegistry = nullptr);
+   Localization(const nsTArray<ffi::GeckoResourceId>& aResIds, bool aIsSync);
+   Localization(nsIGlobalObject* aGlobal, bool aIsSync);
+ 
+@@ -155,7 +157,8 @@ class Localization : public nsIObserver,
+                const ffi::LocalizationRc* aRaw);
+ 
+   Localization(nsIGlobalObject* aGlobal, bool aIsSync,
+-               const nsTArray<nsCString>& aLocales);
++               const nsTArray<nsCString>& aLocales,
++               const ffi::GeckoL10nRegistry* aRegistry = nullptr);
+ 
+   virtual ~Localization();
+ 

@@ -1,0 +1,26 @@
+# What the build downloads. scripts/fetch-source.sh reads this file; nothing else pins a version.
+# A version bump changes this file only (docs/security-releases.md).
+
+[firefox]
+version = "153.9.0esr"
+# {version} is replaced by the value above.
+tarball_url = "https://archive.mozilla.org/pub/firefox/releases/{version}/source/firefox-{version}.source.tar.xz"
+sums_url = "https://archive.mozilla.org/pub/firefox/releases/{version}/SHA512SUMS"
+sums_signature_url = "https://archive.mozilla.org/pub/firefox/releases/{version}/SHA512SUMS.asc"
+key_url = "https://archive.mozilla.org/pub/firefox/releases/{version}/KEY"
+# The `source/firefox-153.9.0esr.source.tar.xz` line of SHA512SUMS, read 2026-12-27. fetch-source.sh
+# must check it twice: against SHA512SUMS once that file's GPG signature verifies, and against the
+# tarball it downloaded. Tarball size then: 805,155,752 bytes.
+sha512 = "fbb4216481440e9c3ba390c3ca1522d751dfafade5e7c3befcf61a569fe0c7b7563b65d7cb94d817f88b781bc08d7b891d1ffba6f562beee083897c9c5317a23"
+# Primary key of "Mozilla Software Releases <release@mozilla.com>". Releases are signed with a
+# rotating subkey of it. fetch-source.sh refuses to continue unless the KEY file's primary
+# fingerprint equals this. Checked with gpg 2.5.24 on the build Mac, 2026-12-27 (commit 57cf0c0): the
+# KEY file's primary fingerprint matched, and SHA512SUMS's signature verified with subkey
+# 827E6586...7AA3.
+gpg_fingerprint = "14F26682D0916CDD81E37B6D61B7B526D98F0353"
+
+[extension]
+# The GeoSpoof extension (GeoSpoof/geospoof) commit the built-in add-on is made from
+# (blueprint section 4.5). Bumped on purpose, never "latest".
+repository = "https://github.com/GeoSpoof/geospoof"
+commit = "2e5efc34085857dd8f1d25b761be6872c35e4c75"

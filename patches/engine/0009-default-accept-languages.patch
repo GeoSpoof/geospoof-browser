@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 01:54:31 -0500
+Subject: [PATCH] [engine] Firefox's default language list for any locale
+
+GeoSpoof-Patch: engine/0009-default-accept-languages
+Why: a build spoofing a language needs the list a Firefox localized for it
+ sends (Mozilla's Japanese build: "ja, en-US, en"; measured: language-parity,
+ 2026-12-28), and Firefox already has that table, for its own app locale
+ only. mozILocaleService.defaultAcceptLanguagesFor(locale) returns it for any
+ locale, through the same locale_service_default_accept_languages, so no copy
+ of the table can drift. Generic: nothing in it knows about GeoSpoof.
+Upstream: none
+Tests: intl/locale/tests/unit/test_geospoof_default_accept_languages.js
+Leak-matrix: language-list-firefox-default
+---
+ intl/locale/LocaleService.cpp                 |  7 ++++
+ intl/locale/mozILocaleService.idl             |  6 +++
+ .../test_geospoof_default_accept_languages.js | 37 +++++++++++++++++++
+ intl/locale/tests/unit/xpcshell.toml          |  2 +
+ 4 files changed, 52 insertions(+)
+ create mode 100644 intl/locale/tests/unit/test_geospoof_default_accept_languages.js
+
+diff --git a/intl/locale/LocaleService.cpp b/intl/locale/LocaleService.cpp
+index 0d120cc..6c446e1 100644
+--- a/intl/locale/LocaleService.cpp
++++ b/intl/locale/LocaleService.cpp
+@@ -754,6 +754,13 @@ LocaleService::GetAcceptLanguages(nsACString& aRetVal) {
+   return NS_OK;
+ }
+ 
++NS_IMETHODIMP
++LocaleService::DefaultAcceptLanguagesFor(const nsACString& aLocale,
++                                         nsACString& aRetVal) {
++  ffi::locale_service_default_accept_languages(&aLocale, &aRetVal);
++  return NS_OK;
++}
++
+ NS_IMETHODIMP
+ LocaleService::GetFontLanguageGroup(nsACString& aRetVal) {
+   // if there is a user (or locked) value, use it
+diff --git a/intl/locale/mozILocaleService.idl b/intl/locale/mozILocaleService.idl
+index c9921f1..f47247d 100644
+--- a/intl/locale/mozILocaleService.idl
++++ b/intl/locale/mozILocaleService.idl
+@@ -194,6 +194,12 @@ interface mozILocaleService : nsISupports
+    */
+   readonly attribute ACString acceptLanguages;
+ 
++  /**
++   * The default acceptLanguages for a build whose app locale is aLocale (a
++   * BCP 47 tag): the intl.accept_languages that locale's Firefox ships.
++   */
++  ACString defaultAcceptLanguagesFor(in ACString aLocale);
++
+   /**
+    * The initial setting of the language drop-down menu
+    * in the Fonts and Colors > Advanced preference panel.
+diff --git a/intl/locale/tests/unit/test_geospoof_default_accept_languages.js b/intl/locale/tests/unit/test_geospoof_default_accept_languages.js
+new file mode 100644
+index 0000000..f3a74a3
+--- /dev/null
++++ b/intl/locale/tests/unit/test_geospoof_default_accept_languages.js
+@@ -0,0 +1,37 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// mozILocaleService.defaultAcceptLanguagesFor(locale) is the intl.accept_languages
++// default Firefox ships for that locale (the table in
++// intl/locale/rust/locale_service_glue/src/lib.rs), whatever the app locale is.
++
++add_task(function test_default_accept_languages_for() {
++  const cases = {
++    ja: "ja, en-US, en",
++    "ja-JP-mac": "ja, en-US, en",
++    fr: "fr, fr-FR, en-US, en",
++    de: "de, en-US, en",
++    "en-GB": "en-GB, en",
++    "en-US": "en-US, en",
++    "es-MX": "es-MX, es, en-US, en",
++    "zh-CN": "zh-CN, zh, zh-TW, zh-HK, en-US, en",
++  };
++  for (const [locale, want] of Object.entries(cases)) {
++    Assert.equal(
++      Services.locale.defaultAcceptLanguagesFor(locale),
++      want,
++      `Firefox's default list for ${locale}`
++    );
++  }
++});
++
++add_task(function test_app_locale_matches_accept_languages() {
++  Services.prefs.clearUserPref("intl.accept_languages");
++  Assert.equal(
++    Services.locale.defaultAcceptLanguagesFor(Services.locale.appLocaleAsBCP47),
++    Services.locale.acceptLanguages,
++    "the app locale's list is the default acceptLanguages"
++  );
++});
+diff --git a/intl/locale/tests/unit/xpcshell.toml b/intl/locale/tests/unit/xpcshell.toml
+index aa3ff68..7067ac7 100644
+--- a/intl/locale/tests/unit/xpcshell.toml
++++ b/intl/locale/tests/unit/xpcshell.toml
+@@ -7,6 +7,8 @@ support-files = [
+ 
+ ["test_bug22310.js"]
+ 
++["test_geospoof_default_accept_languages.js"]
++
+ ["test_intl_on_workers.js"]
+ skip-if = [
+   "os == 'android' && os_version == '14' && arch == 'x86_64'", # Bug 1309447

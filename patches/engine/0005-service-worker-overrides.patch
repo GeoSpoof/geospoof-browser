@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 15:51:53 -0500
+Subject: [PATCH] [engine] Service workers get the emulation policy's overrides
+
+GeoSpoof-Patch: engine/0005-service-worker-overrides
+Why: service workers started with no time zone or language override
+ (Mozilla bugs 2039330, 2040904, open on ESR 153), so they reported the real
+ zone and locale (measured: runtime-switch, 2026-12-27). ServiceWorkerPrivate
+ now asks nsIEmulationPolicy for the worker's principal each time it spawns
+ the worker and fills RemoteWorkerData's existing override fields.
+Upstream: Mozilla bugs 2039330, 2040904
+Tests: dom/serviceworkers/test/browser_geospoof_sw_overrides.js
+Leak-matrix: service-worker-zone-locale
+---
+ dom/serviceworkers/ServiceWorkerPrivate.cpp   | 26 +++++
+ dom/serviceworkers/test/browser.toml          |  3 +
+ .../test/browser_geospoof_sw_overrides.js     | 94 +++++++++++++++++++
+ dom/serviceworkers/test/file_geospoof_sw.js   | 12 +++
+ 4 files changed, 135 insertions(+)
+ create mode 100644 dom/serviceworkers/test/browser_geospoof_sw_overrides.js
+ create mode 100644 dom/serviceworkers/test/file_geospoof_sw.js
+
+diff --git a/dom/serviceworkers/ServiceWorkerPrivate.cpp b/dom/serviceworkers/ServiceWorkerPrivate.cpp
+index 6f507b7..244943b 100644
+--- a/dom/serviceworkers/ServiceWorkerPrivate.cpp
++++ b/dom/serviceworkers/ServiceWorkerPrivate.cpp
+@@ -36,6 +36,7 @@
+ #include "mozilla/dom/IndexedDatabaseManager.h"
+ #include "mozilla/dom/InternalHeaders.h"
+ #include "mozilla/dom/InternalRequest.h"
++#include "mozilla/dom/Navigator.h"
+ #include "mozilla/dom/NotificationEvent.h"
+ #include "mozilla/dom/PromiseNativeHandler.h"
+ #include "mozilla/dom/PushEventBinding.h"
+@@ -69,6 +70,7 @@
+ #include "nsError.h"
+ #include "nsICacheInfoChannel.h"
+ #include "nsIChannel.h"
++#include "nsIEmulationPolicy.h"
+ #include "nsIHttpChannel.h"
+ #include "nsIHttpChannelInternal.h"
+ #include "nsIHttpHeaderVisitor.h"
+@@ -1310,6 +1312,29 @@ ServiceWorkerPrivate::WakeForExtensionAPIEvent(
+   return outPromise;
+ }
+ 
++// The time zone and language overrides an nsIEmulationPolicy service gives a
++// service worker of aPrincipal, read each time it starts, so a worker started
++// after the policy changes gets the new ones.
++static void SetEmulationOverrides(RemoteWorkerData& aData,
++                                  nsIPrincipal* aPrincipal) {
++  aData.timezoneOverride().Truncate();
++  aData.languageOverrideLocale().Truncate();
++  aData.languageOverride().Clear();
++  nsCOMPtr<nsIEmulationPolicy> policy =
++      do_GetService(NS_EMULATIONPOLICY_CONTRACTID);
++  nsAutoString timezone;
++  nsAutoCString locale, languages;
++  if (!policy || NS_FAILED(policy->WorkerOverridesFor(aPrincipal, timezone,
++                                                      locale, languages))) {
++    return;
++  }
++  aData.timezoneOverride() = timezone;
++  if (!locale.IsEmpty() && !languages.IsEmpty()) {
++    aData.languageOverrideLocale() = locale;
++    Navigator::GetAcceptLanguages(aData.languageOverride(), &languages);
++  }
++}
++
+ nsresult ServiceWorkerPrivate::SpawnWorkerIfNeeded(
+     const ServiceWorkerLifetimeExtension& aLifetimeExtension) {
+   AssertIsOnMainThread();
+@@ -1368,6 +1393,7 @@ nsresult ServiceWorkerPrivate::SpawnWorkerIfNeeded(
+   }
+ 
+   RefreshRemoteWorkerData(regInfo);
++  SetEmulationOverrides(mRemoteWorkerData, principal);
+ 
+   mLaunchCount++;
+ 
+diff --git a/dom/serviceworkers/test/browser.toml b/dom/serviceworkers/test/browser.toml
+index 5dd5875..13371d2 100644
+--- a/dom/serviceworkers/test/browser.toml
++++ b/dom/serviceworkers/test/browser.toml
+@@ -2,6 +2,9 @@
+ prefs = ["sidebar.revamp=false"]
+ dupe-manifest = true
+ 
++["browser_geospoof_sw_overrides.js"]
++support-files = ["empty.html", "file_geospoof_sw.js"]
++
+ ["browser_sw_lifetime_extension.js"]
+ 
+ ["include:browser-common.toml"]
+diff --git a/dom/serviceworkers/test/browser_geospoof_sw_overrides.js b/dom/serviceworkers/test/browser_geospoof_sw_overrides.js
+new file mode 100644
+index 0000000..1dc3de4
+--- /dev/null
++++ b/dom/serviceworkers/test/browser_geospoof_sw_overrides.js
+@@ -0,0 +1,94 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// A service worker gets the time zone and language overrides an
++// nsIEmulationPolicy service gives its principal, read each time it starts.
++
++const { MockRegistrar } = ChromeUtils.importESModule(
++  "resource://testing-common/MockRegistrar.sys.mjs"
++);
++
++const BASE = "https://example.com/browser/dom/serviceworkers/test/";
++const PAGE = `${BASE}empty.html`;
++const SW = `${BASE}file_geospoof_sw.js`;
++
++let current = { timezone: "Asia/Tokyo", locale: "ja-JP", languages: "ja-JP,ja" };
++const asked = [];
++const policy = {
++  identityDiffers: () => false,
++  applyToContext() {},
++  workerOverridesFor(principal, timezone, locale, languages) {
++    asked.push(principal.origin);
++    timezone.value = current.timezone;
++    locale.value = current.locale;
++    languages.value = current.languages;
++  },
++  QueryInterface: ChromeUtils.generateQI(["nsIEmulationPolicy"]),
++};
++
++function ask(browser) {
++  return SpecialPowers.spawn(browser, [], async () => {
++    const reg = await content.navigator.serviceWorker.ready;
++    return new Promise(resolve => {
++      content.navigator.serviceWorker.onmessage = e => resolve(e.data);
++      reg.active.postMessage("read");
++    });
++  });
++}
++
++async function terminate() {
++  const swm = Cc["@mozilla.org/serviceworkers/manager;1"].getService(
++    Ci.nsIServiceWorkerManager
++  );
++  const regs = swm.getAllRegistrations();
++  for (let i = 0; i < regs.length; i++) {
++    const reg = regs.queryElementAt(i, Ci.nsIServiceWorkerRegistrationInfo);
++    if (reg.scriptSpec === SW && reg.activeWorker) {
++      await reg.activeWorker.terminateWorker();
++    }
++  }
++}
++
++add_task(async function test_service_worker_gets_the_policy_overrides() {
++  await SpecialPowers.pushPrefEnv({
++    set: [
++      ["dom.serviceWorkers.enabled", true],
++      ["dom.serviceWorkers.testing.enabled", true],
++    ],
++  });
++  const cid = MockRegistrar.register("@geospoof.com/emulation-policy;1", policy);
++  try {
++    await BrowserTestUtils.withNewTab(PAGE, async browser => {
++      await SpecialPowers.spawn(browser, [SW], async url => {
++        await content.navigator.serviceWorker.register(url);
++        await content.navigator.serviceWorker.ready;
++      });
++      let r = await ask(browser);
++      is(r.zone, "Asia/Tokyo", "the worker's zone");
++      is(r.locale, "ja-JP", "the worker's Intl locale");
++      is(r.language, "ja-JP", "navigator.language");
++      Assert.deepEqual(r.languages, ["ja-JP", "ja"], "navigator.languages");
++      ok(asked.includes("https://example.com"), "the policy was asked for the worker's origin");
++
++      current = { timezone: "America/Los_Angeles", locale: "en-US", languages: "en-US,en" };
++      await terminate();
++      r = await ask(browser);
++      is(r.zone, "America/Los_Angeles", "restarted: the new zone");
++      Assert.deepEqual(r.languages, ["en-US", "en"], "restarted: the new languages");
++
++      current = { timezone: "", locale: "", languages: "" };
++      await terminate();
++      r = await ask(browser);
++      is(r.zone, Intl.DateTimeFormat().resolvedOptions().timeZone, "no overrides: the real zone");
++
++      await SpecialPowers.spawn(browser, [], async () => {
++        const reg = await content.navigator.serviceWorker.ready;
++        await reg.unregister();
++      });
++    });
++  } finally {
++    MockRegistrar.unregister(cid);
++  }
++});
+diff --git a/dom/serviceworkers/test/file_geospoof_sw.js b/dom/serviceworkers/test/file_geospoof_sw.js
+new file mode 100644
+index 0000000..3c189e2
+--- /dev/null
++++ b/dom/serviceworkers/test/file_geospoof_sw.js
+@@ -0,0 +1,12 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++self.addEventListener("install", () => self.skipWaiting());
++self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
++self.addEventListener("message", e => {
++  e.source.postMessage({
++    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
++    locale: Intl.DateTimeFormat().resolvedOptions().locale,
++    language: navigator.language,
++    languages: [...navigator.languages],
++  });
++});

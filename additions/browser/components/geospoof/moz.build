@@ -1,0 +1,25 @@
+# Copyright (c) 2026 GeoSpoof LLC.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# The GeoSpoof engine module (docs/blueprint.md 4.2). GeoSpoofResolver.sys.mjs is a build
+# output of scripts/build-extension.sh, copied here before the build; it is never committed.
+EXTRA_JS_MODULES.geospoof += [
+    "FirefoxLocales.sys.mjs",
+    "GeoSpoofEngine.sys.mjs",
+    "GeoSpoofLook.sys.mjs",
+    "GeoSpoofResolver.sys.mjs",
+]
+
+EXTRA_JS_MODULES.geospoof.actors += [
+    "actors/GeoSpoofGeoChild.sys.mjs",
+    "actors/GeoSpoofGeoParent.sys.mjs",
+]
+
+XPCOM_MANIFESTS += ["components.conf"]
+# The look's stylesheets and icons, chrome://geospoof-look/content/ (GeoSpoofLook.sys.mjs).
+JAR_MANIFESTS += ["jar.mn"]
+
+XPCSHELL_TESTS_MANIFESTS += ["test/xpcshell/xpcshell.toml"]
+BROWSER_CHROME_MANIFESTS += ["test/browser/browser.toml"]

@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 00:55:05 -0500
+Subject: [PATCH] [product] Settings > Home has no "Support GeoSpoof Browser"
+ group
+
+GeoSpoof-Patch: product/0008-hide-mozilla-promos
+Why: with -brand-product-name = GeoSpoof Browser, the Home pane's sponsored-content group reads
+ "Support GeoSpoof Browser" over "Our sponsors support our mission to build a better web", but
+ sponsored shortcuts and stories pay Mozilla. No pref hides the group (AboutPreferences.sys.mjs
+ gives it no visible() condition), so it is hidden here, in the settings redesign and the legacy
+ layout. The sponsored prefs stay off by default (branding/geospoof-prefs.js) and in about:config.
+ Mozilla's browser_homepage_firefox_home_support_firefox.js expects the group and fails on this
+ build.
+Upstream: none
+Tests: browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js
+Leak-matrix: none
+---
+ .../preferences/tests/home/browser-srd.toml   |  2 ++
+ .../browser_geospoof_no_support_firefox.js    | 24 +++++++++++++++++++
+ .../newtab/lib/AboutPreferences.sys.mjs       |  6 +++++
+ 3 files changed, 32 insertions(+)
+ create mode 100644 browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js
+
+diff --git a/browser/components/preferences/tests/home/browser-srd.toml b/browser/components/preferences/tests/home/browser-srd.toml
+index aa9751e..834c39e 100644
+--- a/browser/components/preferences/tests/home/browser-srd.toml
++++ b/browser/components/preferences/tests/home/browser-srd.toml
+@@ -8,6 +8,8 @@ support-files = [
+ ]
+ tags = "os_integration"
+ 
++["browser_geospoof_no_support_firefox.js"]
++
+ ["browser_homepage_custom_homepage_add_multiple_urls.js"]
+ 
+ ["browser_homepage_custom_homepage_add_urls.js"]
+diff --git a/browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js b/browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js
+new file mode 100644
+index 0000000..4369e8d
+--- /dev/null
++++ b/browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js
+@@ -0,0 +1,24 @@
++/* Any copyright is dedicated to the Public Domain.
++ * https://creativecommons.org/publicdomain/zero/1.0/ */
++"use strict";
++// Settings > Home doesn't show the "Support { -brand-product-name }" group or
++// its "Our sponsors support our mission" promo. Sponsored shortcuts and
++// stories pay Mozilla, so with the product name set to this browser the
++// group would say something false.
++
++add_setup(async function () {
++  await SpecialPowers.pushPrefEnv({
++    set: [["identity.fxaccounts.account.device.name", ""]],
++  });
++});
++
++add_task(async function support_group_hidden() {
++  let { win, tab } = await openHomePreferences();
++  for (let id of ["supportFirefox", "supportFirefoxPromo"]) {
++    let control = await settingControlRenders(id, win);
++    ok(control, `${id} control is created`);
++    ok(control.hidden, `${id} is hidden`);
++    ok(!BrowserTestUtils.isVisible(control), `${id} isn't visible`);
++  }
++  BrowserTestUtils.removeTab(tab);
++});
+diff --git a/browser/extensions/newtab/lib/AboutPreferences.sys.mjs b/browser/extensions/newtab/lib/AboutPreferences.sys.mjs
+index 577431f..0da9f73 100644
+--- a/browser/extensions/newtab/lib/AboutPreferences.sys.mjs
++++ b/browser/extensions/newtab/lib/AboutPreferences.sys.mjs
+@@ -101,6 +101,9 @@ const PREFS_FOR_SETTINGS = () => {
+     },
+     {
+       id: "support-firefox",
++      // GeoSpoof Browser: sponsored content pays Mozilla, so "Support { -brand-product-name }"
++      // would be false here.
++      shouldHidePref: true,
+       pref: {
+         feed: "showSponsoredCheckboxes",
+         titleString: "home-prefs-support-firefox-header",
+@@ -1424,6 +1427,8 @@ export class AboutPreferences {
+       id: "supportFirefox",
+       pref: "browser.newtabpage.activity-stream.showSponsoredCheckboxes",
+       deps: ["sponsoredShortcuts", "sponsoredStories", ...firefoxHomeDeps],
++      // GeoSpoof Browser: hidden, as the legacy "support-firefox" section above.
++      visible: () => false,
+       disabled: deps => !firefoxHomeActive(deps),
+       onUserChange(value, { sponsoredShortcuts, sponsoredStories }) {
+         // When supportFirefox changes, automatically update child preferences to match
+@@ -1453,6 +1458,7 @@ export class AboutPreferences {
+     Preferences.addSetting({
+       id: "supportFirefoxPromo",
+       deps: ["supportFirefox"],
++      visible: () => false,
+     });
+ 
+     // Recent activity

@@ -1,0 +1,126 @@
+# Release runbook (macOS, built on the build Mac)
+
+How a GeoSpoof Browser release is built, signed, notarized and checked, and what publishing it
+takes. For 0.1 everything runs on the build Mac by `scripts/release.sh`; there is no CI and no
+GitHub Actions workflow (`docs/decisions.md`, "0.1 is built, signed and notarized on the build Mac
+by scripts/release.sh"). Copy the checklist into the release PR and tick it (AGENTS.md rule 10).
+An ESR point release also follows `docs/security-releases.md`.
+
+## What `scripts/release.sh` does
+
+From a clean commit, in the background (log in `$GSB_WORK/logs/release-<time>.log`, last line
+`release: done <dir>` or one `ERROR` line):
+
+1. Preflight: a clean checkout, the Safe Browsing key file, the MAR key databases, exactly one
+   `Developer ID Application` identity for `config/product.toml`'s `apple.team_id` in the keychain
+   (`GSB_SIGN_IDENTITY` overrides), `asc auth status`, `xz`, 80 GB free.
+2. `fetch-source.sh`, `prepare-tree.sh --replace`, `build-extension.sh`, then
+   `build.sh --release`: `mozconfigs/macos-release.mozconfig`, objdir `obj-macos-release`, PGO
+   (instrumented build, profile run, final build) and thin LTO, the updater on the `esr` channel
+   with MAR channel `geospoof-browser-esr` and our feed URL.
+3. The app out of the build's DMG; `mach macos-sign -e production-without-restricted -c release`
+   with the Developer ID (Mozilla's hardened-runtime entitlements less the two only Apple grants);
+   `codesign --verify --deep --strict`; notarized with `asc notarization submit --wait` and stapled.
+4. The complete update: `tools/update-packaging/make_full_update.sh` on the stapled app, signed with
+   the primary MAR key (`signmar`), verified against the certificate built into the updater (B4).
+5. The DMG in Mozilla's layout (the app, a link to /Applications, the branding's `.DS_Store`,
+   background and volume icon), made with `hdiutil create -srcfolder -fs HFS+` because Mozilla's
+   macOS path (`hdiutil makehybrid`) gives every file Finder info that `codesign --verify --strict`
+   rejects in any copy of the app; signed, notarized and stapled; Gatekeeper (`spctl`) must accept the app, the DMG and the app inside the DMG as
+   "Notarized Developer ID"; `stapler validate` on both; `syspolicy_check distribution`.
+6. `release.json` (versions, build id, commit, hashes, notarization ids), `SHA256SUMS`, the update
+   feed (`scripts/update-feed.sh`, earlier builds from `config/releases.json`), the source archive
+   (`scripts/source-tarball.sh`), `publish-steps.md` (`scripts/publish-steps.sh`), and
+   `scripts/check-key-absent.sh` on the log and the output folder.
+
+It never uploads, tags or pushes. Output: `$GSB_WORK/release/<label slug>-<build id>/`, or `--out`.
+`--pgo-profile <merged.profdata> --pgo-jarlog <en-US.log>` reuses an earlier build's PGO profile
+(the update test's second build); a shipped release runs the full PGO. `--package-only` signs and
+packages the release build already in the objdir again, after a failure past the build; it refuses
+unless the build's inputs (`patches/`, `additions/`, `branding/`, `extension/`, `mozconfigs/`, the
+two config files and the build scripts) are the same at HEAD as at the commit the build was made
+from (`obj-macos-release/gsb-release-build.json`), and `release.json` records both commits.
+
+## Checklist
+
+- [ ] Branch from `main`. In `config/product.toml`, set `release.version`, `release.label` and
+      `release.number` (a respin of the same Firefox version bumps `number`; a new Firefox version
+      resets it to 1, `docs/security-releases.md`).
+- [ ] Commit. `scripts/release.sh`, then wait for `release: done <dir>`
+      (`tail -3 "$(cat "$GSB_WORK/logs/release.logpath")"`). A full PGO build took 142 min on the build
+      Mac (2026-12-29, Apple M4, 10 cores), then about 8 min to sign, notarize and package, and
+      needs about 80 GB in the work folder.
+- [ ] The log has `Gatekeeper: the app accepted, Notarized Developer ID`, the same for the DMG and
+      for the app in the DMG, and `syspolicy_check distribution passed`.
+- [ ] Copy the app out of the DMG into `/tmp/gsb-*` and run
+      `node tests/release/check-app.mjs "<app>/Contents/MacOS/geospoof"`: official build, telemetry
+      reporting off, add-on signing required, channel `esr`, our update URL and label, no Terms of
+      Use prompt, no connection to Mozilla's telemetry or update servers.
+- [ ] The full leak suite on the same app: `node tests/leaks/run.mjs --app "<app>/Contents/MacOS/geospoof"`.
+      `tests/leak-matrix.json` unchanged, or each change carries the run as evidence.
+- [ ] The update test from the newest shipped build: `tests/update/run.sh --from <its release dir>
+      --to <this release dir>`. It must print both build ids and `passed`.
+- [ ] `scripts/check-key-absent.sh "$GSB_WORK/logs" tests/leaks/results <the release dir>`. An HTTP
+      log of a keyed build (`MOZ_LOG=nsHttp`) holds the key in Safe Browsing's URLs; check-app reads
+      its own in `/tmp/gsb-*` and deletes it (found 2026-12-29: two such logs, deleted).
+- [ ] A separate reviewer reads the PR with `release.json`, the log's Gatekeeper lines, the
+      check-app and update-test output and the leak-suite summary.
+- [ ] **The maintainer's go-ahead:** publish, by `publish-steps.md` in the release folder, in its order:
+      source archive first, then the DMG and MAR, the stable download link, the feed, the
+      invalidation and the checks. Each command uses the `geospoof-prod` admin profile.
+- [ ] **The maintainer's go-ahead:** the PR that appends the build to `config/releases.json`, so the next
+      release's feed offers it the update, and the signed tag `browser-v<firefox version>-<number>`.
+
+## The MAR keys
+
+Updates are trusted because they are signed with GeoSpoof LLC's MAR key, whose certificate is built
+into every copy (patch B4). Made once by `scripts/mar-keys.sh` (2026-12-29):
+
+- **Where:** `~/.config/geospoof-browser/mar/primary` and `…/secondary`, NSS databases with no
+  password (so `signmar` runs unattended), folder mode 0700, files 0600. Public certificates:
+  `$GSB_WORK/mar-certs/{primary,secondary}.der`, the same files the work tree's
+  `toolkit/mozapps/update/updater/release_{primary,secondary}.der` hold. SHA-256 fingerprints:
+  primary `64cd587bfdb8791e300f3927ea2463505d7da873dc1d9a8dbebed08757c2251d`, secondary
+  `998be362f6784e5d09379cb086da459b06bd275d646d70a8dafff699d933237e`.
+- **The primary signs every update.** The updater accepts either key, so the secondary is the
+  spare: if the primary is lost or exposed, a release signed with the secondary can ship a build
+  that trusts a new pair.
+- **Back them up** (the maintainer, once; each command asks for a password you choose):
+  ```sh
+  P=~/Library/Caches/GeoSpoofBrowser/obj-macos-release/dist/bin
+  $P/pk12util -o ~/Desktop/geospoof-browser-mar-primary.p12 -n geospoof-browser-mar-primary -d sql:$HOME/.config/geospoof-browser/mar/primary
+  $P/pk12util -o ~/Desktop/geospoof-browser-mar-secondary.p12 -n geospoof-browser-mar-secondary -d sql:$HOME/.config/geospoof-browser/mar/secondary
+  ```
+  Keep both `.p12` files offline (an encrypted drive, or your password manager's attachments) with
+  their passwords in the password manager, delete them from the Desktop, then delete
+  `~/.config/geospoof-browser/mar/secondary` from the Mac. Restore with
+  `pk12util -i <file>.p12 -d sql:<empty NSS database>`.
+- **Losing both keys** means no installed copy can ever be updated again: each would need a manual
+  download of a build that trusts new keys. Exposing one means someone else could sign updates our
+  feed would never offer, but a tampered feed could; rotate with the other key at once.
+
+## Known limits of the 0.1 release
+
+- **Passkeys through macOS** need `com.apple.developer.web-browser.public-key-credential`, a
+  restricted entitlement Apple grants with a provisioning profile; 0.1 is signed without it.
+  What a page can see of that is in `docs/gaps.md`.
+- **Updates on a Mac where the user can't write to the app** (installed by another account) need
+  Firefox's elevated updater, whose privileged-helper requirement names Mozilla's team ID
+  (`build/moz.configure/update-programs.configure`, `mac_prod_requirements_string`, read). For
+  such installs the update can't be applied and the browser offers the manual download link
+  (`app.update.url.manual`, geospoof.com/browser); inferred from the code, not measured.
+- **Complete updates only.** Each MAR is the whole app (about 100 MB); partial updates come later.
+- **The update folder is Mozilla's**: Firefox keeps a downloaded update in
+  `~/Library/Caches/<Vendor>/updates/<the app's path>`, and our Vendor is `Mozilla`, so it is
+  `~/Library/Caches/Mozilla/updates/Applications/GeoSpoof Browser` for an app in `/Applications`.
+  It can't meet Firefox's, which is keyed by Firefox's own path.
+- **Launching a release app from a test folder leaves an update folder**: Firefox makes
+  `~/Library/Caches/Mozilla/updates/<the app's path>/` (a `.parentlock`) for every app it runs with
+  the updater. `tests/update/run.sh` deletes its own; after `check-app.mjs` or the leak suite on a
+  copy in `/tmp/gsb-*`, delete `~/Library/Caches/Mozilla/updates/tmp/gsb-*` (only those: the other
+  folders there belong to other Firefox builds).
+- **Never add a file to a signed app to test it** (a `policies.json`, a `user.js` default): it breaks
+  the signature, and Gatekeeper stops the launch with a prompt on the screen.
+- **about:buildconfig shows build-machine paths** (the work folder under the build user's home
+  folder) for the compilers and the source; pages can't open it. Building as a separate macOS user,
+  or on the planned runner, removes the personal path.

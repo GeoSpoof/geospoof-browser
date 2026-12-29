@@ -1,0 +1,488 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 15:53:07 -0500
+Subject: [PATCH] [engine] Language override can be a list
+
+GeoSpoof-Patch: engine/0006-language-list-override
+Why: BrowsingContext.languageOverride is one tag, so navigator.languages and
+ Accept-Language collapsed to it ("fr-FR" where a French user's Firefox sends
+ "fr-FR,fr;q=0.9"; measured: runtime-switch, 2026-12-27). The field may now
+ hold a comma-separated list: the first tag is the realm locale and
+ navigator.language; the list is navigator.languages, SVG systemLanguage and
+ Accept-Language with Firefox's own q-values. A single tag behaves as before.
+ It may also be "<locale>|<list>" ("ja-JP|ja,en-US,en"), because Mozilla's
+ builds report an Intl locale that isn't the list's first tag (the Japanese
+ build: Intl "ja-JP", navigator.languages ["ja","en-US","en"]; measured:
+ language-parity, 2026-12-28): the locale is the realm's (windows, workers,
+ sandboxes), the list is everything else, and navigator.language is the
+ list's first tag.
+Upstream: none
+Tests: dom/base/test/browser_geospoof_language_list.js
+Leak-matrix: navigator-languages, language-list-firefox-default
+---
+ docshell/base/BrowsingContext.cpp             |   3 +-
+ dom/base/LanguageOverride.h                   |  50 +++++++++
+ dom/base/Navigator.cpp                        |   4 +-
+ dom/base/moz.build                            |   1 +
+ dom/base/nsGlobalWindowInner.cpp              |  10 +-
+ dom/base/nsGlobalWindowOuter.cpp              |   4 +-
+ dom/base/test/browser.toml                    |   3 +
+ .../test/browser_geospoof_language_list.js    | 102 ++++++++++++++++++
+ dom/base/test/file_geospoof_echo_headers.sjs  |  13 +++
+ dom/svg/SVGTests.cpp                          |  11 +-
+ dom/workers/RuntimeService.cpp                |  10 +-
+ dom/workers/WorkerPrivate.cpp                 |   8 +-
+ js/xpconnect/src/Sandbox.cpp                  |   3 +-
+ netwerk/protocol/http/nsHttpHandler.cpp       |  12 ++-
+ 14 files changed, 217 insertions(+), 17 deletions(-)
+ create mode 100644 dom/base/LanguageOverride.h
+ create mode 100644 dom/base/test/browser_geospoof_language_list.js
+ create mode 100644 dom/base/test/file_geospoof_echo_headers.sjs
+
+diff --git a/docshell/base/BrowsingContext.cpp b/docshell/base/BrowsingContext.cpp
+index ecd05f3..7e4284e 100644
+--- a/docshell/base/BrowsingContext.cpp
++++ b/docshell/base/BrowsingContext.cpp
+@@ -32,6 +32,7 @@
+ #include "mozilla/dom/Geolocation.h"
+ #include "mozilla/dom/HTMLEmbedElement.h"
+ #include "mozilla/dom/HTMLIFrameElement.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/Location.h"
+ #include "mozilla/dom/LocationBinding.h"
+ #include "mozilla/dom/MediaDevices.h"
+@@ -3573,7 +3574,7 @@ void BrowsingContext::DidSet(FieldIndex<IDX_LanguageOverride>,
+           JS::SetRealmLocaleOverride(realm, nullptr);
+         } else {
+           JS::SetRealmLocaleOverride(
+-              realm, PromiseFlatCString(languageOverride).get());
++              realm, LanguageOverrideLocale(languageOverride).get());
+         }
+ 
+         if (Navigator* navigator = window->Navigator()) {
+diff --git a/dom/base/LanguageOverride.h b/dom/base/LanguageOverride.h
+new file mode 100644
+index 0000000..2d8f293
+--- /dev/null
++++ b/dom/base/LanguageOverride.h
+@@ -0,0 +1,50 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 sw=2 et tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef mozilla_dom_LanguageOverride_h
++#define mozilla_dom_LanguageOverride_h
++
++#include "nsString.h"
++
++namespace mozilla::dom {
++
++/**
++ * BrowsingContext.languageOverride is one language tag, a comma-separated
++ * list of them ("fr-FR,fr"), or a locale and a list separated by '|'
++ * ("ja-JP|ja,en-US,en"). The list is what navigator.languages and the
++ * Accept-Language header report; its first tag is navigator.language. The
++ * locale of the realm (Intl, Date) is the part before '|', or else the list's
++ * first tag. This returns that locale.
++ */
++inline nsAutoCString LanguageOverrideLocale(const nsACString& aOverride) {
++  int32_t bar = aOverride.FindChar('|');
++  int32_t comma = aOverride.FindChar(',');
++  nsAutoCString locale;
++  if (bar >= 0) {
++    locale.Assign(Substring(aOverride, 0, bar));
++  } else if (comma >= 0) {
++    locale.Assign(Substring(aOverride, 0, comma));
++  } else {
++    locale.Assign(aOverride);
++  }
++  locale.Trim(" \t");
++  return locale;
++}
++
++/** The list in a language override: the part after '|', or else all of it. */
++inline nsAutoCString LanguageOverrideList(const nsACString& aOverride) {
++  int32_t bar = aOverride.FindChar('|');
++  nsAutoCString list;
++  if (bar >= 0) {
++    list.Assign(Substring(aOverride, bar + 1));
++  } else {
++    list.Assign(aOverride);
++  }
++  return list;
++}
++}  // namespace mozilla::dom
++
++#endif  // mozilla_dom_LanguageOverride_h
+diff --git a/dom/base/Navigator.cpp b/dom/base/Navigator.cpp
+index 46331de..9e3bddf 100644
+--- a/dom/base/Navigator.cpp
++++ b/dom/base/Navigator.cpp
+@@ -49,6 +49,7 @@
+ #include "mozilla/dom/Event.h"  // for Event
+ #include "mozilla/dom/FeaturePolicyUtils.h"
+ #include "mozilla/dom/GamepadServiceTest.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/LockManager.h"
+ #include "mozilla/dom/MIDIAccessManager.h"
+ #include "mozilla/dom/MIDIOptionsBinding.h"
+@@ -420,7 +421,8 @@ void Navigator::GetLanguages(nsTArray<nsString>& aLanguages) {
+     const nsCString& languageOverride = bc->Top()->GetLanguageOverride();
+ 
+     if (!languageOverride.IsEmpty()) {
+-      GetAcceptLanguages(aLanguages, &languageOverride);
++      const nsAutoCString list = LanguageOverrideList(languageOverride);
++      GetAcceptLanguages(aLanguages, &list);
+ 
+       return;
+     }
+diff --git a/dom/base/moz.build b/dom/base/moz.build
+index c8395ba..f19f74a 100644
+--- a/dom/base/moz.build
++++ b/dom/base/moz.build
+@@ -207,6 +207,7 @@ EXPORTS.mozilla.dom += [
+     "InteractiveWidget.h",
+     "IntlUtils.h",
+     "JSExecutionUtils.h",
++    "LanguageOverride.h",
+     "LifecycleCallbackArgs.h",
+     "Link.h",
+     "LinkStyle.h",
+diff --git a/dom/base/nsGlobalWindowInner.cpp b/dom/base/nsGlobalWindowInner.cpp
+index 851763a..069c153 100644
+--- a/dom/base/nsGlobalWindowInner.cpp
++++ b/dom/base/nsGlobalWindowInner.cpp
+@@ -18,6 +18,7 @@
+ #include "Crypto.h"
+ #include "MainThreadUtils.h"
+ #include "Navigator.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "PaintWorkletImpl.h"
+ #include "SessionStorageCache.h"
+ #include "Units.h"
+@@ -7767,13 +7768,14 @@ void nsGlobalWindowInner::ForgetSharedWorker(SharedWorker* aSharedWorker) {
+ void nsGlobalWindowInner::UpdateSharedWorkersLanguageOverride(
+     const nsCString& aLanguageOverride) {
+   nsTArray<nsString> resolvedLanguages;
+-  Navigator::GetAcceptLanguages(resolvedLanguages, aLanguageOverride.IsEmpty()
+-                                                       ? nullptr
+-                                                       : &aLanguageOverride);
++  const nsAutoCString list = LanguageOverrideList(aLanguageOverride);
++  Navigator::GetAcceptLanguages(resolvedLanguages,
++                                list.IsEmpty() ? nullptr : &list);
+ 
+   for (RefPtr<mozilla::dom::SharedWorker> pinnedWorker :
+        mSharedWorkers.ForwardRange()) {
+-    pinnedWorker->UpdateLanguageOverride(aLanguageOverride, resolvedLanguages);
++    pinnedWorker->UpdateLanguageOverride(
++        LanguageOverrideLocale(aLanguageOverride), resolvedLanguages);
+   }
+ }
+ 
+diff --git a/dom/base/nsGlobalWindowOuter.cpp b/dom/base/nsGlobalWindowOuter.cpp
+index a5f443b..e79d6f2 100644
+--- a/dom/base/nsGlobalWindowOuter.cpp
++++ b/dom/base/nsGlobalWindowOuter.cpp
+@@ -13,6 +13,7 @@
+ 
+ // Local Includes
+ #include "Navigator.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "WindowDestroyedEvent.h"
+ #include "WindowNamedPropertiesHandler.h"
+ #include "mozilla/AntiTrackingUtils.h"
+@@ -2090,7 +2091,8 @@ static nsresult CreateNativeGlobalForInner(
+       aDocument->ShouldResistFingerprinting(RFPTarget::JSDateTimeUTC),
+       aDocument->ShouldResistFingerprinting(RFPTarget::JSMathFdlibm),
+       aDocument->ShouldResistFingerprinting(RFPTarget::JSLocale),
+-      aDocument->GetBrowsingContext()->Top()->GetLanguageOverride(),
++      LanguageOverrideLocale(
++          aDocument->GetBrowsingContext()->Top()->GetLanguageOverride()),
+       aDocument->GetBrowsingContext()->Top()->GetTimezoneOverride());
+ 
+   // Determine if we need the Components object.
+diff --git a/dom/base/test/browser.toml b/dom/base/test/browser.toml
+index dd5cf0a..5a87716 100644
+--- a/dom/base/test/browser.toml
++++ b/dom/base/test/browser.toml
+@@ -307,3 +307,6 @@ skip-if = [
+ ["browser_xml_toggle.js"]
+ 
+ ["browser_geospoof_lastmodified.js"]
++
++["browser_geospoof_language_list.js"]
++support-files = ["file_geospoof_echo_headers.sjs"]
+diff --git a/dom/base/test/browser_geospoof_language_list.js b/dom/base/test/browser_geospoof_language_list.js
+new file mode 100644
+index 0000000..bc6f171
+--- /dev/null
++++ b/dom/base/test/browser_geospoof_language_list.js
+@@ -0,0 +1,102 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// BrowsingContext.languageOverride can hold a list ("fr-FR,fr"): its first tag
++// is the realm's locale and navigator.language, the whole list is
++// navigator.languages, SVG systemLanguage's preference, and the Accept-Language
++// header with q-values as Firefox writes them for the pref. It can also be
++// "<locale>|<list>" ("ja-JP|ja,en-US,en"): the locale is the realm's, the list is
++// everything else, and navigator.language is the list's first tag, as in
++// Mozilla's Japanese build.
++
++const PAGE = "https://example.com/browser/dom/base/test/dummy.html";
++const ECHO = "https://example.com/browser/dom/base/test/file_geospoof_echo_headers.sjs";
++
++function read(browser) {
++  return SpecialPowers.spawn(browser, [ECHO], async echo => {
++    const win = content.wrappedJSObject;
++    const doc = content.document;
++    doc.body.innerHTML =
++      '<svg width="200" height="50"><switch><text id="fr" x="0" y="20" systemLanguage="fr">fr</text><text id="other" x="0" y="20">other</text></switch></svg>';
++    const res = await content.fetch(`${echo}?${Math.random()}`, { cache: "no-store" });
++    return {
++      locale: win.Intl.DateTimeFormat().resolvedOptions().locale,
++      language: content.navigator.language,
++      languages: [...content.navigator.languages],
++      acceptLanguage: await res.text(),
++      svgFrench: doc.getElementById("fr").getBoundingClientRect().width > 0,
++    };
++  });
++}
++
++add_task(async function test_language_list_override() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const bc = browser.browsingContext;
++    bc.languageOverride = "fr-FR,fr";
++    let r = await read(browser);
++    is(r.locale, "fr-FR", "the realm's locale is the first tag");
++    is(r.language, "fr-FR", "navigator.language is the first tag");
++    Assert.deepEqual(r.languages, ["fr-FR", "fr"], "navigator.languages is the list");
++    is(r.acceptLanguage, "fr-FR,fr;q=0.9", "Accept-Language is the list with q-values");
++    ok(r.svgFrench, "SVG systemLanguage matches the list");
++
++    bc.languageOverride = "ja-JP";
++    r = await read(browser);
++    Assert.deepEqual(r.languages, ["ja-JP"], "one tag still works");
++    is(r.acceptLanguage, "ja-JP", "one tag: Accept-Language is the tag");
++    ok(!r.svgFrench, "SVG systemLanguage follows the change");
++
++    bc.languageOverride = "";
++  });
++});
++
++function readWorker(browser) {
++  return SpecialPowers.spawn(browser, [ECHO], async echo => {
++    const src = `onmessage = async () => {
++      const res = await fetch(${JSON.stringify(echo)} + "?" + Math.random(), { cache: "no-store" });
++      postMessage({
++        locale: Intl.DateTimeFormat().resolvedOptions().locale,
++        language: navigator.language,
++        languages: [...navigator.languages],
++        acceptLanguage: await res.text(),
++      });
++    };`;
++    const url = content.URL.createObjectURL(
++      new content.Blob([src], { type: "text/javascript" })
++    );
++    const worker = new content.Worker(url);
++    const result = await new Promise(resolve => {
++      worker.onmessage = e => resolve(e.data);
++      worker.postMessage("read");
++    });
++    worker.terminate();
++    return result;
++  });
++}
++
++add_task(async function test_language_locale_and_list() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const bc = browser.browsingContext;
++    bc.languageOverride = "ja-JP|ja,en-US,en";
++    let r = await read(browser);
++    is(r.locale, "ja-JP", "the realm's locale is the part before '|'");
++    is(r.language, "ja", "navigator.language is the list's first tag");
++    Assert.deepEqual(r.languages, ["ja", "en-US", "en"], "navigator.languages is the list");
++    is(r.acceptLanguage, "ja,en-US;q=0.9,en;q=0.8", "Accept-Language is the list with q-values");
++    let w = await readWorker(browser);
++    is(w.locale, "ja-JP", "a worker's realm locale is the part before '|'");
++    is(w.language, "ja", "a worker's navigator.language is the list's first tag");
++    Assert.deepEqual(w.languages, ["ja", "en-US", "en"], "a worker's navigator.languages is the list");
++    is(w.acceptLanguage, "ja,en-US;q=0.9,en;q=0.8", "a worker's fetch() sends the list");
++    bc.languageOverride = "fr-FR,fr";
++    r = await read(browser);
++    is(r.locale, "fr-FR", "a plain list still gives its first tag as the locale");
++    Assert.deepEqual(r.languages, ["fr-FR", "fr"], "a plain list is still navigator.languages");
++    w = await readWorker(browser);
++    is(w.locale, "fr-FR", "a worker follows a change back to a plain list");
++    Assert.deepEqual(w.languages, ["fr-FR", "fr"], "a worker's list follows the change");
++    bc.languageOverride = "";
++  });
++});
+diff --git a/dom/base/test/file_geospoof_echo_headers.sjs b/dom/base/test/file_geospoof_echo_headers.sjs
+new file mode 100644
+index 0000000..3d8103b
+--- /dev/null
++++ b/dom/base/test/file_geospoof_echo_headers.sjs
+@@ -0,0 +1,13 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++// Answers with the request's Accept-Language header.
++function handleRequest(request, response) {
++  response.setHeader("Content-Type", "text/plain", false);
++  response.setHeader("Cache-Control", "no-store", false);
++  response.setHeader("Access-Control-Allow-Origin", "*", false);
++  response.write(
++    request.hasHeader("Accept-Language")
++      ? request.getHeader("Accept-Language")
++      : ""
++  );
++}
+diff --git a/dom/svg/SVGTests.cpp b/dom/svg/SVGTests.cpp
+index b534d9c..9a1e5dc 100644
+--- a/dom/svg/SVGTests.cpp
++++ b/dom/svg/SVGTests.cpp
+@@ -4,6 +4,9 @@
+ 
+ #include "mozilla/dom/SVGTests.h"
+ 
++#include "mozilla/dom/BrowsingContext.h"
++#include "mozilla/dom/LanguageOverride.h"
++
+ #include "DOMSVGStringList.h"
+ #include "mozilla/dom/SVGSwitchElement.h"
+ #include "mozilla/intl/LocaleService.h"
+@@ -66,7 +69,13 @@ static int32_t FindBestLanguage(const nsTArray<nsCString>& aAvailLangs,
+     reqLangs.AppendElements(Span(std::array{"en-US", "en"}));
+   } else {
+     nsCString acceptLangs;
+-    intl::LocaleService::GetInstance()->GetAcceptLanguages(acceptLangs);
++    BrowsingContext* bc = aDoc->GetBrowsingContext();
++    if (bc && !bc->Top()->GetLanguageOverride().IsEmpty()) {
++      // The tab's language override, as navigator.languages reports it.
++      acceptLangs = LanguageOverrideList(bc->Top()->GetLanguageOverride());
++    } else {
++      intl::LocaleService::GetInstance()->GetAcceptLanguages(acceptLangs);
++    }
+     nsCCharSeparatedTokenizer languageTokenizer(acceptLangs, ',');
+     while (languageTokenizer.hasMoreTokens()) {
+       reqLangs.AppendElement(languageTokenizer.nextToken());
+diff --git a/dom/workers/RuntimeService.cpp b/dom/workers/RuntimeService.cpp
+index c58a8f8..350b994 100644
+--- a/dom/workers/RuntimeService.cpp
++++ b/dom/workers/RuntimeService.cpp
+@@ -38,6 +38,7 @@
+ #include "mozilla/dom/MessageChannel.h"
+ #include "mozilla/dom/MessageEventBinding.h"
+ #include "mozilla/dom/Navigator.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/PerformanceService.h"
+ #include "mozilla/dom/RemoteWorkerChild.h"
+ #include "mozilla/dom/ScriptSettings.h"
+@@ -2300,13 +2301,14 @@ void RuntimeService::UpdateWorkersLanguageOverride(
+   AssertIsOnMainThread();
+ 
+   nsTArray<nsString> resolvedLanguages;
+-  Navigator::GetAcceptLanguages(resolvedLanguages, aLanguageOverride.IsEmpty()
+-                                                       ? nullptr
+-                                                       : &aLanguageOverride);
++  const nsAutoCString list = LanguageOverrideList(aLanguageOverride);
++  Navigator::GetAcceptLanguages(resolvedLanguages,
++                                list.IsEmpty() ? nullptr : &list);
+ 
+   for (WorkerPrivate* const worker : GetWorkersForWindow(aWindow)) {
+     MOZ_ASSERT(!worker->IsSharedWorker());
+-    worker->UpdateLanguageOverride(aLanguageOverride, resolvedLanguages);
++    worker->UpdateLanguageOverride(LanguageOverrideLocale(aLanguageOverride),
++                                   resolvedLanguages);
+   }
+ }
+ 
+diff --git a/dom/workers/WorkerPrivate.cpp b/dom/workers/WorkerPrivate.cpp
+index b170c8d..480d576 100644
+--- a/dom/workers/WorkerPrivate.cpp
++++ b/dom/workers/WorkerPrivate.cpp
+@@ -65,6 +65,7 @@
+ #include "mozilla/dom/MessagePort.h"
+ #include "mozilla/dom/MessagePortBinding.h"
+ #include "mozilla/dom/Navigator.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/PRemoteWorkerDebuggerParent.h"
+ #include "mozilla/dom/Performance.h"
+ #include "mozilla/dom/PerformanceStorageWorker.h"
+@@ -3588,9 +3589,10 @@ nsresult WorkerPrivate::GetLoadInfo(
+       const nsCString& languageOverride =
+           globalWindow->GetBrowsingContext()->Top()->GetLanguageOverride();
+       if (!languageOverride.IsEmpty()) {
+-        loadInfo.mLanguageOverrideLocale = languageOverride;
+-        Navigator::GetAcceptLanguages(loadInfo.mLanguageOverride,
+-                                      &languageOverride);
++        loadInfo.mLanguageOverrideLocale =
++            LanguageOverrideLocale(languageOverride);
++        const nsAutoCString list = LanguageOverrideList(languageOverride);
++        Navigator::GetAcceptLanguages(loadInfo.mLanguageOverride, &list);
+       }
+ 
+       // Inherit the document's IP address space for Local Network Access
+diff --git a/js/xpconnect/src/Sandbox.cpp b/js/xpconnect/src/Sandbox.cpp
+index d776b19..e1fb07d 100644
+--- a/js/xpconnect/src/Sandbox.cpp
++++ b/js/xpconnect/src/Sandbox.cpp
+@@ -61,6 +61,7 @@
+ #include "mozilla/dom/HeadersBinding.h"
+ #include "mozilla/dom/IOUtilsBinding.h"
+ #include "mozilla/dom/InspectorUtilsBinding.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/LockManager.h"
+ #include "mozilla/dom/MessageChannelBinding.h"
+ #include "mozilla/dom/MessagePortBinding.h"
+@@ -1373,7 +1374,7 @@ nsresult xpc::CreateSandboxObject(JSContext* cx, MutableHandleValue vp,
+           window->GetBrowsingContext()->Top()->GetLanguageOverride();
+       if (!localeOverride.IsEmpty()) {
+         realmOptions.behaviors().setLocaleOverride(
+-            PromiseFlatCString(localeOverride).get());
++            LanguageOverrideLocale(localeOverride).get());
+       }
+ 
+       const nsAString& timezoneOverride =
+diff --git a/netwerk/protocol/http/nsHttpHandler.cpp b/netwerk/protocol/http/nsHttpHandler.cpp
+index eccfe0a..21225d1 100644
+--- a/netwerk/protocol/http/nsHttpHandler.cpp
++++ b/netwerk/protocol/http/nsHttpHandler.cpp
+@@ -87,6 +87,7 @@
+ #include "mozilla/SyncRunnable.h"
+ 
+ #include "mozilla/dom/ContentParent.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/Navigator.h"
+ #include "mozilla/dom/Promise.h"
+ #include "mozilla/dom/network/Connection.h"
+@@ -749,6 +750,9 @@ nsresult nsHttpHandler::AddAcceptAndDictionaryHeaders(
+   return rv;
+ }
+ 
++static nsresult PrepareAcceptLanguages(const char* i_AcceptLanguages,
++                                       nsACString& o_AcceptLanguages);
++
+ nsresult nsHttpHandler::AddStandardRequestHeaders(
+     nsHttpRequestHead* request, nsIURI* aURI, bool aIsHTTPS,
+     ExtContentPolicyType aContentPolicyType, bool aShouldResistFingerprinting,
+@@ -787,8 +791,14 @@ nsresult nsHttpHandler::AddStandardRequestHeaders(
+   if (NS_FAILED(rv)) return rv;
+ 
+   if (!aLanguageOverride.IsEmpty()) {
++    // One tag, or a list ("fr-FR,fr", or the part after "|" in
++    // "ja-JP|ja,en-US,en"), given q-values as for the pref.
++    const nsAutoCString list = dom::LanguageOverrideList(aLanguageOverride);
+     nsAutoCString acceptLanguage;
+-    acceptLanguage.Assign(aLanguageOverride.get());
++    if (NS_FAILED(PrepareAcceptLanguages(list.get(), acceptLanguage)) ||
++        acceptLanguage.IsEmpty()) {
++      acceptLanguage.Assign(list);
++    }
+     rv = request->SetHeader(nsHttp::Accept_Language, acceptLanguage, false,
+                             nsHttpHeaderArray::eVarietyRequestOverride);
+     if (NS_FAILED(rv)) return rv;

@@ -1,0 +1,15 @@
+# Development build on an Apple silicon Mac (this run's step 4). No updater, tests enabled.
+# scripts/build.sh sets MOZCONFIG to this file. Set GSB_PLAIN_ESR=1 for step 4a's plain ESR build.
+
+. "${GSB_REPO:?scripts/build.sh sets GSB_REPO}/mozconfigs/common.mozconfig"
+
+ac_add_options --target=aarch64-apple-darwin
+# build.sh sets GSB_MACOS_SDK to the SDK version Mozilla's own builds use (see build.sh for why
+# not Xcode's newest).
+if [ -n "$GSB_MACOS_SDK" ]; then
+  ac_add_options --with-macos-sdk="$GSB_MACOS_SDK"
+fi
+ac_add_options --disable-updater
+ac_add_options --enable-tests
+
+mk_add_options MOZ_OBJDIR="${GSB_WORK:?scripts/build.sh sets GSB_WORK}/obj-macos-aarch64"

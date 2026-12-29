@@ -1,0 +1,14 @@
+#!/bin/sh
+# Blocks a commit whose staged changes contain a secret.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Needs gitleaks locally:  brew install gitleaks
+#
+# This repo has no CI yet (no GitHub Actions until the release automation step), so this hook is
+# the only secret check. It refuses the commit when gitleaks is missing, and there is no CI
+# behind --no-verify: don't use it.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks not installed (brew install gitleaks); refusing to commit unscanned." >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner --exit-code 1

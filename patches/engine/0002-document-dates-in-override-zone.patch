@@ -1,0 +1,316 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 15:46:32 -0500
+Subject: [PATCH] [engine] Format document dates in the tab's time zone
+ override
+
+GeoSpoof-Patch: engine/0002-document-dates-in-override-zone
+Why: document.lastModified and XSLT date:date-time() used the process zone
+ while Date and Intl used the tab's override (measured: real zone in
+ runtime-switch, 2026-12-27). lastModified is now kept in UTC and formatted at
+ read time, so it also follows an override changed while the page is open.
+Upstream: none
+Tests: dom/base/test/browser_geospoof_lastmodified.js
+Leak-matrix: document-lastmodified, xslt-date-time
+---
+ dom/base/Document.cpp                         | 47 +++++++++--
+ dom/base/TimezoneOverride.h                   | 58 +++++++++++++
+ dom/base/moz.build                            |  1 +
+ dom/base/test/browser.toml                    |  2 +
+ .../test/browser_geospoof_lastmodified.js     | 83 +++++++++++++++++++
+ dom/xslt/xslt/txEXSLTFunctions.cpp            | 15 +++-
+ 6 files changed, 198 insertions(+), 8 deletions(-)
+ create mode 100644 dom/base/TimezoneOverride.h
+ create mode 100644 dom/base/test/browser_geospoof_lastmodified.js
+
+diff --git a/dom/base/Document.cpp b/dom/base/Document.cpp
+index 7e94d5c..9b29969 100644
+--- a/dom/base/Document.cpp
++++ b/dom/base/Document.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include <inttypes.h>
+ #include <stdlib.h>
++#include <stdio.h>
+ #include <string.h>
+ 
+ #include <algorithm>
+@@ -251,6 +252,7 @@
+ #include "mozilla/dom/StyleSheetRemovedEvent.h"
+ #include "mozilla/dom/StyleSheetRemovedEventBinding.h"
+ #include "mozilla/dom/TimeoutManager.h"
++#include "mozilla/dom/TimezoneOverride.h"
+ #include "mozilla/dom/ToggleEvent.h"
+ #include "mozilla/dom/Touch.h"
+ #include "mozilla/dom/TouchEvent.h"
+@@ -4324,14 +4326,46 @@ static void GetFormattedTimeString(PRTime aTime, bool aUniversal,
+   }
+ }
+ 
++// Reads the "MM/DD/YYYY hh:mm:ss" UTC form GetFormattedTimeString writes.
++static bool ParseUTCFormattedTime(const nsAString& aFormatted, PRTime* aTime) {
++  PRExplodedTime t = {};
++  int month, day, year, hour, minute, second;
++  if (sscanf(NS_LossyConvertUTF16toASCII(aFormatted).get(),
++             "%2d/%2d/%4d %2d:%2d:%2d", &month, &day, &year, &hour, &minute,
++             &second) != 6) {
++    return false;
++  }
++  t.tm_month = month - 1;
++  t.tm_mday = day;
++  t.tm_year = int16_t(year);
++  t.tm_hour = hour;
++  t.tm_min = minute;
++  t.tm_sec = second;
++  t.tm_params = PR_GMTParameters(&t);
++  *aTime = PR_ImplodeTime(&t);
++  return true;
++}
++
+ void Document::GetLastModified(nsAString& aLastModified) const {
+-  if (!mLastModified.IsEmpty()) {
++  // mLastModified holds the modification time in UTC, so it is formatted here
++  // in the zone the document has now (its tab's time zone override, which can
++  // change while the page is open), as Date and Intl in the page would.
++  PRTime time = PR_Now();
++  if (!mLastModified.IsEmpty() &&
++      !ParseUTCFormattedTime(mLastModified, &time)) {
+     aLastModified.Assign(mLastModified);
+-  } else {
+-    GetFormattedTimeString(PR_Now(),
+-                           ShouldResistFingerprinting(RFPTarget::JSDateTimeUTC),
++    return;
++  }
++  if (ShouldResistFingerprinting(RFPTarget::JSDateTimeUTC)) {
++    GetFormattedTimeString(time, true, aLastModified);
++    return;
++  }
++  if (Maybe<int32_t> offset = TimezoneOverrideOffsetMs(this, time)) {
++    GetFormattedTimeString(time + int64_t(*offset) * PR_USEC_PER_MSEC, true,
+                            aLastModified);
++    return;
+   }
++  GetFormattedTimeString(time, false, aLastModified);
+ }
+ 
+ static void IncrementExpandoGeneration(Document& aDoc) {
+@@ -11801,9 +11835,8 @@ void Document::RetrieveRelevantHeaders(nsIChannel* aChannel) {
+ 
+   mLastModified.Truncate();
+   if (modDate != 0) {
+-    GetFormattedTimeString(modDate,
+-                           ShouldResistFingerprinting(RFPTarget::JSDateTimeUTC),
+-                           mLastModified);
++    // In UTC; GetLastModified formats it in the document's zone.
++    GetFormattedTimeString(modDate, true, mLastModified);
+   }
+ }
+ 
+diff --git a/dom/base/TimezoneOverride.h b/dom/base/TimezoneOverride.h
+new file mode 100644
+index 0000000..80e323e
+--- /dev/null
++++ b/dom/base/TimezoneOverride.h
+@@ -0,0 +1,58 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 sw=2 et tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef mozilla_dom_TimezoneOverride_h
++#define mozilla_dom_TimezoneOverride_h
++
++#include "mozilla/Maybe.h"
++#include "mozilla/Span.h"
++#include "mozilla/dom/BrowsingContext.h"
++#include "mozilla/dom/Document.h"
++#include "mozilla/intl/TimeZone.h"
++#include "nsIGlobalObject.h"
++#include "nsPIDOMWindow.h"
++#include "nsString.h"
++#include "prtime.h"
++
++namespace mozilla::dom {
++
++/**
++ * The UTC offset, in milliseconds at aTime, of the time zone override
++ * (BrowsingContext.timezoneOverride) of the tab aDocument belongs to, so that
++ * dates the browser formats itself agree with the page's Date and Intl. A
++ * document with no browsing context (one made by DOMParser or XSLT) uses the
++ * override of the window that made it. Nothing when there is no override.
++ */
++inline Maybe<int32_t> TimezoneOverrideOffsetMs(const Document* aDocument,
++                                               PRTime aTime) {
++  BrowsingContext* bc = aDocument->GetBrowsingContext();
++  if (!bc) {
++    nsCOMPtr<nsPIDOMWindowInner> window =
++        do_QueryInterface(aDocument->GetScopeObject());
++    bc = window ? window->GetBrowsingContext() : nullptr;
++  }
++  if (!bc) {
++    return Nothing();
++  }
++  const nsString& tz = bc->Top()->GetTimezoneOverride();
++  if (tz.IsEmpty()) {
++    return Nothing();
++  }
++  NS_ConvertUTF16toUTF8 id(tz);
++  auto zone = intl::TimeZone::TryCreate(Some(Span(id.get(), id.Length())));
++  if (zone.isErr()) {
++    return Nothing();
++  }
++  auto offset = zone.unwrap()->GetOffsetMs(aTime / PR_USEC_PER_MSEC);
++  if (offset.isErr()) {
++    return Nothing();
++  }
++  return Some(offset.unwrap());
++}
++
++}  // namespace mozilla::dom
++
++#endif  // mozilla_dom_TimezoneOverride_h
+diff --git a/dom/base/moz.build b/dom/base/moz.build
+index 2dea0be..c8395ba 100644
+--- a/dom/base/moz.build
++++ b/dom/base/moz.build
+@@ -282,6 +282,7 @@ EXPORTS.mozilla.dom += [
+     "TimeoutBudgetManager.h",
+     "TimeoutHandler.h",
+     "TimeoutManager.h",
++    "TimezoneOverride.h",
+     "TreeIterator.h",
+     "TreeOrderedArray.h",
+     "TreeOrderedArrayInlines.h",
+diff --git a/dom/base/test/browser.toml b/dom/base/test/browser.toml
+index 167702b..dd5cf0a 100644
+--- a/dom/base/test/browser.toml
++++ b/dom/base/test/browser.toml
+@@ -305,3 +305,5 @@ skip-if = [
+ ["browser_user_input_handling_delay_reload_ticks.js"]
+ 
+ ["browser_xml_toggle.js"]
++
++["browser_geospoof_lastmodified.js"]
+diff --git a/dom/base/test/browser_geospoof_lastmodified.js b/dom/base/test/browser_geospoof_lastmodified.js
+new file mode 100644
+index 0000000..e4a0af1
+--- /dev/null
++++ b/dom/base/test/browser_geospoof_lastmodified.js
+@@ -0,0 +1,83 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// document.lastModified and XSLT date:date-time() are formatted in the tab's
++// time zone override (BrowsingContext.timezoneOverride), so they agree with
++// Date and Intl in the page, including after the override changes while the
++// page is open. They used to use the process's zone.
++
++const PAGE = "https://example.com/browser/dom/base/test/dummy.html";
++
++function read(browser) {
++  return SpecialPowers.spawn(browser, [], () => {
++    const win = content.wrappedJSObject;
++    const xsl = new content.DOMParser().parseFromString(
++      '<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:date="http://exslt.org/dates-and-times" extension-element-prefixes="date"><xsl:output method="text"/><xsl:template match="/"><xsl:value-of select="date:date-time()"/></xsl:template></xsl:stylesheet>',
++      "application/xml"
++    );
++    const p = new content.XSLTProcessor();
++    p.importStylesheet(xsl);
++    const out = p.transformToFragment(
++      new content.DOMParser().parseFromString("<x/>", "application/xml"),
++      content.document
++    );
++    return {
++      lastModified: content.document.lastModified,
++      xslt: out.textContent,
++      zone: win.Intl.DateTimeFormat().resolvedOptions().timeZone,
++    };
++  });
++}
++
++// "MM/DD/YYYY hh:mm:ss" of `ms` in `timeZone`.
++function format(ms, timeZone) {
++  const parts = Object.fromEntries(
++    new Intl.DateTimeFormat("en-US", {
++      timeZone,
++      year: "numeric",
++      month: "2-digit",
++      day: "2-digit",
++      hour: "2-digit",
++      minute: "2-digit",
++      second: "2-digit",
++      hourCycle: "h23",
++    })
++      .formatToParts(ms)
++      .map(x => [x.type, x.value])
++  );
++  return `${parts.month}/${parts.day}/${parts.year} ${parts.hour}:${parts.minute}:${parts.second}`;
++}
++
++function offset(timeZone) {
++  const name = new Intl.DateTimeFormat("en-US", {
++    timeZone,
++    timeZoneName: "longOffset",
++  })
++    .formatToParts(Date.now())
++    .find(x => x.type === "timeZoneName").value;
++  return name === "GMT" ? "+00:00" : name.replace("GMT", "");
++}
++
++add_task(async function test_dates_follow_the_override() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const real = await read(browser);
++    // The page's modification time, from its own formatting in the system zone.
++    const ms = new Date(real.lastModified).getTime();
++    ok(!isNaN(ms), `lastModified parses: ${real.lastModified}`);
++    is(real.lastModified, format(ms, real.zone), "no override: system zone");
++
++    for (const zone of ["Asia/Tokyo", "America/Los_Angeles", "UTC"]) {
++      browser.browsingContext.timezoneOverride = zone;
++      const r = await read(browser);
++      is(r.zone, zone, `Intl reads ${zone}`);
++      is(r.lastModified, format(ms, zone), `lastModified in ${zone}`);
++      is(r.xslt.slice(-6), offset(zone), `date:date-time() offset in ${zone}`);
++    }
++
++    browser.browsingContext.timezoneOverride = "";
++    const back = await read(browser);
++    is(back.lastModified, real.lastModified, "cleared: system zone again");
++  });
++});
+diff --git a/dom/xslt/xslt/txEXSLTFunctions.cpp b/dom/xslt/xslt/txEXSLTFunctions.cpp
+index 62abeb3..eba1426 100644
+--- a/dom/xslt/xslt/txEXSLTFunctions.cpp
++++ b/dom/xslt/xslt/txEXSLTFunctions.cpp
+@@ -8,6 +8,7 @@
+ #include "mozilla/MacroArgs.h"
+ #include "mozilla/MacroForEach.h"
+ #include "mozilla/dom/DocumentFragmentBinding.h"
++#include "mozilla/dom/TimezoneOverride.h"
+ #include "nsAtom.h"
+ #include "nsComponentManagerUtils.h"
+ #include "nsContentCreatorFunctions.h"
+@@ -596,7 +597,19 @@ nsresult txEXSLTFunctionCall::evaluate(txIEvalContext* aContext,
+                     RTPCallerType::ResistFingerprinting) *
+                     PR_USEC_PER_SEC
+               : PR_Now();
+-      PR_ExplodeTime(time, timezone, &prtime);
++      // The tab's time zone override, so the offset agrees with Date and Intl.
++      Maybe<int32_t> overrideOffset =
++          timezone == PR_LocalTimeParameters
++              ? TimezoneOverrideOffsetMs(sourceDoc, time)
++              : Nothing();
++      if (overrideOffset) {
++        PR_ExplodeTime(time + int64_t(*overrideOffset) * PR_USEC_PER_MSEC,
++                       PR_GMTParameters, &prtime);
++        prtime.tm_params.tp_gmt_offset = *overrideOffset / 1000;
++        prtime.tm_params.tp_dst_offset = 0;
++      } else {
++        PR_ExplodeTime(time, timezone, &prtime);
++      }
+ 
+       int32_t offset =
+           (prtime.tm_params.tp_gmt_offset + prtime.tm_params.tp_dst_offset) /

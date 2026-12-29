@@ -1,0 +1,36 @@
+# macOS
+.DS_Store
+
+# Agents' local steering and merge policy: kept on each checkout, not published with the repo
+# (2026-12-28; docs/decisions.md).
+.kiro/
+# Agent run artifacts and worktrees (progress files live in .agents/tasks/<name>/)
+.agents/
+.worktrees/
+
+# Build inputs and outputs. The work dir ($GSB_WORK, default ~/Library/Caches/GeoSpoofBrowser/)
+# is outside the repo; these catch anything a script or a person drops here by mistake.
+*.tar.xz
+*.tar.xz.asc
+*.dmg
+*.mar
+obj-*/
+logs/
+*.log
+node_modules/
+
+# Leak-suite runs against public fingerprint pages can hold this machine's IP address
+tests/leaks/results/
+
+# Signing material and keys: never in the repo. The public MAR certificates (B4, release step)
+# must ship: add a `!path/to/cert.der` exception for exactly those files.
+*.p12
+*.p8
+*.cer
+*.der
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*

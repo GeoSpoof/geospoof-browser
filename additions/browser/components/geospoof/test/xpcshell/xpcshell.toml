@@ -1,0 +1,18 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+[DEFAULT]
+firefox-appdir = "browser"
+# The harness reads "<mozinfo appname>-appdir", and this build's appname is "geospoof"
+# (--with-app-name), so firefox-appdir alone is ignored and the test crashes on start.
+geospoof-appdir = "browser"
+
+["test_geospoof_addon_off.js"]
+["test_geospoof_engine.js"]
+
+["test_geospoof_look.js"]
+
+["test_geospoof_page_l10n.js"]
+
+["test_geospoof_resolver.js"]

@@ -1,0 +1,278 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 02:20:50 -0500
+Subject: [PATCH] [engine] Unlabelled text's CJK fallback follows the language
+ override
+
+GeoSpoof-Patch: engine/0010-unlabelled-text-font-language
+Why: text with no CJK lang falls back to the CJK fonts of the first CJK
+ language in intl.accept_languages, so a tab spoofing Japanese laid out
+ unlabelled Japanese text with the real list's fallback (measured:
+ language-parity, 2026-12-28: 209.67 px in sans-serif against 208 in
+ Mozilla's Japanese build). FontVisibilityProvider gains a virtual giving
+ the first CJK language of the language override that applies (none by
+ default); nsPresContext reads it from its document's top browsing context,
+ on the main thread outside a Servo traversal, and style threads get the
+ answer read last. gfxFontGroup::WhichPrefFontSupportsChar puts it first,
+ as accept-languages would, when the text's own language isn't CJK. Only
+ the CJK fallback changes: Latin text's default font is stock's. Not
+ covered: OffscreenCanvas in workers (its provider has no override), and a
+ font group that already picked a fallback before the override changed.
+Upstream: none
+Tests: layout/base/tests/browser_geospoof_cjk_fallback.js
+Leak-matrix: unlabelled-cjk-font
+---
+ gfx/thebes/gfxTextRun.cpp                     | 12 ++-
+ layout/base/nsPresContext.cpp                 | 27 +++++++
+ layout/base/nsPresContext.h                   |  3 +
+ layout/base/tests/browser.toml                |  3 +
+ .../tests/browser_geospoof_cjk_fallback.js    | 79 +++++++++++++++++++
+ .../tests/helper_geospoof_cjk_fallback.html   |  4 +
+ .../FontVisibilityProvider.cpp                |  3 +
+ .../FontVisibilityProvider.h                  |  5 ++
+ 8 files changed, 135 insertions(+), 1 deletion(-)
+ create mode 100644 layout/base/tests/browser_geospoof_cjk_fallback.js
+ create mode 100644 layout/base/tests/helper_geospoof_cjk_fallback.html
+
+diff --git a/gfx/thebes/gfxTextRun.cpp b/gfx/thebes/gfxTextRun.cpp
+index ed9e8fe..eef0406 100644
+--- a/gfx/thebes/gfxTextRun.cpp
++++ b/gfx/thebes/gfxTextRun.cpp
+@@ -3970,7 +3970,17 @@ already_AddRefed<gfxFont> gfxFontGroup::WhichPrefFontSupportsChar(
+   eFontPrefLang prefLangs[kMaxLenPrefLangList];
+   uint32_t i, numLangs = 0;
+ 
+-  pfl->GetLangPrefs(prefLangs, numLangs, charLang, mPageLang);
++  // Text not labelled with a CJK language takes its CJK fallback from the
++  // language override, as it would from intl.accept_languages.
++  eFontPrefLang pageLang = mPageLang;
++  if (mFontVisibilityProvider && gfxPlatformFontList::IsLangCJK(charLang) &&
++      !gfxPlatformFontList::IsLangCJK(pageLang)) {
++    eFontPrefLang lang = mFontVisibilityProvider->GetLanguageOverrideCJKLang();
++    if (gfxPlatformFontList::IsLangCJK(lang)) {
++      pageLang = lang;
++    }
++  }
++  pfl->GetLangPrefs(prefLangs, numLangs, charLang, pageLang);
+ 
+   for (i = 0; i < numLangs; i++) {
+     eFontPrefLang currentLang = prefLangs[i];
+diff --git a/layout/base/nsPresContext.cpp b/layout/base/nsPresContext.cpp
+index 763371f..658e4dc 100644
+--- a/layout/base/nsPresContext.cpp
++++ b/layout/base/nsPresContext.cpp
+@@ -16,6 +16,7 @@
+ #include "MobileViewportManager.h"
+ #include "base/basictypes.h"
+ #include "gfxPlatform.h"
++#include "gfxPlatformFontList.h"
+ #include "gfxTextRun.h"
+ #include "mozilla/AnimationEventDispatcher.h"
+ #include "mozilla/ContentBlockingAllowList.h"
+@@ -36,6 +37,9 @@
+ #include "mozilla/RestyleManager.h"
+ #include "mozilla/SMILAnimationController.h"
+ #include "mozilla/ServoBindings.h"
++#include "mozilla/ServoUtils.h"
++#include "mozilla/dom/LanguageOverride.h"
++#include "nsCharSeparatedTokenizer.h"
+ #include "mozilla/ServoStyleSet.h"
+ #include "mozilla/StaticPrefs_bidi.h"
+ #include "mozilla/StaticPrefs_layout.h"
+@@ -3120,6 +3124,29 @@ Maybe<FontVisibility> nsPresContext::MaybeInheritFontVisibility() const {
+   return Nothing();
+ }
+ 
++eFontPrefLang nsPresContext::GetLanguageOverrideCJKLang() const {
++  // Style threads can ask during a Servo traversal; they get the answer the
++  // main thread read last, so the browsing context is only read there.
++  if (NS_IsMainThread() && !IsInServoTraversal()) {
++    eFontPrefLang cjk = eFontPrefLang_Others;
++    if (BrowsingContext* bc = Document()->GetBrowsingContext()) {
++      nsAutoCString list(
++          dom::LanguageOverrideList(bc->Top()->GetLanguageOverride()));
++      for (const nsACString& tag :
++           nsCCharSeparatedTokenizer(list, ',').ToRange()) {
++        eFontPrefLang lang = gfxPlatformFontList::GetFontPrefLangFor(
++            PromiseFlatCString(tag).get());
++        if (gfxPlatformFontList::IsLangCJK(lang)) {
++          cjk = lang;
++          break;
++        }
++      }
++    }
++    mLanguageOverrideCJKLang = cjk;
++  }
++  return eFontPrefLang(mLanguageOverrideCJKLang);
++}
++
+ nsRootPresContext::nsRootPresContext(dom::Document* aDocument,
+                                      nsPresContextType aType)
+     : nsPresContext(aDocument, aType) {}
+diff --git a/layout/base/nsPresContext.h b/layout/base/nsPresContext.h
+index 68726c6..f1243bb 100644
+--- a/layout/base/nsPresContext.h
++++ b/layout/base/nsPresContext.h
+@@ -144,6 +144,7 @@ class nsPresContext : public nsISupports,
+   NS_DECL_CYCLE_COLLECTION_CLASS(nsPresContext)
+ 
+   FONT_VISIBILITY_PROVIDER_IMPL
++  eFontPrefLang GetLanguageOverrideCJKLang() const override;
+ 
+   enum nsPresContextType : uint8_t {
+     eContext_Galley,        // unpaginated screen presentation
+@@ -1435,6 +1436,8 @@ class nsPresContext : public nsISupports,
+   // FIXME(emilio): These would be better packed on top of the bitfields, but
+   // that breaks bindgen in win32.
+   FontVisibility mFontVisibility = FontVisibility::Unknown;
++  // An eFontPrefLang: GetLanguageOverrideCJKLang's last answer.
++  mutable uint8_t mLanguageOverrideCJKLang = 0;
+   mozilla::dom::PrefersColorSchemeOverride mOverriddenOrEmbedderColorScheme;
+   mozilla::StyleForcedColors mForcedColors;
+   mozilla::StyleLinkParameters mLinkParameters;
+diff --git a/layout/base/tests/browser.toml b/layout/base/tests/browser.toml
+index d016cc0..c71adc9 100644
+--- a/layout/base/tests/browser.toml
++++ b/layout/base/tests/browser.toml
+@@ -36,6 +36,9 @@ run-if = [
+ 
+ ["browser_disableDialogs_onbeforeunload.js"]
+ 
++["browser_geospoof_cjk_fallback.js"]
++support-files = ["helper_geospoof_cjk_fallback.html"]
++
+ ["browser_onbeforeunload_only_after_interaction.js"]
+ 
+ ["browser_onbeforeunload_only_after_interaction_in_frame.js"]
+diff --git a/layout/base/tests/browser_geospoof_cjk_fallback.js b/layout/base/tests/browser_geospoof_cjk_fallback.js
+new file mode 100644
+index 0000000..eeb98a9
+--- /dev/null
++++ b/layout/base/tests/browser_geospoof_cjk_fallback.js
+@@ -0,0 +1,79 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++"use strict";
++// Unlabelled CJK text (no lang anywhere) falls back to the CJK fonts of the
++// first CJK language in intl.accept_languages. A BrowsingContext language
++// override ("ja-JP|ja,en-US,en") decides that fallback for its documents
++// instead, so an English build with the override lays out Japanese text as one
++// whose accept-languages start with Japanese.
++const PAGE =
++  "https://example.com/browser/layout/base/tests/helper_geospoof_cjk_fallback.html";
++const TEXT = "あいうえお漢字テスト日本語";
++async function widths(acceptLanguages, override) {
++  await SpecialPowers.pushPrefEnv({
++    set: [["intl.accept_languages", acceptLanguages]],
++  });
++  try {
++    return await BrowserTestUtils.withNewTab(PAGE, async browser => {
++      browser.browsingContext.languageOverride = override ?? "";
++      const result = await SpecialPowers.spawn(
++        browser,
++        [PAGE, TEXT],
++        async (page, text) => {
++          // A new document in a frame, so nothing was laid out before the
++          // override (a reload could let a navigation policy reset it).
++          const frame = content.document.createElement("iframe");
++          const loaded = new Promise(resolve =>
++            frame.addEventListener("load", resolve, { once: true })
++          );
++          frame.src = page + "?frame";
++          content.document.body.append(frame);
++          await loaded;
++          const doc = frame.contentDocument;
++          const width = family => {
++            const e = doc.createElement("span");
++            e.style.font = "16px " + family;
++            e.textContent = text;
++            doc.body.append(e);
++            const w = e.getBoundingClientRect().width;
++            e.remove();
++            return w;
++          };
++          const ctx = doc.createElement("canvas").getContext("2d");
++          return {
++            sansSerif: width("sans-serif"),
++            systemUi: width("system-ui"),
++            canvas: ctx.measureText(text).width,
++          };
++        }
++      );
++      browser.browsingContext.languageOverride = "";
++      return result;
++    });
++  } finally {
++    await SpecialPowers.popPrefEnv();
++  }
++}
++add_task(async function test_override_decides_cjk_fallback() {
++  const japanese = await widths("ja,en-US,en");
++  const english = await widths("en-US,en");
++  info(`ja,en-US,en ${JSON.stringify(japanese)}; en-US,en ${JSON.stringify(english)}`);
++  Assert.notEqual(
++    japanese.sansSerif,
++    english.sansSerif,
++    "Japanese accept-languages change unlabelled Japanese text's width here (else this test can't tell)"
++  );
++  const overridden = await widths("en-US,en", "ja-JP|ja,en-US,en");
++  info(`en-US,en with the override ${JSON.stringify(overridden)}`);
++  Assert.deepEqual(
++    overridden,
++    japanese,
++    "with the override, unlabelled Japanese text is laid out as with Japanese accept-languages"
++  );
++  const french = await widths("en-US,en", "fr-FR,fr");
++  Assert.deepEqual(
++    french,
++    english,
++    "an override with no CJK language leaves the fallback alone"
++  );
++});
+diff --git a/layout/base/tests/helper_geospoof_cjk_fallback.html b/layout/base/tests/helper_geospoof_cjk_fallback.html
+new file mode 100644
+index 0000000..dd4aae5
+--- /dev/null
++++ b/layout/base/tests/helper_geospoof_cjk_fallback.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<meta charset="utf-8">
++<title>Unlabelled text</title>
++<body></body>
+diff --git a/toolkit/components/resistfingerprinting/FontVisibilityProvider.cpp b/toolkit/components/resistfingerprinting/FontVisibilityProvider.cpp
+index dffc599..b38ccdc 100644
+--- a/toolkit/components/resistfingerprinting/FontVisibilityProvider.cpp
++++ b/toolkit/components/resistfingerprinting/FontVisibilityProvider.cpp
+@@ -20,6 +20,9 @@
+ #include "mozilla/dom/OffscreenCanvas.h"
+ 
+ using namespace mozilla;
++eFontPrefLang FontVisibilityProvider::GetLanguageOverrideCJKLang() const {
++  return eFontPrefLang_Others;
++}
+ 
+ void FontVisibilityProvider::ReportBlockedFontFamily(
+     const gfxFontFamily& aFamily) const {
+diff --git a/toolkit/components/resistfingerprinting/FontVisibilityProvider.h b/toolkit/components/resistfingerprinting/FontVisibilityProvider.h
+index 2f71aae..1de21d5 100644
+--- a/toolkit/components/resistfingerprinting/FontVisibilityProvider.h
++++ b/toolkit/components/resistfingerprinting/FontVisibilityProvider.h
+@@ -14,6 +14,7 @@ class nsPresContext;
+ class gfxFontFamily;
+ class gfxUserFontEntry;
+ enum class FontVisibility : uint8_t;
++enum eFontPrefLang : uint8_t;
+ namespace mozilla {
+ enum class RFPTarget : uint64_t;
+ namespace dom {
+@@ -42,6 +43,10 @@ class FontVisibilityProvider {
+   virtual nsICookieJarSettings* GetCookieJarSettings() const = 0;
+   virtual mozilla::Maybe<FontVisibility> MaybeInheritFontVisibility() const = 0;
+   virtual void UserFontSetUpdated(gfxUserFontEntry* aUpdatedFont = nullptr) = 0;
++  // The first CJK language of the language override that applies here, which
++  // decides the CJK fallback of text not labelled with a CJK language. Any
++  // other value means there is none. The default has none.
++  virtual eFontPrefLang GetLanguageOverrideCJKLang() const;
+ 
+   void ReportBlockedFontFamily(const gfxFontFamily& aFamily) const;
+   void ReportBlockedFontFamily(const mozilla::fontlist::Family& aFamily) const;

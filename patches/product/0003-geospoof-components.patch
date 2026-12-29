@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 13:52:07 -0500
+Subject: [PATCH] [product] Build the GeoSpoof engine module
+
+GeoSpoof-Patch: product/0003-geospoof-components
+Why: builds browser/components/geospoof (GeoSpoofEngine.sys.mjs, the bundled resolver and the
+ interim geolocation actor), which sets the per-tab overrides.
+Upstream: none
+Tests: browser/components/geospoof/test/xpcshell
+Leak-matrix: none
+---
+ browser/components/moz.build | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index d1d769a..aca58f2 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -43,6 +43,7 @@ DIRS += [
+     "extensions",
+     "firefoxview",
+     "genai",
++    "geospoof",
+     "ipprotection",
+     "messagepreview",
+     "migration",

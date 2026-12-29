@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 02:21:25 -0500
+Subject: [PATCH] [engine] xsl:sort without lang collates in the language
+ override's locale
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+GeoSpoof-Patch: engine/0011-xslt-sort-language
+Why: an xsl:sort without lang collates in the app locale, so a tab
+ spoofing Japanese sorted a list as English does (measured: language-parity,
+ 2026-12-28: "a,z,α,я,あ,漢," against "a,z,あ,漢,α,я," in Mozilla's Japanese
+ build). With no lang and no fingerprinting resistance, txNodeSorter takes
+ the locale of the language override of the source document's top browsing
+ context (a document without a browsing context, from DOMParser, takes its
+ window's); with no override, the app locale as before. Upstream's lang
+ attribute is still ignored (its value is never copied), as in stock.
+Upstream: none
+Tests: dom/xslt/tests/browser/browser_geospoof_xslt_sort.js
+Leak-matrix: xslt-sort-language
+---
+ dom/xslt/tests/browser/browser.toml           |  6 ++
+ .../browser/browser_geospoof_xslt_sort.js     | 59 +++++++++++++++++++
+ .../tests/browser/file_geospoof_xslt_sort.xml |  3 +
+ .../tests/browser/file_geospoof_xslt_sort.xsl |  7 +++
+ dom/xslt/xslt/txNodeSorter.cpp                | 28 ++++++++-
+ 5 files changed, 100 insertions(+), 3 deletions(-)
+ create mode 100644 dom/xslt/tests/browser/browser_geospoof_xslt_sort.js
+ create mode 100644 dom/xslt/tests/browser/file_geospoof_xslt_sort.xml
+ create mode 100644 dom/xslt/tests/browser/file_geospoof_xslt_sort.xsl
+
+diff --git a/dom/xslt/tests/browser/browser.toml b/dom/xslt/tests/browser/browser.toml
+index 6a75aab..6292957 100644
+--- a/dom/xslt/tests/browser/browser.toml
++++ b/dom/xslt/tests/browser/browser.toml
+@@ -8,3 +8,9 @@ support-files = [
+ skip-if = [
+   "true", # bug 1776052
+ ]
++
++["browser_geospoof_xslt_sort.js"]
++support-files = [
++  "file_geospoof_xslt_sort.xml",
++  "file_geospoof_xslt_sort.xsl",
++]
+diff --git a/dom/xslt/tests/browser/browser_geospoof_xslt_sort.js b/dom/xslt/tests/browser/browser_geospoof_xslt_sort.js
+new file mode 100644
+index 0000000..c20a998
+--- /dev/null
++++ b/dom/xslt/tests/browser/browser_geospoof_xslt_sort.js
+@@ -0,0 +1,59 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++"use strict";
++// An xsl:sort without lang collates in the locale of the tab's language
++// override when there is one, else in the app locale as before: Swedish sorts
++// "ä" after "z", English with "a". Both for a loaded XML document with an
++// xml-stylesheet and for XSLTProcessor on a DOMParser document.
++const BASE = "https://example.com/browser/dom/xslt/tests/browser/";
++const XML = BASE + "file_geospoof_xslt_sort.xml";
++const ENGLISH = "ä,b,z,";
++const SWEDISH = "b,z,ä,";
++// A new XML document in a frame (a reload could let a navigation policy reset
++// the override), transformed by its xml-stylesheet.
++function loadedOrder(browser) {
++  return SpecialPowers.spawn(browser, [XML], async xml => {
++    const frame = content.document.createElement("iframe");
++    frame.src = xml + "?" + Math.random();
++    content.document.body.append(frame);
++    await ContentTaskUtils.waitForCondition(
++      () => frame.contentDocument?.getElementById("sorted"),
++      "the transformed document"
++    );
++    const order = frame.contentDocument.getElementById("sorted").textContent;
++    frame.remove();
++    return order;
++  });
++}
++function processorOrder(browser) {
++  return SpecialPowers.spawn(browser, [BASE], async base => {
++    const parse = async name => {
++      const res = await content.fetch(base + name, { cache: "no-store" });
++      return new content.DOMParser().parseFromString(
++        await res.text(),
++        "application/xml"
++      );
++    };
++    const processor = new content.XSLTProcessor();
++    processor.importStylesheet(await parse("file_geospoof_xslt_sort.xsl"));
++    const result = processor.transformToDocument(
++      await parse("file_geospoof_xslt_sort.xml")
++    );
++    return result.getElementById("sorted").textContent;
++  });
++}
++add_task(async function test_xslt_sort_follows_override() {
++  await BrowserTestUtils.withNewTab(XML, async browser => {
++    const bc = browser.browsingContext;
++    is(await loadedOrder(browser), ENGLISH, "no override: the app locale");
++    is(await processorOrder(browser), ENGLISH, "no override: XSLTProcessor");
++    bc.languageOverride = "sv-SE";
++    is(await loadedOrder(browser), SWEDISH, "loaded XML with sv-SE");
++    is(await processorOrder(browser), SWEDISH, "XSLTProcessor with sv-SE");
++    bc.languageOverride = "sv-SE|sv,en-US,en";
++    is(await loadedOrder(browser), SWEDISH, "the locale before '|' decides");
++    bc.languageOverride = "";
++    is(await loadedOrder(browser), ENGLISH, "the app locale again");
++    is(await processorOrder(browser), ENGLISH, "XSLTProcessor: the app locale again");
++  });
++});
+diff --git a/dom/xslt/tests/browser/file_geospoof_xslt_sort.xml b/dom/xslt/tests/browser/file_geospoof_xslt_sort.xml
+new file mode 100644
+index 0000000..d5c4480
+--- /dev/null
++++ b/dom/xslt/tests/browser/file_geospoof_xslt_sort.xml
+@@ -0,0 +1,3 @@
++<?xml version="1.0" encoding="utf-8"?>
++<?xml-stylesheet type="text/xsl" href="file_geospoof_xslt_sort.xsl"?>
++<r><i>ä</i><i>z</i><i>b</i></r>
+diff --git a/dom/xslt/tests/browser/file_geospoof_xslt_sort.xsl b/dom/xslt/tests/browser/file_geospoof_xslt_sort.xsl
+new file mode 100644
+index 0000000..52668c8
+--- /dev/null
++++ b/dom/xslt/tests/browser/file_geospoof_xslt_sort.xsl
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
++  <xsl:output method="html"/>
++  <xsl:template match="/">
++    <html><body><p id="sorted"><xsl:for-each select="r/i"><xsl:sort select="."/><xsl:value-of select="."/><xsl:text>,</xsl:text></xsl:for-each></p></body></html>
++  </xsl:template>
++</xsl:stylesheet>
+diff --git a/dom/xslt/xslt/txNodeSorter.cpp b/dom/xslt/xslt/txNodeSorter.cpp
+index ec621c2..ae28b8a 100644
+--- a/dom/xslt/xslt/txNodeSorter.cpp
++++ b/dom/xslt/xslt/txNodeSorter.cpp
+@@ -6,6 +6,11 @@
+ 
+ #include "mozilla/CheckedInt.h"
+ #include "mozilla/UniquePtrExtensions.h"
++#include "mozilla/dom/BrowsingContext.h"
++#include "mozilla/dom/Document.h"
++#include "mozilla/dom/LanguageOverride.h"
++#include "nsIGlobalObject.h"
++#include "nsPIDOMWindow.h"
+ #include "nsGkAtoms.h"
+ #include "nsRFPService.h"
+ #include "txExecutionState.h"
+@@ -97,9 +102,26 @@ nsresult txNodeSorter::addSortElement(Expr* aSelectExpr, Expr* aLangExpr,
+ 
+     UniquePtr<txResultStringComparator> comparator =
+         MakeUnique<txResultStringComparator>(ascending, upperFirst);
+-    rv = comparator->init(
+-        lang, aContext->getContextNode().OwnerDoc()->ShouldResistFingerprinting(
+-                  RFPTarget::JSLocale));
++    mozilla::dom::Document* doc = aContext->getContextNode().OwnerDoc();
++    bool resistFingerprinting =
++        doc->ShouldResistFingerprinting(RFPTarget::JSLocale);
++    if (lang.IsEmpty() && !resistFingerprinting) {
++      // No lang: the locale of the language override of the source
++      // document's tab (a document without one, from DOMParser say, takes its
++      // window's), else the app locale as before.
++      mozilla::dom::BrowsingContext* bc = doc->GetBrowsingContext();
++      if (!bc) {
++        nsIGlobalObject* global = doc->GetScopeObject();
++        nsPIDOMWindowInner* window =
++            global ? global->GetAsInnerWindow() : nullptr;
++        bc = window ? window->GetBrowsingContext() : nullptr;
++      }
++      if (bc && !bc->Top()->GetLanguageOverride().IsEmpty()) {
++        lang = mozilla::dom::LanguageOverrideLocale(
++            bc->Top()->GetLanguageOverride());
++      }
++    }
++    rv = comparator->init(lang, resistFingerprinting);
+     NS_ENSURE_SUCCESS(rv, rv);
+ 
+     key->mComparator = comparator.release();

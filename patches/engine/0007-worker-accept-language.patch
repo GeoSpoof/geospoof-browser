@@ -1,0 +1,1457 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 15:54:06 -0500
+Subject: [PATCH] [engine] Worker requests send the worker's Accept-Language
+ override
+
+GeoSpoof-Patch: engine/0007-worker-accept-language
+Why: a worker's requests have no BrowsingContext, so their Accept-Language
+ was the real list even when the worker's navigator.languages was overridden
+ (measured: runtime-switch and this patch's tests, 2026-12-27). WorkerPrivate
+ now keeps the header its language override gives (under its mutex, so the
+ main-thread code that opens a worker's requests can read it), and every
+ worker request without a BrowsingContext sets it before the request's own
+ headers: fetch() (PFetch and the main-thread runnable), XMLHttpRequest and
+ its redirects, importScripts and module imports (a redirect sink sets it on
+ each hop and passes the redirect on), EventSource (each connection and
+ redirect), WebSocket (a PWebSocket AsyncOpen argument, set again on a
+ redirect), the script of a shared or nested worker, and a service worker's
+ script fetched by the parent (the languages nsIEmulationPolicy gives a
+ worker of its principal). The CORS preflight of a worker's fetch() or
+ XMLHttpRequest is a new channel the request's headers don't reach: the
+ override is also kept as a channel property (sent to the parent in
+ CorsPreflightArgs) and nsCORSListenerProxy::StartCORSPreflight sends it,
+ never a header the page set, as a document's preflight does.
+Upstream: Mozilla bug 2103073 (assigned, not on ESR 153)
+Tests: dom/workers/test/browser_geospoof_worker_accept_language.js,
+ dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js
+Leak-matrix: worker-accept-language, dedicated-worker-accept-language,
+ worker-other-accept-language, shared-worker-other-accept-language,
+ worker-redirect-accept-language, worker-script-accept-language,
+ worker-preflight-accept-language
+---
+ dom/base/EventSource.cpp                      |  14 +
+ dom/fetch/Fetch.cpp                           |  12 +-
+ dom/fetch/FetchDriver.cpp                     |   9 +
+ dom/fetch/FetchDriver.h                       |   7 +
+ dom/fetch/FetchParent.cpp                     |   4 +-
+ dom/fetch/FetchParent.h                       |   1 +
+ dom/fetch/FetchService.cpp                    |   1 +
+ dom/fetch/FetchService.h                      |   1 +
+ dom/fetch/PFetch.ipdl                         |   2 +
+ .../ServiceWorkerScriptCache.cpp              |  20 ++
+ dom/serviceworkers/test/browser.toml          |   3 +
+ ...wser_geospoof_sw_script_accept_language.js |  71 ++++
+ dom/websocket/WebSocket.cpp                   |   8 +
+ dom/workers/ScriptLoader.cpp                  |  78 ++++-
+ dom/workers/ScriptLoader.h                    |   5 +-
+ dom/workers/WorkerPrivate.cpp                 |  31 +-
+ dom/workers/WorkerPrivate.h                   |  16 +
+ .../remoteworkers/RemoteWorkerChild.cpp       |   3 +-
+ dom/workers/test/browser.toml                 |   8 +
+ ...browser_geospoof_worker_accept_language.js | 319 ++++++++++++++++++
+ .../test/file_geospoof_accept_language_wsh.py |  17 +
+ .../test/file_geospoof_worker_requests.sjs    |  60 ++++
+ dom/xhr/XMLHttpRequestMainThread.cpp          |  12 +
+ dom/xhr/XMLHttpRequestMainThread.h            |   6 +
+ dom/xhr/XMLHttpRequestWorker.cpp              |   2 +
+ netwerk/ipc/NeckoChannelParams.ipdlh          |   2 +
+ netwerk/protocol/http/HttpChannelChild.cpp    |   2 +
+ netwerk/protocol/http/HttpChannelParent.cpp   |   4 +
+ netwerk/protocol/http/nsCORSListenerProxy.cpp |  35 ++
+ netwerk/protocol/http/nsCORSListenerProxy.h   |   9 +
+ .../protocol/websocket/BaseWebSocketChannel.h |   7 +
+ netwerk/protocol/websocket/PWebSocket.ipdl    |   4 +-
+ .../protocol/websocket/WebSocketChannel.cpp   |   7 +
+ .../websocket/WebSocketChannelChild.cpp       |   2 +-
+ .../websocket/WebSocketChannelParent.cpp      |   7 +-
+ .../websocket/WebSocketChannelParent.h        |   3 +-
+ 36 files changed, 776 insertions(+), 16 deletions(-)
+ create mode 100644 dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js
+ create mode 100644 dom/workers/test/browser_geospoof_worker_accept_language.js
+ create mode 100644 dom/workers/test/file_geospoof_accept_language_wsh.py
+ create mode 100644 dom/workers/test/file_geospoof_worker_requests.sjs
+
+diff --git a/dom/base/EventSource.cpp b/dom/base/EventSource.cpp
+index 5bbd7e4..1c19860 100644
+--- a/dom/base/EventSource.cpp
++++ b/dom/base/EventSource.cpp
+@@ -982,6 +982,20 @@ void EventSourceImpl::SetupHttpChannel() {
+       "Accept"_ns, nsLiteralCString(TEXT_EVENT_STREAM), false);
+   MOZ_ASSERT(NS_SUCCEEDED(rv));
+ 
++  // A worker's EventSource has no BrowsingContext to take an Accept-Language
++  // from: use the worker's override, on each connection and redirect hop.
++  {
++    auto workerRef = mWorkerRef.Lock();
++    if (*workerRef) {
++      nsAutoCString acceptLanguage(
++          (*workerRef)->Private()->AcceptLanguageOverride());
++      if (!acceptLanguage.IsEmpty()) {
++        (void)mHttpChannel->SetRequestHeader("Accept-Language"_ns,
++                                             acceptLanguage, false);
++      }
++    }
++  }
++
+   // LOAD_BYPASS_CACHE already adds the Cache-Control: no-cache header
+ 
+   if (mLastEventID.IsEmpty()) {
+diff --git a/dom/fetch/Fetch.cpp b/dom/fetch/Fetch.cpp
+index d5537d6..0d20c3b 100644
+--- a/dom/fetch/Fetch.cpp
++++ b/dom/fetch/Fetch.cpp
+@@ -399,6 +399,8 @@ class MainThreadFetchRunnable : public Runnable {
+   nsCOMPtr<nsICSPEventListener> mCSPEventListener;
+   SafeRefPtr<InternalRequest> mRequest;
+   UniquePtr<SerializedStackHolder> mOriginStack;
++  // The worker's Accept-Language override, read on its thread.
++  const nsCString mAcceptLanguageOverride;
+ 
+  public:
+   MainThreadFetchRunnable(WorkerFetchResolver* aResolver,
+@@ -406,14 +408,16 @@ class MainThreadFetchRunnable : public Runnable {
+                           const Maybe<ServiceWorkerDescriptor>& aController,
+                           nsICSPEventListener* aCSPEventListener,
+                           SafeRefPtr<InternalRequest> aRequest,
+-                          UniquePtr<SerializedStackHolder>&& aOriginStack)
++                          UniquePtr<SerializedStackHolder>&& aOriginStack,
++                          const nsACString& aAcceptLanguageOverride)
+       : Runnable("dom::MainThreadFetchRunnable"),
+         mResolver(aResolver),
+         mClientInfo(aClientInfo),
+         mController(aController),
+         mCSPEventListener(aCSPEventListener),
+         mRequest(std::move(aRequest)),
+-        mOriginStack(std::move(aOriginStack)) {
++        mOriginStack(std::move(aOriginStack)),
++        mAcceptLanguageOverride(aAcceptLanguageOverride) {
+     MOZ_ASSERT(mResolver);
+   }
+ 
+@@ -459,6 +463,7 @@ class MainThreadFetchRunnable : public Runnable {
+       fetch->SetClientInfo(mClientInfo);
+       fetch->SetController(mController);
+       fetch->SetCSPEventListener(mCSPEventListener);
++      fetch->SetAcceptLanguageOverride(mAcceptLanguageOverride);
+     }
+ 
+     fetch->SetOriginStack(std::move(mOriginStack));
+@@ -809,6 +814,7 @@ already_AddRefed<Promise> FetchRequest(nsIGlobalObject* aGlobal,
+       ipcArgs.isOn3PCBExceptionList() = worker->IsOn3PCBExceptionList();
+ 
+       ipcArgs.isWorkerRequest() = true;
++      ipcArgs.acceptLanguageOverride() = worker->AcceptLanguageOverride();
+ 
+       actor->DoFetchOp(ipcArgs);
+ 
+@@ -839,7 +845,7 @@ already_AddRefed<Promise> FetchRequest(nsIGlobalObject* aGlobal,
+     RefPtr<MainThreadFetchRunnable> run = new MainThreadFetchRunnable(
+         resolver, clientInfo.ref(), worker->GlobalScope()->GetController(),
+         worker->CSPEventListener(), std::move(internalRequest),
+-        std::move(stack));
++        std::move(stack), worker->AcceptLanguageOverride());
+     worker->DispatchToMainThread(run.forget());
+   }
+ 
+diff --git a/dom/fetch/FetchDriver.cpp b/dom/fetch/FetchDriver.cpp
+index 4ef5172..f85302f 100644
+--- a/dom/fetch/FetchDriver.cpp
++++ b/dom/fetch/FetchDriver.cpp
+@@ -34,6 +34,7 @@
+ #include "mozilla/net/ContentRange.h"
+ #include "mozilla/net/InterceptionInfo.h"
+ #include "mozilla/net/NeckoChannelParams.h"
++#include "nsCORSListenerProxy.h"
+ #include "nsContentPolicyUtils.h"
+ #include "nsDataChannel.h"
+ #include "nsDataHandler.h"
+@@ -1818,6 +1819,14 @@ void FetchDriver::SetRequestHeaders(nsIHttpChannel* aChannel,
+                                     bool aStripAuthHeader) const {
+   MOZ_ASSERT(aChannel);
+ 
++  // Before the Request's own headers, so one it sets still wins.
++  if (!mAcceptLanguageOverride.IsEmpty()) {
++    (void)aChannel->SetRequestHeader("Accept-Language"_ns,
++                                     mAcceptLanguageOverride, false);
++    nsCORSListenerProxy::SetPreflightAcceptLanguage(aChannel,
++                                                    mAcceptLanguageOverride);
++  }
++
+   // nsIHttpChannel has a set of pre-configured headers (Accept,
+   // Accept-Languages, ...) and we don't want to merge the Request's headers
+   // with them. This array is used to know if the current header has been aleady
+diff --git a/dom/fetch/FetchDriver.h b/dom/fetch/FetchDriver.h
+index 79c504d..0274bb5 100644
+--- a/dom/fetch/FetchDriver.h
++++ b/dom/fetch/FetchDriver.h
+@@ -127,6 +127,12 @@ class FetchDriver final : public nsIChannelEventSink,
+     mWorkerScript = aWorkerScript;
+   }
+ 
++  // The Accept-Language a worker's language override gives its requests,
++  // which have no BrowsingContext to read one from.
++  void SetAcceptLanguageOverride(const nsACString& aAcceptLanguage) {
++    mAcceptLanguageOverride = aAcceptLanguage;
++  }
++
+   void SetOriginStack(UniquePtr<SerializedStackHolder>&& aOriginStack) {
+     mOriginStack = std::move(aOriginStack);
+   }
+@@ -181,6 +187,7 @@ class FetchDriver final : public nsIChannelEventSink,
+ 
+   SRIMetadata mSRIMetadata;
+   nsCString mWorkerScript;
++  nsCString mAcceptLanguageOverride;
+   UniquePtr<SerializedStackHolder> mOriginStack;
+ 
+   // This is written once in OnStartRequest on the main thread and then
+diff --git a/dom/fetch/FetchParent.cpp b/dom/fetch/FetchParent.cpp
+index 69e1a4d..78d321c 100644
+--- a/dom/fetch/FetchParent.cpp
++++ b/dom/fetch/FetchParent.cpp
+@@ -147,6 +147,7 @@ IPCResult FetchParent::RecvFetchOp(FetchOpArgs&& aArgs) {
+   mIsWorkerFetch = aArgs.isWorkerRequest();
+   mPrincipalInfo = std::move(aArgs.principalInfo());
+   mWorkerScript = aArgs.workerScript();
++  mAcceptLanguageOverride = aArgs.acceptLanguageOverride();
+   mClientInfo = Some(ClientInfo(aArgs.clientInfo()));
+   if (aArgs.controller().isSome()) {
+     mController = Some(ServiceWorkerDescriptor(aArgs.controller().ref()));
+@@ -231,7 +232,8 @@ IPCResult FetchParent::RecvFetchOp(FetchOpArgs&& aArgs) {
+                self->mBackgroundEventTarget, self->mID,
+                self->mIsThirdPartyContext,
+                MozPromiseRequestHolder<FetchServiceResponseEndPromise>(),
+-               self->mPromise, self->mIsOn3PCBExceptionList})));
++               self->mPromise, self->mIsOn3PCBExceptionList,
++               self->mAcceptLanguageOverride})));
+     } else {
+       MOZ_ASSERT(self->mRequest->GetKeepalive());
+       self->mResponsePromises =
+diff --git a/dom/fetch/FetchParent.h b/dom/fetch/FetchParent.h
+index 20d7fe4..7da641c 100644
+--- a/dom/fetch/FetchParent.h
++++ b/dom/fetch/FetchParent.h
+@@ -90,6 +90,7 @@ class FetchParent final : public PFetchParent {
+   RefPtr<GenericPromise::Private> mPromise;
+   PrincipalInfo mPrincipalInfo;
+   nsCString mWorkerScript;
++  nsCString mAcceptLanguageOverride;
+   Maybe<ClientInfo> mClientInfo;
+   Maybe<ServiceWorkerDescriptor> mController;
+   Maybe<CookieJarSettingsArgs> mCookieJarSettings;
+diff --git a/dom/fetch/FetchService.cpp b/dom/fetch/FetchService.cpp
+index 5c75acc..7313e80 100644
+--- a/dom/fetch/FetchService.cpp
++++ b/dom/fetch/FetchService.cpp
+@@ -269,6 +269,7 @@ RefPtr<FetchServicePromises> FetchService::FetchInstance::Fetch() {
+   if (mArgsType == FetchArgsType::WorkerFetch) {
+     auto& args = mArgs.as<WorkerFetchArgs>();
+     mFetchDriver->SetWorkerScript(args.mWorkerScript);
++    mFetchDriver->SetAcceptLanguageOverride(args.mAcceptLanguageOverride);
+     mFetchDriver->SetClientInfo(args.mClientInfo);
+     mFetchDriver->SetController(args.mController);
+     if (args.mCSPEventListener) {
+diff --git a/dom/fetch/FetchService.h b/dom/fetch/FetchService.h
+index 2d7a899..80aa249 100644
+--- a/dom/fetch/FetchService.h
++++ b/dom/fetch/FetchService.h
+@@ -121,6 +121,7 @@ class FetchService final : public nsIObserver {
+         mResponseEndPromiseHolder;
+     RefPtr<GenericPromise::Private> mFetchParentPromise;
+     bool mIsOn3PCBExceptionList;
++    nsCString mAcceptLanguageOverride;
+   };
+ 
+   // Used for content process main thread fetch()
+diff --git a/dom/fetch/PFetch.ipdl b/dom/fetch/PFetch.ipdl
+index d21af16..06ba796 100644
+--- a/dom/fetch/PFetch.ipdl
++++ b/dom/fetch/PFetch.ipdl
+@@ -27,6 +27,8 @@ struct FetchOpArgs{
+   bool isThirdPartyContext;
+   bool isWorkerRequest;
+   bool isOn3PCBExceptionList;
++  // Accept-Language from the worker's language override, "" for none.
++  nsCString acceptLanguageOverride;
+ };
+ 
+ protocol PFetch {
+diff --git a/dom/serviceworkers/ServiceWorkerScriptCache.cpp b/dom/serviceworkers/ServiceWorkerScriptCache.cpp
+index b7d4b3e..183dcce 100644
+--- a/dom/serviceworkers/ServiceWorkerScriptCache.cpp
++++ b/dom/serviceworkers/ServiceWorkerScriptCache.cpp
+@@ -22,8 +22,10 @@
+ #include "mozilla/ipc/BackgroundUtils.h"
+ #include "mozilla/ipc/PBackgroundSharedTypes.h"
+ #include "mozilla/net/CookieJarSettings.h"
++#include "mozilla/net/rust_helper.h"
+ #include "nsContentUtils.h"
+ #include "nsICacheInfoChannel.h"
++#include "nsIEmulationPolicy.h"
+ #include "nsIHttpChannel.h"
+ #include "nsIInputStreamPump.h"
+ #include "nsIPrincipal.h"
+@@ -722,6 +724,24 @@ nsresult CompareNetwork::Initialize(nsIPrincipal* aPrincipal,
+     rv = httpChannel->SetRequestHeader("Service-Worker"_ns, "script"_ns,
+                                        /* merge */ false);
+     MOZ_ASSERT(NS_SUCCEEDED(rv));
++
++    // No BrowsingContext gives this request an Accept-Language: use the
++    // languages the emulation policy gives a service worker of aPrincipal,
++    // as its navigator.languages gets them.
++    nsCOMPtr<nsIEmulationPolicy> policy =
++        do_GetService(NS_EMULATIONPOLICY_CONTRACTID);
++    nsAutoString timezone;
++    nsAutoCString locale, languages, acceptLanguage;
++    if (policy &&
++        NS_SUCCEEDED(policy->WorkerOverridesFor(aPrincipal, timezone, locale,
++                                                languages)) &&
++        !languages.IsEmpty() &&
++        NS_SUCCEEDED(
++            net::rust_prepare_accept_languages(&languages, &acceptLanguage)) &&
++        !acceptLanguage.IsEmpty()) {
++      (void)httpChannel->SetRequestHeader("Accept-Language"_ns,
++                                          acceptLanguage, false);
++    }
+   }
+ 
+   nsCOMPtr<nsIStreamLoader> loader;
+diff --git a/dom/serviceworkers/test/browser.toml b/dom/serviceworkers/test/browser.toml
+index 13371d2..533a09a 100644
+--- a/dom/serviceworkers/test/browser.toml
++++ b/dom/serviceworkers/test/browser.toml
+@@ -5,6 +5,9 @@ dupe-manifest = true
+ ["browser_geospoof_sw_overrides.js"]
+ support-files = ["empty.html", "file_geospoof_sw.js"]
+ 
++["browser_geospoof_sw_script_accept_language.js"]
++support-files = ["empty.html", "!/dom/workers/test/file_geospoof_worker_requests.sjs"]
++
+ ["browser_sw_lifetime_extension.js"]
+ 
+ ["include:browser-common.toml"]
+diff --git a/dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js b/dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js
+new file mode 100644
+index 0000000..dfbe9db
+--- /dev/null
++++ b/dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js
+@@ -0,0 +1,71 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// A service worker's script is fetched by the parent with no BrowsingContext,
++// so its Accept-Language comes from the languages an nsIEmulationPolicy service
++// gives a worker of that principal.
++
++const { MockRegistrar } = ChromeUtils.importESModule(
++  "resource://testing-common/MockRegistrar.sys.mjs"
++);
++
++const PAGE = "https://example.com/browser/dom/serviceworkers/test/empty.html";
++const DIR = "https://example.com/browser/dom/workers/test/";
++const SCRIPT = `${DIR}file_geospoof_worker_requests.sjs`;
++
++let languages = "fr-FR,fr";
++const policy = {
++  identityDiffers: () => false,
++  applyToContext() {},
++  workerOverridesFor(principal, timezone, locale, langs) {
++    timezone.value = "";
++    locale.value = languages.split(",")[0];
++    langs.value = languages;
++  },
++  QueryInterface: ChromeUtils.generateQI(["nsIEmulationPolicy"]),
++};
++
++// Registers a new service worker (its own scope and script URL), reads the
++// Accept-Language its script was fetched with, and unregisters it.
++function scriptAcceptLanguage(browser) {
++  return SpecialPowers.spawn(browser, [SCRIPT, DIR], async (script, dir) => {
++    const tag = Math.random();
++    const reg = await content.navigator.serviceWorker.register(
++      `${script}?mode=sw&r=${tag}`,
++      { scope: `${dir}geospoof-sw-${tag}/` }
++    );
++    const worker = reg.installing || reg.waiting || reg.active;
++    const value = await new Promise(resolve => {
++      content.navigator.serviceWorker.onmessage = e => resolve(e.data);
++      worker.postMessage(1);
++    });
++    await reg.unregister();
++    return value;
++  });
++}
++
++add_task(async function test_service_worker_script_accept_language() {
++  await SpecialPowers.pushPrefEnv({
++    set: [
++      ["dom.serviceWorkers.enabled", true],
++      ["dom.serviceWorkers.testing.enabled", true],
++    ],
++  });
++  const cid = MockRegistrar.register("@geospoof.com/emulation-policy;1", policy);
++  try {
++    await BrowserTestUtils.withNewTab(PAGE, async browser => {
++      is(
++        await scriptAcceptLanguage(browser),
++        "fr-FR,fr;q=0.9",
++        "the script request sends the policy's languages"
++      );
++      languages = "";
++      const real = await scriptAcceptLanguage(browser);
++      ok(real && real !== "fr-FR,fr;q=0.9", `no languages: the real list (${real})`);
++    });
++  } finally {
++    MockRegistrar.unregister(cid);
++  }
++});
+diff --git a/dom/websocket/WebSocket.cpp b/dom/websocket/WebSocket.cpp
+index 0d0a16d..3482721 100644
+--- a/dom/websocket/WebSocket.cpp
++++ b/dom/websocket/WebSocket.cpp
+@@ -1849,6 +1849,14 @@ nsresult WebSocketImpl::AsyncOpen(
+     MOZ_ASSERT(NS_SUCCEEDED(rv));
+   }
+ 
++  // A worker has no BrowsingContext to take an Accept-Language from: give the
++  // handshake its override. mChannel is the ws or wss protocol's channel.
++  if (mWorkerRef) {
++    static_cast<BaseWebSocketChannel*>(mChannel.get())
++        ->SetAcceptLanguageOverride(
++            mWorkerRef->Private()->AcceptLanguageOverride());
++  }
++
+   rv = mChannel->AsyncOpenNative(uri, webExposedOriginSerialization,
+                                  aPrincipal->OriginAttributesRef(),
+                                  aInnerWindowID, this, nullptr);
+diff --git a/dom/workers/ScriptLoader.cpp b/dom/workers/ScriptLoader.cpp
+index ac68bdb..1f62ec2 100644
+--- a/dom/workers/ScriptLoader.cpp
++++ b/dom/workers/ScriptLoader.cpp
+@@ -46,13 +46,16 @@
+ #include "nsContentUtils.h"
+ #include "nsDocShellCID.h"
+ #include "nsError.h"
++#include "nsIAsyncVerifyRedirectCallback.h"
+ #include "nsIChannel.h"
++#include "nsIChannelEventSink.h"
+ #include "nsIContentPolicy.h"
+ #include "nsIContentSecurityPolicy.h"
+ #include "nsICookieJarSettings.h"
+ #include "nsIDocShell.h"
+ #include "nsIHttpChannel.h"
+ #include "nsIHttpChannelInternal.h"
++#include "nsIInterfaceRequestorUtils.h"
+ #include "nsIIOService.h"
+ #include "nsIOService.h"
+ #include "nsIOutputStream.h"
+@@ -103,6 +106,57 @@ nsresult ConstructURI(const nsAString& aScriptURL, nsIURI* baseURI,
+   return NS_OK;
+ }
+ 
++// Gives a worker script's redirect hops the worker's Accept-Language override,
++// which they would otherwise lose (the channel has no BrowsingContext), then
++// passes the redirect on to the sink the load group would have given. Every
++// other interface comes from the load group's callbacks, as without it.
++class AcceptLanguageRedirectSink final : public nsIChannelEventSink,
++                                         public nsIInterfaceRequestor {
++ public:
++  NS_DECL_THREADSAFE_ISUPPORTS
++
++  AcceptLanguageRedirectSink(const nsACString& aAcceptLanguage,
++                             nsILoadGroup* aLoadGroup)
++      : mAcceptLanguage(aAcceptLanguage) {
++    if (aLoadGroup) {
++      aLoadGroup->GetNotificationCallbacks(getter_AddRefs(mOuter));
++    }
++  }
++
++  NS_IMETHOD AsyncOnChannelRedirect(
++      nsIChannel* aOldChannel, nsIChannel* aNewChannel, uint32_t aFlags,
++      nsIAsyncVerifyRedirectCallback* aCallback) override {
++    if (nsCOMPtr<nsIHttpChannel> http = do_QueryInterface(aNewChannel)) {
++      (void)http->SetRequestHeader("Accept-Language"_ns, mAcceptLanguage,
++                                   false);
++    }
++    nsCOMPtr<nsIChannelEventSink> next = do_GetInterface(mOuter);
++    if (next) {
++      return next->AsyncOnChannelRedirect(aOldChannel, aNewChannel, aFlags,
++                                          aCallback);
++    }
++    aCallback->OnRedirectVerifyCallback(NS_OK);
++    return NS_OK;
++  }
++
++  NS_IMETHOD GetInterface(const nsIID& aIID, void** aResult) override {
++    if (aIID.Equals(NS_GET_IID(nsIChannelEventSink))) {
++      return QueryInterface(aIID, aResult);
++    }
++    *aResult = nullptr;
++    return mOuter ? mOuter->GetInterface(aIID, aResult) : NS_NOINTERFACE;
++  }
++
++ private:
++  ~AcceptLanguageRedirectSink() = default;
++
++  const nsCString mAcceptLanguage;
++  nsCOMPtr<nsIInterfaceRequestor> mOuter;
++};
++
++NS_IMPL_ISUPPORTS(AcceptLanguageRedirectSink, nsIChannelEventSink,
++                  nsIInterfaceRequestor)
++
+ nsresult ChannelFromScriptURL(
+     nsIPrincipal* principal, Document* parentDoc, WorkerPrivate* aWorkerPrivate,
+     nsILoadGroup* loadGroup, nsIIOService* ios,
+@@ -112,7 +166,7 @@ nsresult ChannelFromScriptURL(
+     WorkerScriptType aWorkerScriptType, nsContentPolicyType aContentPolicyType,
+     nsLoadFlags aLoadFlags, uint32_t aSecFlags,
+     nsICookieJarSettings* aCookieJarSettings, nsIReferrerInfo* aReferrerInfo,
+-    nsIChannel** aChannel) {
++    const nsACString& aAcceptLanguage, nsIChannel** aChannel) {
+   AssertIsOnMainThread();
+ 
+   nsresult rv;
+@@ -187,6 +241,18 @@ nsresult ChannelFromScriptURL(
+       rv = loadInfo->SetCspEventListener(cspEventListener);
+       NS_ENSURE_SUCCESS(rv, rv);
+     }
++
++    // No document, so no BrowsingContext to take an Accept-Language from:
++    // use the worker's override, on this request and its redirect hops.
++    nsCOMPtr<nsIHttpChannel> httpChannel = do_QueryInterface(channel);
++    if (httpChannel && !aAcceptLanguage.IsEmpty()) {
++      (void)httpChannel->SetRequestHeader("Accept-Language"_ns,
++                                          aAcceptLanguage, false);
++      RefPtr<AcceptLanguageRedirectSink> sink =
++          new AcceptLanguageRedirectSink(aAcceptLanguage, loadGroup);
++      rv = channel->SetNotificationCallbacks(sink);
++      NS_ENSURE_SUCCESS(rv, rv);
++    }
+   }
+ 
+   if (aReferrerInfo) {
+@@ -334,7 +400,8 @@ class ChannelGetterRunnable final : public WorkerMainThreadRunnable {
+         mWorkerType, mCredentials, clientInfo,
+         // Nested workers are always dedicated.
+         nsIContentPolicy::TYPE_INTERNAL_WORKER, mLoadInfo.mCookieJarSettings,
+-        mLoadInfo.mReferrerInfo, getter_AddRefs(channel));
++        mLoadInfo.mReferrerInfo, getter_AddRefs(channel),
++        workerPrivate->AcceptLanguageOverride());
+     NS_ENSURE_SUCCESS(mResult, true);
+ 
+     mResult = mLoadInfo.SetPrincipalsAndCSPFromChannel(channel);
+@@ -1007,7 +1074,8 @@ nsresult WorkerScriptLoader::LoadScript(
+         request->URI(), loadContext->mClientInfo, mController,
+         loadContext->IsTopLevel(), mWorkerScriptType, contentPolicyType,
+         loadFlags, secFlags, mWorkerRef->Private()->CookieJarSettings(),
+-        referrerInfo, getter_AddRefs(channel));
++        referrerInfo, mWorkerRef->Private()->AcceptLanguageOverride(),
++        getter_AddRefs(channel));
+     if (NS_WARN_IF(NS_FAILED(rv))) {
+       return rv;
+     }
+@@ -1813,7 +1881,7 @@ nsresult ChannelFromScriptURLMainThread(
+     const Maybe<ClientInfo>& aClientInfo,
+     nsContentPolicyType aMainScriptContentPolicyType,
+     nsICookieJarSettings* aCookieJarSettings, nsIReferrerInfo* aReferrerInfo,
+-    nsIChannel** aChannel) {
++    nsIChannel** aChannel, const nsACString& aAcceptLanguage) {
+   AssertIsOnMainThread();
+ 
+   nsCOMPtr<nsIIOService> ios(do_GetIOService());
+@@ -1838,7 +1906,7 @@ nsresult ChannelFromScriptURLMainThread(
+       aPrincipal, aParentDoc, nullptr, aLoadGroup, ios, secMan, aScriptURL,
+       aClientInfo, Maybe<ServiceWorkerDescriptor>(), true, WorkerScript,
+       aMainScriptContentPolicyType, nsIRequest::LOAD_NORMAL, secFlags,
+-      aCookieJarSettings, aReferrerInfo, aChannel);
++      aCookieJarSettings, aReferrerInfo, aAcceptLanguage, aChannel);
+ }
+ 
+ nsresult ChannelFromScriptURLWorkerThread(
+diff --git a/dom/workers/ScriptLoader.h b/dom/workers/ScriptLoader.h
+index 3d6e44c..a8802cd 100644
+--- a/dom/workers/ScriptLoader.h
++++ b/dom/workers/ScriptLoader.h
+@@ -354,7 +354,10 @@ nsresult ChannelFromScriptURLMainThread(
+     const Maybe<ClientInfo>& aClientInfo,
+     nsContentPolicyType aContentPolicyType,
+     nsICookieJarSettings* aCookieJarSettings, nsIReferrerInfo* aReferrerInfo,
+-    nsIChannel** aChannel);
++    nsIChannel** aChannel,
++    // The new worker's Accept-Language override, used when no document gives
++    // the request a BrowsingContext; "" for none.
++    const nsACString& aAcceptLanguage = ""_ns);
+ 
+ nsresult ChannelFromScriptURLWorkerThread(
+     JSContext* aCx, WorkerPrivate* aParent, const nsAString& aScriptURL,
+diff --git a/dom/workers/WorkerPrivate.cpp b/dom/workers/WorkerPrivate.cpp
+index 480d576..b346630 100644
+--- a/dom/workers/WorkerPrivate.cpp
++++ b/dom/workers/WorkerPrivate.cpp
+@@ -66,6 +66,7 @@
+ #include "mozilla/dom/MessagePortBinding.h"
+ #include "mozilla/dom/Navigator.h"
+ #include "mozilla/dom/LanguageOverride.h"
++#include "mozilla/net/rust_helper.h"
+ #include "mozilla/dom/PRemoteWorkerDebuggerParent.h"
+ #include "mozilla/dom/Performance.h"
+ #include "mozilla/dom/PerformanceStorageWorker.h"
+@@ -2900,6 +2901,7 @@ WorkerPrivate::WorkerPrivate(
+       mWorkerFinishedRunnableCount(0),
+       mFontVisibilityProvider(new WorkerFontVisibilityProvider(*this)) {
+   LOG(WorkerLog(), ("WorkerPrivate::WorkerPrivate [%p]", this));
++  SetAcceptLanguageOverride(mLoadInfo.mLanguageOverride);
+   MOZ_ASSERT_IF(!IsDedicatedWorker(), NS_IsMainThread());
+ 
+   if (aParent) {
+@@ -3710,7 +3712,8 @@ nsresult WorkerPrivate::GetLoadInfo(
+         loadInfo.mLoadingPrincipal, document, loadInfo.mLoadGroup, url,
+         aWorkerType, aCredentials, clientInfo, ContentPolicyType(aWorkerKind),
+         loadInfo.mCookieJarSettings, loadInfo.mReferrerInfo,
+-        getter_AddRefs(loadInfo.mChannel));
++        getter_AddRefs(loadInfo.mChannel),
++        AcceptLanguageOf(loadInfo.mLanguageOverride));
+     NS_ENSURE_SUCCESS(rv, rv);
+ 
+     rv = NS_GetFinalChannelURI(loadInfo.mChannel,
+@@ -6190,6 +6193,31 @@ void WorkerPrivate::UpdateContextOptionsInternal(
+   }
+ }
+ 
++/* static */
++nsCString WorkerPrivate::AcceptLanguageOf(
++    const nsTArray<nsString>& aLanguages) {
++  nsAutoCString list;
++  nsCString acceptLanguage;
++  for (const nsString& tag : aLanguages) {
++    if (!list.IsEmpty()) {
++      list.Append(',');
++    }
++    AppendUTF16toUTF8(tag, list);
++  }
++  if (!list.IsEmpty() &&
++      NS_FAILED(net::rust_prepare_accept_languages(&list, &acceptLanguage))) {
++    acceptLanguage.Truncate();
++  }
++  return acceptLanguage;
++}
++
++void WorkerPrivate::SetAcceptLanguageOverride(
++    const nsTArray<nsString>& aLanguages) {
++  nsCString acceptLanguage = AcceptLanguageOf(aLanguages);
++  MutexAutoLock lock(mMutex);
++  mAcceptLanguageOverride = acceptLanguage;
++}
++
+ void WorkerPrivate::UpdateLanguageOverrideInternal(
+     const nsCString& aLanguageOverride,
+     const nsTArray<nsString>& aResolvedLanguages) {
+@@ -6199,6 +6227,7 @@ void WorkerPrivate::UpdateLanguageOverrideInternal(
+   } else {
+     mLoadInfo.mLanguageOverride = aResolvedLanguages.Clone();
+   }
++  SetAcceptLanguageOverride(mLoadInfo.mLanguageOverride);
+ 
+   WorkerGlobalScope* globalScope = GlobalScope();
+   if (globalScope) {
+diff --git a/dom/workers/WorkerPrivate.h b/dom/workers/WorkerPrivate.h
+index 192e65a..d23f63d 100644
+--- a/dom/workers/WorkerPrivate.h
++++ b/dom/workers/WorkerPrivate.h
+@@ -504,6 +504,8 @@ class WorkerPrivate final
+ 
+   void UpdateLanguagesInternal(const nsTArray<nsString>& aLanguages);
+ 
++  void SetAcceptLanguageOverride(const nsTArray<nsString>& aLanguages);
++
+   void UpdateLanguageOverrideInternal(
+       const nsCString& aLanguageOverride,
+       const nsTArray<nsString>& aResolvedLanguages);
+@@ -885,6 +887,16 @@ class WorkerPrivate final
+     return mLoadInfo.mLanguageOverrideLocale;
+   }
+ 
++  // The Accept-Language the language override gives this worker's requests
++  // (navigator.languages with Firefox's q-values), "" for none. Any thread.
++  nsCString AcceptLanguageOverride() {
++    MutexAutoLock lock(mMutex);
++    return mAcceptLanguageOverride;
++  }
++
++  // The Accept-Language for a language list (Firefox's q-values), "" for none.
++  static nsCString AcceptLanguageOf(const nsTArray<nsString>& aLanguages);
++
+   uint64_t ServiceWorkerID() const { return GetServiceWorkerDescriptor().Id(); }
+ 
+   const nsCString& ServiceWorkerScope() const {
+@@ -1517,6 +1529,10 @@ class WorkerPrivate final
+   // Protected by mMutex.
+   workerinternals::JSSettings mJSSettings MOZ_GUARDED_BY(mMutex);
+ 
++  // Written on the worker thread, with mLoadInfo.mLanguageOverride; read by
++  // the main-thread code that opens the worker's requests.
++  nsCString mAcceptLanguageOverride MOZ_GUARDED_BY(mMutex);
++
+   WorkerDebugger* mDebugger;
+ 
+   workerinternals::Queue<WorkerRunnable*, 4> mControlQueue;
+diff --git a/dom/workers/remoteworkers/RemoteWorkerChild.cpp b/dom/workers/remoteworkers/RemoteWorkerChild.cpp
+index c59a78a..96f40c0 100644
+--- a/dom/workers/remoteworkers/RemoteWorkerChild.cpp
++++ b/dom/workers/remoteworkers/RemoteWorkerChild.cpp
+@@ -428,7 +428,8 @@ nsresult RemoteWorkerChild::ExecWorkerOnMainThread(
+         info.mResolvedScriptURI, aData.workerOptions().mType,
+         aData.workerOptions().mCredentials, clientInfo,
+         nsIContentPolicy::TYPE_INTERNAL_SHARED_WORKER, info.mCookieJarSettings,
+-        info.mReferrerInfo, getter_AddRefs(info.mChannel));
++        info.mReferrerInfo, getter_AddRefs(info.mChannel),
++        WorkerPrivate::AcceptLanguageOf(aData.languageOverride()));
+     if (NS_WARN_IF(NS_FAILED(rv))) {
+       return rv;
+     }
+diff --git a/dom/workers/test/browser.toml b/dom/workers/test/browser.toml
+index 2b6138a..92b00ff 100644
+--- a/dom/workers/test/browser.toml
++++ b/dom/workers/test/browser.toml
+@@ -54,3 +54,11 @@ support-files = [
+   "file_use_counter_shared_worker_microtask.js",
+   "file_use_counter_service_worker.js",
+ ]
++
++["browser_geospoof_worker_accept_language.js"]
++support-files = [
++  "!/dom/base/test/dummy.html",
++  "!/dom/base/test/file_geospoof_echo_headers.sjs",
++  "file_geospoof_worker_requests.sjs",
++  "file_geospoof_accept_language_wsh.py",
++]
+diff --git a/dom/workers/test/browser_geospoof_worker_accept_language.js b/dom/workers/test/browser_geospoof_worker_accept_language.js
+new file mode 100644
+index 0000000..969b001
+--- /dev/null
++++ b/dom/workers/test/browser_geospoof_worker_accept_language.js
+@@ -0,0 +1,319 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Requests a worker makes carry the Accept-Language its language override
++// gives (navigator.languages with Firefox's q-values), including a dedicated
++// worker started before the override changed. Worker requests have no
++// BrowsingContext, so they used to send the real list.
++
++const PAGE = "https://example.com/browser/dom/base/test/dummy.html";
++const ECHO = "https://example.com/browser/dom/base/test/file_geospoof_echo_headers.sjs";
++
++add_task(async function test_dedicated_worker_accept_language() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    await SpecialPowers.spawn(browser, [ECHO], echo => {
++      const src = `onmessage = async () => {
++        const r = await fetch("${echo}?" + Math.random(), { cache: "no-store" });
++        postMessage({ al: await r.text(), languages: [...navigator.languages] });
++      };`;
++      const url = content.URL.createObjectURL(new content.Blob([src]));
++      content.wrappedJSObject.gsWorker = new content.Worker(url);
++    });
++    const ask = () =>
++      SpecialPowers.spawn(browser, [], () => {
++        const w = content.wrappedJSObject.gsWorker;
++        return new Promise(resolve => {
++          w.onmessage = e => resolve(Cu.cloneInto(e.data, {}));
++          w.postMessage(1);
++        });
++      });
++    const real = await ask();
++
++    browser.browsingContext.languageOverride = "fr-FR,fr";
++    // The override reaches the worker by a runnable; wait for it.
++    let r;
++    await TestUtils.waitForCondition(async () => {
++      r = await ask();
++      return r.languages[0] === "fr-FR";
++    }, "the worker's navigator.languages follows the override");
++    is(r.al, "fr-FR,fr;q=0.9", "the worker's request sends the override's list");
++
++    browser.browsingContext.languageOverride = "";
++    await TestUtils.waitForCondition(async () => {
++      r = await ask();
++      return r.languages[0] === real.languages[0];
++    }, "cleared");
++    is(r.al, real.al, "cleared: the real Accept-Language again");
++  });
++});
++
++// A worker's other requests: XMLHttpRequest, importScripts, EventSource and
++// WebSocket, with a redirect hop for the first three, from a dedicated and a
++// shared worker that both started before the override changed. A header the
++// page sets itself still wins.
++const REQUESTS =
++  "https://example.com/browser/dom/workers/test/file_geospoof_worker_requests.sjs";
++const SOCKET =
++  "wss://example.com/browser/dom/workers/test/file_geospoof_accept_language";
++const KINDS = [
++  "xhr",
++  "xhrRedirect",
++  "importScripts",
++  "importScriptsRedirect",
++  "eventSource",
++  "eventSourceRedirect",
++  "webSocket",
++];
++
++function otherRequestsSource(requests, socket) {
++  return `
++    async function otherRequests() {
++      const u = mode => "${requests}?mode=" + mode + "&r=" + Math.random();
++      const xhr = (url, header) => {
++        const x = new XMLHttpRequest();
++        x.open("GET", url, false);
++        if (header) {
++          x.setRequestHeader("Accept-Language", header);
++        }
++        x.send();
++        return JSON.parse(x.responseText);
++      };
++      const script = url => {
++        importScripts(url);
++        return self.gsAL;
++      };
++      const events = url => new Promise(resolve => {
++        const es = new EventSource(url);
++        es.onmessage = e => { es.close(); resolve(JSON.parse(e.data)); };
++        es.onerror = () => { es.close(); resolve("error"); };
++      });
++      const socket = () => new Promise(resolve => {
++        const ws = new WebSocket("${socket}");
++        ws.onmessage = e => { ws.close(); resolve(JSON.parse(e.data)); };
++        ws.onerror = () => resolve("error");
++      });
++      return {
++        languages: [...navigator.languages],
++        xhr: xhr(u("text")),
++        xhrRedirect: xhr(u("redirect&to=text")),
++        xhrAuthor: xhr(u("text"), "de"),
++        importScripts: script(u("js")),
++        importScriptsRedirect: script(u("redirect&to=js")),
++        eventSource: await events(u("sse")),
++        eventSourceRedirect: await events(u("redirect&to=sse")),
++        webSocket: await socket(),
++      };
++    }`;
++}
++
++add_task(async function test_worker_other_requests_accept_language() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    await SpecialPowers.spawn(
++      browser,
++      [otherRequestsSource(REQUESTS, SOCKET)],
++      lib => {
++        const blob = src => content.URL.createObjectURL(new content.Blob([src]));
++        const win = content.wrappedJSObject;
++        win.gsDedicated = new content.Worker(
++          blob(`${lib}\nonmessage = async () => postMessage(await otherRequests());`)
++        );
++        win.gsShared = new content.SharedWorker(
++          blob(`${lib}
++            onconnect = e => {
++              const port = e.ports[0];
++              port.onmessage = async () => port.postMessage(await otherRequests());
++            };`),
++          "geospoof-accept-language"
++        );
++        win.gsShared.port.start();
++      }
++    );
++    const ask = which =>
++      SpecialPowers.spawn(browser, [which], w => {
++        const win = content.wrappedJSObject;
++        const target = w === "shared" ? win.gsShared.port : win.gsDedicated;
++        return new Promise(resolve => {
++          target.onmessage = e => resolve(Cu.cloneInto(e.data, {}));
++          target.postMessage(1);
++        });
++      });
++    const expectAll = (r, value, what) => {
++      for (const kind of KINDS) {
++        is(r[kind], value, `${what}: ${kind}`);
++      }
++      is(r.xhrAuthor, "de", `${what}: the page's own Accept-Language wins`);
++    };
++
++    const real = {};
++    for (const which of ["dedicated", "shared"]) {
++      real[which] = await ask(which);
++      ok(real[which].xhr && real[which].xhr !== "fr-FR,fr;q=0.9", `${which}: real list ${real[which].xhr}`);
++      expectAll(real[which], real[which].xhr, `${which}, no override`);
++    }
++
++    browser.browsingContext.languageOverride = "fr-FR,fr";
++    for (const which of ["dedicated", "shared"]) {
++      let r;
++      await TestUtils.waitForCondition(async () => {
++        r = await ask(which);
++        return r.languages[0] === "fr-FR";
++      }, `${which}: navigator.languages follows the override`);
++      expectAll(r, "fr-FR,fr;q=0.9", `${which}, override`);
++    }
++
++    browser.browsingContext.languageOverride = "";
++    for (const which of ["dedicated", "shared"]) {
++      let r;
++      await TestUtils.waitForCondition(async () => {
++        r = await ask(which);
++        return r.languages[0] === real[which].languages[0];
++      }, `${which}: cleared`);
++      expectAll(r, real[which].xhr, `${which}, cleared`);
++    }
++  });
++});
++
++// A worker's own script request where no document gives it a BrowsingContext:
++// a shared worker's and a nested worker's main script.
++add_task(async function test_worker_script_accept_language() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const read = () =>
++      SpecialPowers.spawn(browser, [REQUESTS], async requests => {
++        const u = mode => `${requests}?mode=${mode}&r=${Math.random()}`;
++        const shared = await new Promise(resolve => {
++          const w = new content.SharedWorker(u("shared"), String(Math.random()));
++          w.port.onmessage = e => resolve(e.data);
++        });
++        const src = `const w = new Worker("${u("worker")}");
++          w.onmessage = e => postMessage(e.data);`;
++        const nested = await new Promise(resolve => {
++          const w = new content.Worker(
++            content.URL.createObjectURL(new content.Blob([src]))
++          );
++          w.onmessage = e => resolve(e.data);
++        });
++        return { shared, nested };
++      });
++    const real = await read();
++    ok(real.shared && real.shared !== "fr-FR,fr;q=0.9", `real list ${real.shared}`);
++    is(real.nested, real.shared, "no override: nested worker script");
++
++    browser.browsingContext.languageOverride = "fr-FR,fr";
++    const r = await read();
++    is(r.shared, "fr-FR,fr;q=0.9", "override: shared worker script");
++    is(r.nested, "fr-FR,fr;q=0.9", "override: nested worker script");
++
++    browser.browsingContext.languageOverride = "";
++    const cleared = await read();
++    is(cleared.shared, real.shared, "cleared: shared worker script");
++    is(cleared.nested, real.shared, "cleared: nested worker script");
++  });
++});
++
++// A worker's cross-origin fetch() and XMLHttpRequest with a non-safelisted
++// header start a CORS preflight, a new channel the request's headers don't
++// reach. A document's preflight takes the override from its BrowsingContext;
++// a worker's must send the same, and never a header the page set itself.
++const CROSS_ORIGIN =
++  "https://example.org/browser/dom/workers/test/file_geospoof_worker_requests.sjs";
++
++function preflightSource(target) {
++  return `
++    async function preflightRequests() {
++      const u = () => "${target}?mode=preflight&key=" + Math.random();
++      const viaFetch = async headers => {
++        const r = await fetch(u(), { headers: { "X-GeoSpoof": "1", ...headers } });
++        return r.json();
++      };
++      const viaXhr = () => new Promise(resolve => {
++        const x = new XMLHttpRequest();
++        x.open("GET", u());
++        x.setRequestHeader("X-GeoSpoof", "1");
++        x.onload = () => resolve(JSON.parse(x.responseText));
++        x.onerror = () => resolve({ preflight: "error", request: "error" });
++        x.send();
++      });
++      return {
++        languages: [...navigator.languages],
++        fetch: await viaFetch({}),
++        xhr: await viaXhr(),
++        fetchAuthor: await viaFetch({ "Accept-Language": "de" }),
++      };
++    }`;
++}
++
++add_task(async function test_worker_preflight_accept_language() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    await SpecialPowers.spawn(browser, [preflightSource(CROSS_ORIGIN)], lib => {
++      const blob = src => content.URL.createObjectURL(new content.Blob([src]));
++      const win = content.wrappedJSObject;
++      win.eval(lib);
++      win.gsPreflightDedicated = new content.Worker(
++        blob(`${lib}\nonmessage = async () => postMessage(await preflightRequests());`)
++      );
++      win.gsPreflightShared = new content.SharedWorker(
++        blob(`${lib}
++          onconnect = e => {
++            const port = e.ports[0];
++            port.onmessage = async () => port.postMessage(await preflightRequests());
++          };`),
++        "geospoof-preflight"
++      );
++      win.gsPreflightShared.port.start();
++    });
++    const ask = which =>
++      SpecialPowers.spawn(browser, [which], async w => {
++        const win = content.wrappedJSObject;
++        if (w === "document") {
++          return Cu.cloneInto(await win.preflightRequests(), {});
++        }
++        const target =
++          w === "shared" ? win.gsPreflightShared.port : win.gsPreflightDedicated;
++        return new Promise(resolve => {
++          target.onmessage = e => resolve(Cu.cloneInto(e.data, {}));
++          target.postMessage(1);
++        });
++      });
++    const expect = (r, value, what) => {
++      for (const kind of ["fetch", "xhr"]) {
++        is(r[kind].preflight, value, `${what}: ${kind} preflight`);
++        is(r[kind].request, value, `${what}: ${kind} request`);
++      }
++      is(r.fetchAuthor.preflight, value, `${what}: a preflight never sends the page's own header`);
++      is(r.fetchAuthor.request, "de", `${what}: the page's own Accept-Language wins on the request`);
++    };
++    const WHERE = ["document", "dedicated", "shared"];
++
++    const real = {};
++    for (const which of WHERE) {
++      real[which] = await ask(which);
++      ok(
++        real[which].fetch.request && real[which].fetch.request !== "fr-FR,fr;q=0.9",
++        `${which}: real list ${real[which].fetch.request}`
++      );
++      expect(real[which], real[which].fetch.request, `${which}, no override`);
++    }
++
++    browser.browsingContext.languageOverride = "fr-FR,fr";
++    for (const which of WHERE) {
++      let r;
++      await TestUtils.waitForCondition(async () => {
++        r = await ask(which);
++        return r.languages[0] === "fr-FR";
++      }, `${which}: navigator.languages follows the override`);
++      expect(r, "fr-FR,fr;q=0.9", `${which}, override`);
++    }
++
++    browser.browsingContext.languageOverride = "";
++    for (const which of WHERE) {
++      let r;
++      await TestUtils.waitForCondition(async () => {
++        r = await ask(which);
++        return r.languages[0] === real[which].languages[0];
++      }, `${which}: cleared`);
++      expect(r, real[which].fetch.request, `${which}, cleared`);
++    }
++  });
++});
+diff --git a/dom/workers/test/file_geospoof_accept_language_wsh.py b/dom/workers/test/file_geospoof_accept_language_wsh.py
+new file mode 100644
+index 0000000..543dc6a
+--- /dev/null
++++ b/dom/workers/test/file_geospoof_accept_language_wsh.py
+@@ -0,0 +1,17 @@
++# Any copyright is dedicated to the Public Domain.
++# http://creativecommons.org/publicdomain/zero/1.0/
++
++# Sends one message: the handshake's Accept-Language, JSON-encoded.
++import json
++
++from mod_pywebsocket import msgutil
++
++
++def web_socket_do_extra_handshake(request):
++    pass
++
++
++def web_socket_transfer_data(request):
++    msgutil.send_message(
++        request, json.dumps(request.headers_in.get("Accept-Language") or "")
++    )
+diff --git a/dom/workers/test/file_geospoof_worker_requests.sjs b/dom/workers/test/file_geospoof_worker_requests.sjs
+new file mode 100644
+index 0000000..d8fea31
+--- /dev/null
++++ b/dom/workers/test/file_geospoof_worker_requests.sjs
+@@ -0,0 +1,60 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++// Answers with the request's Accept-Language, JSON-encoded, in the form the
++// worker's request needs: ?mode=text (XMLHttpRequest), js (importScripts sets
++// self.gsAL), sse (one EventSource message), worker, shared or sw (a worker's
++// own script, which posts the value to whoever asks), preflight&key=<k> (a
++// CORS request from https://example.com and its preflight), or
++// redirect&to=<mode> (a 302 to this file with that mode).
++function handleRequest(request, response) {
++  const params = new URLSearchParams(request.queryString);
++  const mode = params.get("mode");
++  response.setHeader("Cache-Control", "no-store", false);
++  if (mode === "redirect") {
++    response.setStatusLine(request.httpVersion, 302, "Found");
++    response.setHeader(
++      "Location",
++      `file_geospoof_worker_requests.sjs?mode=${params.get("to")}&r=${Math.random()}`,
++      false
++    );
++    return;
++  }
++  const al = JSON.stringify(
++    request.hasHeader("Accept-Language")
++      ? request.getHeader("Accept-Language")
++      : ""
++  );
++  if (mode === "preflight") {
++    // A cross-origin request with a non-safelisted header: the OPTIONS
++    // preflight's Accept-Language is kept under ?key= and returned, with the
++    // request's own, as {"preflight": ..., "request": ...}.
++    const key = "geospoof-preflight-" + params.get("key");
++    response.setHeader("Access-Control-Allow-Origin", "https://example.com", false);
++    if (request.method === "OPTIONS") {
++      response.setHeader("Access-Control-Allow-Headers", "x-geospoof", false);
++      response.setHeader("Access-Control-Max-Age", "0", false);
++      setSharedState(key, al);
++      return;
++    }
++    response.setHeader("Content-Type", "application/json", false);
++    response.write(`{"preflight": ${getSharedState(key) || "null"}, "request": ${al}}`);
++    return;
++  }
++  const scripts = {
++    js: `self.gsAL = ${al};`,
++    worker: `postMessage(${al});`,
++    shared: `onconnect = e => e.ports[0].postMessage(${al});`,
++    sw: `self.addEventListener("message", e => e.source.postMessage(${al}));`,
++  };
++  if (mode in scripts) {
++    response.setHeader("Content-Type", "text/javascript", false);
++    response.write(scripts[mode]);
++  } else if (mode === "sse") {
++    response.setHeader("Content-Type", "text/event-stream", false);
++    response.write(`data: ${al}\n\n`);
++  } else {
++    response.setHeader("Content-Type", "application/json", false);
++    response.write(al);
++  }
++}
+diff --git a/dom/xhr/XMLHttpRequestMainThread.cpp b/dom/xhr/XMLHttpRequestMainThread.cpp
+index aae788f..b1da3b2 100644
+--- a/dom/xhr/XMLHttpRequestMainThread.cpp
++++ b/dom/xhr/XMLHttpRequestMainThread.cpp
+@@ -60,6 +60,7 @@
+ #include "mozilla/glean/DomMetrics.h"
+ #include "mozilla/net/ContentRange.h"
+ #include "nsAsyncRedirectVerifyHelper.h"
++#include "nsCORSListenerProxy.h"
+ #include "nsCharSeparatedTokenizer.h"
+ #include "nsContentUtils.h"
+ #include "nsCycleCollectionParticipant.h"
+@@ -2805,6 +2806,13 @@ nsresult XMLHttpRequestMainThread::InitiateFetch(
+       mAuthorRequestHeaders.Set("accept", "*/*"_ns);
+     }
+ 
++    // Before the author's headers, so one the page sets still wins.
++    if (!mAcceptLanguageOverride.IsEmpty()) {
++      (void)httpChannel->SetRequestHeader("Accept-Language"_ns,
++                                          mAcceptLanguageOverride, false);
++      nsCORSListenerProxy::SetPreflightAcceptLanguage(httpChannel,
++                                                      mAcceptLanguageOverride);
++    }
+     mAuthorRequestHeaders.ApplyToChannel(httpChannel, false, false);
+ 
+     if (!IsSystemXHR()) {
+@@ -3646,6 +3654,10 @@ nsresult XMLHttpRequestMainThread::OnRedirectVerifyCallback(nsresult result,
+ 
+     nsCOMPtr<nsIHttpChannel> newHttpChannel(do_QueryInterface(mChannel));
+     if (newHttpChannel) {
++      if (!mAcceptLanguageOverride.IsEmpty()) {
++        (void)newHttpChannel->SetRequestHeader("Accept-Language"_ns,
++                                               mAcceptLanguageOverride, false);
++      }
+       // Ensure all original headers are duplicated for the new channel (bug
+       // #553888)
+       mAuthorRequestHeaders.ApplyToChannel(newHttpChannel, rewriteToGET,
+diff --git a/dom/xhr/XMLHttpRequestMainThread.h b/dom/xhr/XMLHttpRequestMainThread.h
+index ac1b81e..7bb9a55 100644
+--- a/dom/xhr/XMLHttpRequestMainThread.h
++++ b/dom/xhr/XMLHttpRequestMainThread.h
+@@ -228,6 +228,11 @@ class XMLHttpRequestMainThread final : public XMLHttpRequest,
+ 
+   void SetAssociatedBrowsingContextID(uint64_t aId);
+ 
++  // A worker's Accept-Language override for the next send(), "" for none.
++  void SetAcceptLanguageOverride(const nsACString& aAcceptLanguage) {
++    mAcceptLanguageOverride = aAcceptLanguage;
++  }
++
+   NS_DECL_ISUPPORTS_INHERITED
+ 
+   // nsIStreamListener
+@@ -639,6 +644,7 @@ class XMLHttpRequestMainThread final : public XMLHttpRequest,
+   Maybe<ClientInfo> mClientInfo;
+   Maybe<ServiceWorkerDescriptor> mController;
+   uint64_t mAssociatedBrowsingContextID = 0;
++  nsCString mAcceptLanguageOverride;
+ 
+   uint16_t mState;
+ 
+diff --git a/dom/xhr/XMLHttpRequestWorker.cpp b/dom/xhr/XMLHttpRequestWorker.cpp
+index 9be04d7..49b0788 100644
+--- a/dom/xhr/XMLHttpRequestWorker.cpp
++++ b/dom/xhr/XMLHttpRequestWorker.cpp
+@@ -1329,6 +1329,8 @@ void SendRunnable::RunOnMainThread(ErrorResult& aRv) {
+   }
+ 
+   MOZ_ASSERT(mWorkerRef);
++  xhr->SetAcceptLanguageOverride(
++      mWorkerRef->Private()->AcceptLanguageOverride());
+   mProxy->mWorkerRef = mWorkerRef;
+ 
+   MOZ_ASSERT(!mProxy->mSyncLoopTarget);
+diff --git a/netwerk/ipc/NeckoChannelParams.ipdlh b/netwerk/ipc/NeckoChannelParams.ipdlh
+index a6c9bc5..1791ebb 100644
+--- a/netwerk/ipc/NeckoChannelParams.ipdlh
++++ b/netwerk/ipc/NeckoChannelParams.ipdlh
+@@ -358,6 +358,8 @@ struct ChildLoadInfoForwarderArgs
+ struct CorsPreflightArgs
+ {
+   nsCString[]   unsafeHeaders;
++  // nsCORSListenerProxy::GetPreflightAcceptLanguage, "" for none.
++  nsCString     acceptLanguage;
+ };
+ 
+ struct HttpChannelOpenArgs
+diff --git a/netwerk/protocol/http/HttpChannelChild.cpp b/netwerk/protocol/http/HttpChannelChild.cpp
+index f7d3aab..f780d39 100644
+--- a/netwerk/protocol/http/HttpChannelChild.cpp
++++ b/netwerk/protocol/http/HttpChannelChild.cpp
+@@ -3120,6 +3120,8 @@ void HttpChannelChild::GetClientSetCorsPreflightParameters(
+   if (LoadRequireCORSPreflight()) {
+     CorsPreflightArgs args;
+     args.unsafeHeaders() = mUnsafeHeaders.Clone();
++    nsCORSListenerProxy::GetPreflightAcceptLanguage(this,
++                                                    args.acceptLanguage());
+     aArgs.emplace(args);
+   } else {
+     aArgs = Nothing();
+diff --git a/netwerk/protocol/http/HttpChannelParent.cpp b/netwerk/protocol/http/HttpChannelParent.cpp
+index d34f24f..99f48e2 100644
+--- a/netwerk/protocol/http/HttpChannelParent.cpp
++++ b/netwerk/protocol/http/HttpChannelParent.cpp
+@@ -602,6 +602,8 @@ bool HttpChannelParent::DoAsyncOpen(
+   if (aCorsPreflightArgs.isSome()) {
+     const CorsPreflightArgs& args = aCorsPreflightArgs.ref();
+     httpChannel->SetCorsPreflightParameters(args.unsafeHeaders(), false, false);
++    nsCORSListenerProxy::SetPreflightAcceptLanguage(httpChannel,
++                                                    args.acceptLanguage());
+   }
+ 
+   nsCOMPtr<nsIInputStream> stream = DeserializeIPCStream(uploadStream);
+@@ -906,6 +908,8 @@ mozilla::ipc::IPCResult HttpChannelParent::RecvRedirect2Verify(
+         const CorsPreflightArgs& args = aCorsPreflightArgs.ref();
+         newInternalChannel->SetCorsPreflightParameters(args.unsafeHeaders(),
+                                                        false, false);
++        nsCORSListenerProxy::SetPreflightAcceptLanguage(newHttpChannel,
++                                                        args.acceptLanguage());
+       }
+ 
+       if (aReferrerInfo) {
+diff --git a/netwerk/protocol/http/nsCORSListenerProxy.cpp b/netwerk/protocol/http/nsCORSListenerProxy.cpp
+index b802550..8909a5e 100644
+--- a/netwerk/protocol/http/nsCORSListenerProxy.cpp
++++ b/netwerk/protocol/http/nsCORSListenerProxy.cpp
+@@ -48,6 +48,7 @@
+ #include "mozilla/LoadInfo.h"
+ #include "mozilla/NullPrincipal.h"
+ #include "nsIHttpHeaderVisitor.h"
++#include "nsIWritablePropertyBag2.h"
+ #include "nsQueryObject.h"
+ #include "mozilla/StaticPrefs_network.h"
+ #include "mozilla/StaticPrefs_dom.h"
+@@ -1704,6 +1705,30 @@ void nsCORSListenerProxy::RemoveFromCorsPreflightCache(
+   }
+ }
+ 
++static constexpr nsLiteralString kPreflightAcceptLanguage =
++    u"preflightAcceptLanguage"_ns;
++
++// static
++void nsCORSListenerProxy::SetPreflightAcceptLanguage(
++    nsIChannel* aChannel, const nsACString& aAcceptLanguage) {
++  nsCOMPtr<nsIWritablePropertyBag2> props = do_QueryInterface(aChannel);
++  if (props && !aAcceptLanguage.IsEmpty()) {
++    (void)props->SetPropertyAsACString(kPreflightAcceptLanguage,
++                                       aAcceptLanguage);
++  }
++}
++
++// static
++void nsCORSListenerProxy::GetPreflightAcceptLanguage(
++    nsIChannel* aChannel, nsACString& aAcceptLanguage) {
++  aAcceptLanguage.Truncate();
++  nsCOMPtr<nsIPropertyBag2> props = do_QueryInterface(aChannel);
++  if (props) {
++    (void)props->GetPropertyAsACString(kPreflightAcceptLanguage,
++                                       aAcceptLanguage);
++  }
++}
++
+ // static
+ nsresult nsCORSListenerProxy::StartCORSPreflight(
+     nsIChannel* aRequestChannel, nsICorsPreflightCallback* aCallback,
+@@ -1815,6 +1840,16 @@ nsresult nsCORSListenerProxy::StartCORSPreflight(
+                                  false);
+   NS_ENSURE_SUCCESS(rv, rv);
+ 
++  // A worker's request has no BrowsingContext, so the preflight's own one
++  // would be the default list: send the worker's override, as a document's
++  // preflight sends its BrowsingContext's.
++  nsAutoCString acceptLanguage;
++  GetPreflightAcceptLanguage(aRequestChannel, acceptLanguage);
++  if (!acceptLanguage.IsEmpty()) {
++    rv = preHttp->SetRequestHeader("Accept-Language"_ns, acceptLanguage, false);
++    NS_ENSURE_SUCCESS(rv, rv);
++  }
++
+   // Set the CORS preflight channel's warning reporter to be the same as the
+   // requesting channel so that all log messages are able to be reported through
+   // the warning reporter.
+diff --git a/netwerk/protocol/http/nsCORSListenerProxy.h b/netwerk/protocol/http/nsCORSListenerProxy.h
+index 2cd2d5b..3019b58 100644
+--- a/netwerk/protocol/http/nsCORSListenerProxy.h
++++ b/netwerk/protocol/http/nsCORSListenerProxy.h
+@@ -75,6 +75,15 @@ class nsCORSListenerProxy final : public nsIInterfaceRequestor,
+                                     const nsACString& aCategory,
+                                     bool aIsWarning = false);
+ 
++  // The Accept-Language a request's CORS preflight sends when no
++  // BrowsingContext gives it one (a worker's language override). Kept apart
++  // from the request's headers, which a page can set: a preflight never sends
++  // those. "" for none.
++  static void SetPreflightAcceptLanguage(nsIChannel* aChannel,
++                                         const nsACString& aAcceptLanguage);
++  static void GetPreflightAcceptLanguage(nsIChannel* aChannel,
++                                         nsACString& aAcceptLanguage);
++
+  private:
+   // Only HttpChannelParent can call RemoveFromCorsPreflightCache
+   friend class mozilla::net::HttpChannelParent;
+diff --git a/netwerk/protocol/websocket/BaseWebSocketChannel.h b/netwerk/protocol/websocket/BaseWebSocketChannel.h
+index 39f011e..fb26a60 100644
+--- a/netwerk/protocol/websocket/BaseWebSocketChannel.h
++++ b/netwerk/protocol/websocket/BaseWebSocketChannel.h
+@@ -92,6 +92,12 @@ class BaseWebSocketChannel : public nsIWebSocketChannel,
+     ~ListenerAndContextContainer();
+   };
+ 
++  // A worker's Accept-Language override for the handshake (a worker has no
++  // BrowsingContext to take one from), "" for none. Before AsyncOpen.
++  void SetAcceptLanguageOverride(const nsACString& aAcceptLanguage) {
++    mAcceptLanguageOverride = aAcceptLanguage;
++  }
++
+  protected:
+   virtual ~BaseWebSocketChannel();
+   nsCOMPtr<nsIURI> mOriginalURI;
+@@ -111,6 +117,7 @@ class BaseWebSocketChannel : public nsIWebSocketChannel,
+   nsCString mOrigin;
+ 
+   nsCString mNegotiatedExtensions;
++  nsCString mAcceptLanguageOverride;
+ 
+   uint32_t mWasOpened : 1;
+   uint32_t mClientSetPingInterval : 1;
+diff --git a/netwerk/protocol/websocket/PWebSocket.ipdl b/netwerk/protocol/websocket/PWebSocket.ipdl
+index dbe764b..2d4805d 100644
+--- a/netwerk/protocol/websocket/PWebSocket.ipdl
++++ b/netwerk/protocol/websocket/PWebSocket.ipdl
+@@ -35,7 +35,9 @@ parent:
+                   bool aClientSetPingTimeout,
+                   LoadInfoArgs aLoadInfoArgs,
+                   PTransportProvider? aProvider,
+-                  nsCString aNegotiatedExtensions);
++                  nsCString aNegotiatedExtensions,
++                  // A worker's Accept-Language override, "" for none.
++                  nsCString aAcceptLanguageOverride);
+   async Close(uint16_t code, nsCString reason);
+   async SendMsg(nsCString aMsg);
+   async SendBinaryMsg(nsCString aMsg);
+diff --git a/netwerk/protocol/websocket/WebSocketChannel.cpp b/netwerk/protocol/websocket/WebSocketChannel.cpp
+index 57187c3..258dae7 100644
+--- a/netwerk/protocol/websocket/WebSocketChannel.cpp
++++ b/netwerk/protocol/websocket/WebSocketChannel.cpp
+@@ -2855,6 +2855,13 @@ nsresult WebSocketChannel::SetupRequest() {
+   rv = mChannel->HTTPUpgrade("websocket"_ns, this);
+   NS_ENSURE_SUCCESS(rv, rv);
+ 
++  // Set again on a redirect, which calls this for the new channel.
++  if (!mAcceptLanguageOverride.IsEmpty()) {
++    rv = mHttpChannel->SetRequestHeader("Accept-Language"_ns,
++                                        mAcceptLanguageOverride, false);
++    NS_ENSURE_SUCCESS(rv, rv);
++  }
++
+   rv = mHttpChannel->SetRequestHeader("Sec-WebSocket-Version"_ns,
+                                       nsLiteralCString(SEC_WEBSOCKET_VERSION),
+                                       false);
+diff --git a/netwerk/protocol/websocket/WebSocketChannelChild.cpp b/netwerk/protocol/websocket/WebSocketChannelChild.cpp
+index 3f04779..99c50c7 100644
+--- a/netwerk/protocol/websocket/WebSocketChannelChild.cpp
++++ b/netwerk/protocol/websocket/WebSocketChannelChild.cpp
+@@ -540,7 +540,7 @@ WebSocketChannelChild::AsyncOpenNative(
+   if (!SendAsyncOpen(uri, aInnerWindowID, mProtocol, mEncrypted, mPingInterval,
+                      mClientSetPingInterval, mPingResponseTimeout,
+                      mClientSetPingTimeout, loadInfoArgs, transportProvider,
+-                     mNegotiatedExtensions)) {
++                     mNegotiatedExtensions, mAcceptLanguageOverride)) {
+     return NS_ERROR_UNEXPECTED;
+   }
+ 
+diff --git a/netwerk/protocol/websocket/WebSocketChannelParent.cpp b/netwerk/protocol/websocket/WebSocketChannelParent.cpp
+index 50c11c8..4ca608a 100644
+--- a/netwerk/protocol/websocket/WebSocketChannelParent.cpp
++++ b/netwerk/protocol/websocket/WebSocketChannelParent.cpp
+@@ -56,7 +56,8 @@ mozilla::ipc::IPCResult WebSocketChannelParent::RecvAsyncOpen(
+     const bool& aClientSetPingInterval, const uint32_t& aPingTimeout,
+     const bool& aClientSetPingTimeout, const LoadInfoArgs& aLoadInfoArgs,
+     const Maybe<PTransportProviderParent*>& aTransportProvider,
+-    const nsCString& aNegotiatedExtensions) {
++    const nsCString& aNegotiatedExtensions,
++    const nsCString& aAcceptLanguageOverride) {
+   LOG(("WebSocketChannelParent::RecvAsyncOpen() %p\n", this));
+ 
+   nsresult rv;
+@@ -117,6 +118,10 @@ mozilla::ipc::IPCResult WebSocketChannelParent::RecvAsyncOpen(
+   rv = mChannel->SetProtocol(aProtocol);
+   if (NS_FAILED(rv)) goto fail;
+ 
++  // mChannel is the ws or wss protocol's WebSocketChannel.
++  static_cast<BaseWebSocketChannel*>(mChannel.get())
++      ->SetAcceptLanguageOverride(aAcceptLanguageOverride);
++
+   if (aTransportProvider.isSome()) {
+     RefPtr<TransportProviderParent> provider =
+         static_cast<TransportProviderParent*>(aTransportProvider.value());
+diff --git a/netwerk/protocol/websocket/WebSocketChannelParent.h b/netwerk/protocol/websocket/WebSocketChannelParent.h
+index 6d2a3a0..107e287 100644
+--- a/netwerk/protocol/websocket/WebSocketChannelParent.h
++++ b/netwerk/protocol/websocket/WebSocketChannelParent.h
+@@ -42,7 +42,8 @@ class WebSocketChannelParent : public PWebSocketParent,
+       const bool& aClientSetPingInterval, const uint32_t& aPingTimeout,
+       const bool& aClientSetPingTimeout, const LoadInfoArgs& aLoadInfoArgs,
+       const Maybe<PTransportProviderParent*>& aTransportProvider,
+-      const nsCString& aNegotiatedExtensions);
++      const nsCString& aNegotiatedExtensions,
++      const nsCString& aAcceptLanguageOverride);
+   mozilla::ipc::IPCResult RecvClose(const uint16_t& code,
+                                     const nsCString& reason);
+   mozilla::ipc::IPCResult RecvSendMsg(const nsCString& aMsg);

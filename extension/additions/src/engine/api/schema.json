@@ -1,0 +1,28 @@
+[
+  {
+    "namespace": "geospoofEngine",
+    "description": "GeoSpoof Browser: hands the GeoSpoof policy to the browser's engine module. Built-in add-on only.",
+    "functions": [
+      {
+        "name": "setPolicy",
+        "type": "function",
+        "description": "Validate the policy, apply it whole to every open tab and persist it. Rejects with a message naming the first bad field; the previous policy stays in force.",
+        "async": true,
+        "parameters": [
+          {
+            "name": "policy",
+            "type": "object",
+            "additionalProperties": { "type": "any" }
+          }
+        ]
+      },
+      {
+        "name": "getState",
+        "type": "function",
+        "description": "The engine's status: policy revision, when it was applied, open tabs, the last error, and the engine patches this build has.",
+        "async": true,
+        "parameters": []
+      }
+    ]
+  }
+]

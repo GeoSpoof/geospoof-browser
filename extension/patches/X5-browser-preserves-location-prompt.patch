@@ -1,0 +1,20 @@
+GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
+GeoSpoof Browser's built-in add-on.
+X5: under __GEOSPOOF_BROWSER__ "Preserve location prompts" is on by default, so the browser asks
+for location as stock Firefox does. Turned off, the engine answers spoofed sites without a prompt.
+Applied by scripts/build-extension.sh (blueprint 4.5).
+diff --git a/src/shared/types/settings.ts b/src/shared/types/settings.ts
+index 68cfb29..9194db1 100644
+--- a/src/shared/types/settings.ts
++++ b/src/shared/types/settings.ts
+@@ -381,7 +381,9 @@ export const DEFAULT_SETTINGS: Settings = {
+   timezone: null,
+   locationName: null,
+   webrtcProtection: false,
+-  preserveGeolocationPrompt: false,
++  // GeoSpoof Browser change (X5): the browser asks by default, as Firefox does; turning this off
++  // stops the prompts. `typeof` because the engine's resolver bundle builds without the define.
++  preserveGeolocationPrompt: typeof __GEOSPOOF_BROWSER__ !== "undefined" && __GEOSPOOF_BROWSER__,
+   earlyProtection: true,
+   onboardingCompleted: false,
+   version: "1.2",

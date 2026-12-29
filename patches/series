@@ -1,0 +1,30 @@
+# Patches applied to Mozilla's tree, in order, by scripts/prepare-tree.sh. A patch not listed here
+# is never applied. One path per line, relative to patches/; '#' starts a comment.
+#
+# Every file listed here changes Mozilla's MPL-2.0 files and is MPL-2.0 itself (LICENSE).
+# Generate patches with scripts/export-patches.sh; never hand-edit a hunk (AGENTS.md rule 4).
+#
+product/0001-user-agent-firefox-token.patch
+product/0002-builtin-geospoof-addon.patch
+product/0003-geospoof-components.patch
+product/0004-updater-keys.patch
+product/0006-about-geospoof.patch
+product/0007-search-without-partner-codes.patch
+product/0008-hide-mozilla-promos.patch
+product/0009-package-page-strings.patch
+product/0010-update-url.patch
+product/0011-report-broken-site-hidden.patch
+engine/0001-keep-overrides-on-restore.patch
+engine/0002-document-dates-in-override-zone.patch
+engine/0003-emulation-policy-navigation-hook.patch
+engine/0004-geolocation-override-delivery.patch
+engine/0005-service-worker-overrides.patch
+engine/0006-language-list-override.patch
+engine/0007-worker-accept-language.patch
+engine/0009-default-accept-languages.patch
+engine/0010-unlabelled-text-font-language.patch
+engine/0011-xslt-sort-language.patch
+engine/0008-browser-strings-language.patch
+engine/0012-ua-widget-locale.patch
+engine/0013-fluent-page-strings.patch
+engine/0014-geolocation-without-prompt.patch

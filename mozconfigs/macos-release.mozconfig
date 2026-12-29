@@ -1,0 +1,52 @@
+# Release build for macOS on Apple silicon (aarch64), made by scripts/release.sh through
+# `scripts/build.sh --release`, which sets GSB_RELEASE=1 and with it this mozconfig and the objdir
+# obj-macos-release (scripts/lib.sh). First built 2026-12-29 for 0.1 beta (docs/decisions.md,
+# "The release build: PGO, thin LTO, Mozilla's CPU flags").
+. "${GSB_REPO:?scripts/build.sh sets GSB_REPO}/mozconfigs/common.mozconfig"
+ac_add_options --target=aarch64-apple-darwin
+# MOZILLA_OFFICIAL stays: it also turns on the release hardening stock Firefox ESR has (devtools
+# chrome and remote debugging off, dump() off, Widevine host verification, the e10s guard), so
+# without it the build would differ from the oracle in more ways (docs/decisions.md, "The release
+# build keeps MOZILLA_OFFICIAL"). What it would turn on for Mozilla is neutralised: telemetry
+# reporting below, and by prefs in branding/geospoof-prefs.js the Safe Browsing id and phishing
+# list and the Terms of Use prompt.
+export MOZILLA_OFFICIAL=1
+# Its default is MOZILLA_OFFICIAL (toolkit/moz.configure); set empty, it is off.
+export MOZ_TELEMETRY_REPORTING=
+# Add-on signing enforced as in Firefox Release: extensions.experiments.enabled and
+# xpinstall.signatures.required become constants, so no other add-on can get the chrome access
+# that reaches the engine module (docs/decisions.md, 2026-12-27).
+export MOZ_REQUIRE_SIGNING=1
+# build.sh and mach.sh set GSB_MACOS_SDK to the SDK version Mozilla's own builds use; without it
+# configure takes Xcode's newest, whose .tbd files ESR 153's lld rejects (scripts/lib.sh).
+if [ -n "$GSB_MACOS_SDK" ]; then
+  ac_add_options --with-macos-sdk="$GSB_MACOS_SDK"
+fi
+# The updater, on Mozilla's ESR channel, with our MAR channel id; scripts/lib.sh reads both from
+# config/product.toml (release.update_channel, release.mar_channel_id), and the feed URL
+# (MOZ_APPUPDATE_URL, product patch B10). The esr channel makes the updater trust
+# release_primary.der and release_secondary.der, which product patch B4 replaces with ours.
+ac_add_options --enable-update-channel="${GSB_UPDATE_CHANNEL:?scripts/lib.sh sets GSB_UPDATE_CHANNEL}"
+export MAR_CHANNEL_ID="${GSB_MAR_CHANNEL_ID:?scripts/lib.sh sets GSB_MAR_CHANNEL_ID}"
+export ACCEPTED_MAR_CHANNEL_IDS="$MAR_CHANNEL_ID"
+# Mozilla's release optimisation, as far as the build Mac's toolchain allows (docs/gaps.md, rank 8):
+# profile-guided optimisation and link-time optimisation. Mozilla uses cross-language LTO and PGO
+# (build/mozconfig.common), which needs rustc's LLVM to match clang's; here rustc (rustup's) is on
+# LLVM 22 and Mozilla's clang on 21, so LTO and PGO are C and C++ only (thin LTO, Mozilla's default
+# on macOS). MOZ_PGO=1 makes `mach build` run the instrumented build, the profile run and the
+# final build. GSB_PGO_PROFILE (scripts/build.sh --pgo-profile) reuses an earlier build's merged
+# profile and jar log instead, so only the final build runs.
+if [ -n "$GSB_PGO_PROFILE" ]; then
+  ac_add_options --enable-profile-use
+  ac_add_options --with-pgo-profile-path="$GSB_PGO_PROFILE"
+  ac_add_options --with-pgo-jarlog="${GSB_PGO_JARLOG:?scripts/build.sh sets GSB_PGO_JARLOG with GSB_PGO_PROFILE}"
+else
+  ac_add_options MOZ_PGO=1
+fi
+ac_add_options --enable-lto=thin
+# Mozilla's aarch64 flags (browser/config/mozconfigs/macosx64-aarch64/common-opt): the
+# aarch64-apple-darwin target otherwise defaults to -mcpu=apple-a7.
+export CFLAGS="$CFLAGS -mcpu=apple-m1"
+export CXXFLAGS="$CXXFLAGS -mcpu=apple-m1"
+ac_add_options --disable-tests
+mk_add_options MOZ_OBJDIR="${GSB_WORK:?scripts/build.sh sets GSB_WORK}/obj-macos-release"

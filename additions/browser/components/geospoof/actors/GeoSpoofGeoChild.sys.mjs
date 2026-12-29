@@ -1,0 +1,59 @@
+/* Copyright (c) 2026 GeoSpoof LLC.
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+ * Sets each tab's position as Firefox's geolocation service override (docs/blueprint.md 4.2).
+ *
+ * The override lives on the top BrowsingContext object in each content process, not in a synced
+ * field (BrowsingContext::SetGeolocationServiceOverride asserts IsTop() and Geolocation reads
+ * Top()'s), so every process that hosts a frame of the tab sets its own copy. The engine module
+ * publishes each top context's position in sharedData, keyed by its id, before the context's
+ * document is created, and asks the actors to re-read it when it changes; a new document reads
+ * it when its window is created, before any page script. Engine patch E4 makes the override
+ * behave like a current position (fresh timestamps, existing watches follow, no real device).
+ * With "Preserve location prompts" off the position carries withoutPrompt, and engine patch E14
+ * answers the tab's requests with no prompt while this override is set, and ends the watches it
+ * answered that way when it is cleared.
+ */
+const GEO_SHARED_KEY = "GeoSpoof:geo";
+
+export class GeoSpoofGeoChild extends JSWindowActorChild {
+  handleEvent(event) {
+    if (event.type === "DOMWindowCreated") {
+      this.#apply();
+    }
+  }
+
+  receiveMessage(message) {
+    if (message.name === "apply") {
+      this.#apply();
+    }
+  }
+
+  #apply() {
+    const top = this.browsingContext?.top;
+    if (!top) {
+      return;
+    }
+    const position = Services.cpmm.sharedData.get(GEO_SHARED_KEY)?.get(top.id);
+    if (position) {
+      top.setGeolocationServiceOverride({
+        coords: {
+          latitude: position.latitude,
+          longitude: position.longitude,
+          accuracy: position.accuracy,
+          // As WebDriver BiDi passes them: NaN for "not available".
+          altitude: NaN,
+          altitudeAccuracy: NaN,
+          heading: NaN,
+          speed: NaN,
+        },
+        timestamp: Date.now(),
+      }, position.withoutPrompt === true);
+    } else {
+      top.setGeolocationServiceOverride();
+    }
+  }
+}

@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 13:52:03 -0500
+Subject: [PATCH] [product] Keep the Firefox token in the user agent
+
+GeoSpoof-Patch: product/0001-user-agent-firefox-token
+Why: with --with-app-basename=GeoSpoof the UA would say GeoSpoof/<version> instead of
+ Firefox/153.0 (nsHttpHandler.cpp 448-456, 1077-1087); a different token is a fingerprint.
+ MOZ_APP_UA_NAME is a project_flag, settable only by imply_option (toolkit/moz.configure 26-31).
+Upstream: none
+Tests: tests/leaks runtime-switch (user agent ends Firefox/153.0)
+Leak-matrix: none
+---
+ browser/moz.configure | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/browser/moz.configure b/browser/moz.configure
+index 3ea3d88..5d928d5 100644
+--- a/browser/moz.configure
++++ b/browser/moz.configure
+@@ -12,6 +12,8 @@ imply_option("MOZ_PROFILE_MIGRATOR", True)
+ 
+ 
+ imply_option("MOZ_APP_VENDOR", "Mozilla")
++# GeoSpoof Browser: keep the stock "Firefox" user-agent token whatever the app name is.
++imply_option("MOZ_APP_UA_NAME", "Firefox")
+ imply_option("MOZ_APP_ID", "{ec8030f7-c20a-464f-9b0e-13a3a9e97384}")
+ # Include the DevTools client, not just the server (which is the default)
+ imply_option("MOZ_DEVTOOLS", "all")

@@ -1,0 +1,262 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 01:17:59 -0500
+Subject: [PATCH] [product] Search engines send no partner codes
+
+GeoSpoof-Patch: product/0007-search-without-partner-codes
+Why: Mozilla's search config gives app-provided engines partner codes (Google firefox-b-*,
+ Bing MOZ*, DuckDuckGo ffab/ftsa, eBay campid, and others) that attribute searches to Mozilla's
+ revenue agreements. GeoSpoof Browser has no such agreement, so an engine built from the config,
+ bundled or from Remote Settings, reports an empty partnerCode and leaves out every parameter
+ whose value or enterpriseValue is "{partnerCode}". Fixed strings stay (Bing form=MOZLBR, Google
+ suggestions client=firefox, Wikipedia sourceid=Mozilla-search, Google channel=entpr, eBay's
+ toolid/mk* params); docs/mozilla-services.md lists them. Mozilla's tests that expected the codes
+ (test_appProvided_engine, test_defaultEngine, test_defaultPrivateEngine,
+ test_userInstalledConfigEngine) now expect none; 56 other files in that directory fail on this
+ build with or without this patch (docs/mozilla-services.md, "Services").
+Upstream: none
+Tests: toolkit/components/search/tests/xpcshell/test_geospoof_no_partner_codes.js,
+ browser/components/geospoof/test/browser/browser_geospoof_defaults.js
+Leak-matrix: none
+---
+ .../search/ConfigSearchEngine.sys.mjs         | 10 ++-
+ .../tests/xpcshell/test_appProvided_engine.js |  7 ++-
+ .../tests/xpcshell/test_defaultEngine.js      |  5 +-
+ .../xpcshell/test_defaultPrivateEngine.js     |  5 +-
+ .../test_geospoof_no_partner_codes.js         | 61 +++++++++++++++++++
+ .../test_userInstalledConfigEngine.js         | 10 +--
+ .../search/tests/xpcshell/xpcshell.toml       |  2 +
+ 7 files changed, 87 insertions(+), 13 deletions(-)
+ create mode 100644 toolkit/components/search/tests/xpcshell/test_geospoof_no_partner_codes.js
+
+diff --git a/toolkit/components/search/ConfigSearchEngine.sys.mjs b/toolkit/components/search/ConfigSearchEngine.sys.mjs
+index 8dd225c..c15298f 100644
+--- a/toolkit/components/search/ConfigSearchEngine.sys.mjs
++++ b/toolkit/components/search/ConfigSearchEngine.sys.mjs
+@@ -724,7 +724,8 @@ export class ConfigSearchEngine extends SearchEngine {
+     this._name = engineConfig.name.trim();
+     this._definedAliases =
+       engineConfig.aliases?.map(alias => `@${alias}`) ?? [];
+-    this.#partnerCode = engineConfig.partnerCode ?? "";
++    // GeoSpoof Browser sends no search partner codes: they are Mozilla's revenue codes.
++    this.#partnerCode = "";
+     /** @type {string} */
+     this.isNewUntil = engineConfig.isNewUntil ?? "";
+ 
+@@ -765,6 +766,13 @@ export class ConfigSearchEngine extends SearchEngine {
+         .map(p => p.name);
+ 
+       for (const param of urlData.params) {
++        // GeoSpoof Browser: no parameter that carries the partner code.
++        if (
++          param.value == "{partnerCode}" ||
++          param.enterpriseValue == "{partnerCode}"
++        ) {
++          continue;
++        }
+         switch (true) {
+           case param.value != undefined:
+             if (!isEnterprise || !enterpriseParams.includes(param.name)) {
+diff --git a/toolkit/components/search/tests/xpcshell/test_appProvided_engine.js b/toolkit/components/search/tests/xpcshell/test_appProvided_engine.js
+index 06e846a..7f24b6c 100644
+--- a/toolkit/components/search/tests/xpcshell/test_appProvided_engine.js
++++ b/toolkit/components/search/tests/xpcshell/test_appProvided_engine.js
+@@ -145,9 +145,10 @@ add_task(async function test_engine_with_all_params_set() {
+   );
+ 
+   let submission = engine.getSubmission("test");
++  // GeoSpoof Browser sends no partner codes (product/0007-search-without-partner-codes).
+   Assert.equal(
+     submission.uri.spec,
+-    "https://example.com/1?partnerCode=pc&starbase=Regula%20I&experiment=Genesis&search=test",
++    "https://example.com/1?starbase=Regula%20I&experiment=Genesis&search=test",
+     "Should have the correct search URL"
+   );
+   Assert.ok(!submission.postData, "Should not have postData for a GET url");
+@@ -282,7 +283,7 @@ add_task(async function test_engine_remote_override() {
+   );
+   Assert.equal(
+     engine.getSubmission("test").uri.spec,
+-    "https://www.example.com/search?old_param=old_value&pc=old-pc&q=test",
++    "https://www.example.com/search?old_param=old_value&q=test",
+     "Should not have overridden URL - overrides not applied yet"
+   );
+   Assert.equal(
+@@ -308,7 +309,7 @@ add_task(async function test_engine_remote_override() {
+   );
+   Assert.equal(
+     engine.getSubmission("test").uri.spec,
+-    "https://www.example.com/search?new_param=new_value&pc=new_partner_code&q=test",
++    "https://www.example.com/search?new_param=new_value&q=test",
+     "Should have the overridden URL"
+   );
+   Assert.equal(
+diff --git a/toolkit/components/search/tests/xpcshell/test_defaultEngine.js b/toolkit/components/search/tests/xpcshell/test_defaultEngine.js
+index 8f86672..2a08baa 100644
+--- a/toolkit/components/search/tests/xpcshell/test_defaultEngine.js
++++ b/toolkit/components/search/tests/xpcshell/test_defaultEngine.js
+@@ -102,12 +102,13 @@ add_task(async function test_alternateAppDefaultEngine_with_partnerCode() {
+   await assertGleanDefaultEngine({
+     normal: {
+       providerId: "alternateEngine",
+-      partnerCode: "foo",
++      // GeoSpoof Browser sends no partner codes (product/0007-search-without-partner-codes).
++      partnerCode: "",
+       overriddenByThirdParty: false,
+       engineId: "alternateEngine-123",
+       displayName: "Alternate Engine",
+       loadPath: "[app]alternateEngine",
+-      submissionUrl: "https://duckduckgo.com/search?pc=foo&q2=",
++      submissionUrl: "https://duckduckgo.com/search?q2=",
+     },
+   });
+ });
+diff --git a/toolkit/components/search/tests/xpcshell/test_defaultPrivateEngine.js b/toolkit/components/search/tests/xpcshell/test_defaultPrivateEngine.js
+index a3aaa79..21dff20 100644
+--- a/toolkit/components/search/tests/xpcshell/test_defaultPrivateEngine.js
++++ b/toolkit/components/search/tests/xpcshell/test_defaultPrivateEngine.js
+@@ -128,12 +128,13 @@ add_task(async function test_defaultPrivateEngine() {
+     },
+     private: {
+       providerId: "appDefaultPrivate",
+-      partnerCode: "foo",
++      // GeoSpoof Browser sends no partner codes (product/0007-search-without-partner-codes).
++      partnerCode: "",
+       overriddenByThirdParty: false,
+       engineId: "appDefaultPrivate-123",
+       displayName: "Application Default Private",
+       loadPath: "[app]appDefaultPrivate",
+-      submissionUrl: "https://example.org/?pc=foo&q2=",
++      submissionUrl: "https://example.org/?q2=",
+     },
+   });
+ 
+diff --git a/toolkit/components/search/tests/xpcshell/test_geospoof_no_partner_codes.js b/toolkit/components/search/tests/xpcshell/test_geospoof_no_partner_codes.js
+new file mode 100644
+index 0000000..20b576c
+--- /dev/null
++++ b/toolkit/components/search/tests/xpcshell/test_geospoof_no_partner_codes.js
+@@ -0,0 +1,61 @@
++/* Copyright (c) 2026 GeoSpoof LLC.
++ * This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++// GeoSpoof Browser sends no search partner codes (product/0007-search-without-partner-codes):
++// an engine whose config has a partnerCode, and parameters set to "{partnerCode}" in value or
++// enterpriseValue, builds URLs without those parameters and reports an empty partnerCode. Other
++// parameters, including fixed strings, stay.
++const CONFIG = [
++  {
++    identifier: "partner-engine",
++    base: {
++      partnerCode: "pc-test-code",
++      urls: {
++        search: {
++          base: "https://example.com/search",
++          params: [
++            { name: "client", value: "{partnerCode}" },
++            { name: "client", enterpriseValue: "{partnerCode}" },
++            { name: "form", value: "fixed" },
++          ],
++          searchTermParamName: "q",
++        },
++        suggestions: {
++          base: "https://example.com/suggest",
++          params: [
++            { name: "pc", value: "{partnerCode}" },
++            { name: "channel", value: "sugg" },
++          ],
++          searchTermParamName: "q",
++        },
++      },
++    },
++  },
++];
++add_setup(async function () {
++  SearchTestUtils.setRemoteSettingsConfig(CONFIG);
++  await SearchService.init();
++});
++function check(when) {
++  const engine = SearchService.getEngineByName("partner-engine");
++  Assert.ok(engine, "found the engine");
++  Assert.equal(engine.partnerCode, "", `${when}: partnerCode is empty`);
++  Assert.equal(
++    engine.getSubmission("foo").uri.spec,
++    "https://example.com/search?form=fixed&q=foo",
++    `${when}: the search URL has no partner code parameter`
++  );
++  Assert.equal(
++    engine.getSubmission("bar", SearchUtils.URL_TYPE.SUGGEST_JSON).uri.spec,
++    "https://example.com/suggest?channel=sugg&q=bar",
++    `${when}: the suggestions URL has no partner code parameter`
++  );
++}
++// An ESR build is always "enterprise" (EnterprisePoliciesParent.sys.mjs isEnterprise: IS_ESR),
++// so this runs the enterpriseValue path GeoSpoof Browser uses; the suggestions URL's "pc" has no
++// enterpriseValue, so it covers the value path as well. The harness's enableEnterprise() is not
++// needed, and crashes xpcshell on this build (docs/mozilla-services.md, "Services").
++add_task(async function test_no_partner_code() {
++  check(Services.policies.isEnterprise ? "enterprise" : "not enterprise");
++});
+diff --git a/toolkit/components/search/tests/xpcshell/test_userInstalledConfigEngine.js b/toolkit/components/search/tests/xpcshell/test_userInstalledConfigEngine.js
+index a4983e4..9670927 100644
+--- a/toolkit/components/search/tests/xpcshell/test_userInstalledConfigEngine.js
++++ b/toolkit/components/search/tests/xpcshell/test_userInstalledConfigEngine.js
+@@ -82,7 +82,7 @@ add_task(async function switchRegion() {
+     engine instanceof UserInstalledConfigEngine,
+     "Starts as a UserInstalledConfigEngine"
+   );
+-  Assert.equal(engine.partnerCode, "old_partner_code");
++  Assert.equal(engine.partnerCode, "");
+ 
+   // Switch to a region where the engine is app provided.
+   await promiseSetHomeRegion("de");
+@@ -90,7 +90,7 @@ add_task(async function switchRegion() {
+     engine instanceof AppProvidedConfigEngine,
+     "Upgraded to AppProvidedConfigEngine"
+   );
+-  Assert.equal(engine.partnerCode, "regional_partner_code");
++  Assert.equal(engine.partnerCode, "");
+ 
+   await restartSearchService();
+   engine = SearchService.getEngineById("additional");
+@@ -98,7 +98,7 @@ add_task(async function switchRegion() {
+     engine instanceof AppProvidedConfigEngine,
+     "Still is AppProvidedConfigEngine"
+   );
+-  Assert.equal(engine.partnerCode, "regional_partner_code");
++  Assert.equal(engine.partnerCode, "");
+ 
+   // Switch back to a region where the engine isn't app provided.
+   await promiseSetHomeRegion("unknown");
+@@ -106,7 +106,7 @@ add_task(async function switchRegion() {
+     engine instanceof UserInstalledConfigEngine,
+     "Downgraded to UserInstalledConfigEngine"
+   );
+-  Assert.equal(engine.partnerCode, "old_partner_code");
++  Assert.equal(engine.partnerCode, "");
+ 
+   await restartSearchService();
+   engine = SearchService.getEngineById("additional");
+@@ -114,7 +114,7 @@ add_task(async function switchRegion() {
+     engine instanceof UserInstalledConfigEngine,
+     "Still is UserInstalledConfigEngine"
+   );
+-  Assert.equal(engine.partnerCode, "old_partner_code");
++  Assert.equal(engine.partnerCode, "");
+ });
+ 
+ add_task(async function remove() {
+diff --git a/toolkit/components/search/tests/xpcshell/xpcshell.toml b/toolkit/components/search/tests/xpcshell/xpcshell.toml
+index 0fccbd1..505e914 100644
+--- a/toolkit/components/search/tests/xpcshell/xpcshell.toml
++++ b/toolkit/components/search/tests/xpcshell/xpcshell.toml
+@@ -79,6 +79,8 @@ tags = "remote-settings searchmain"
+ 
+ ["test_engine_set_alias.js"]
+ 
++["test_geospoof_no_partner_codes.js"]
++
+ ["test_getSubmission_encoding.js"]
+ 
+ ["test_getSubmission_params.js"]

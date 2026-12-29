@@ -1,0 +1,278 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 15:50:37 -0500
+Subject: [PATCH] [engine] Geolocation overrides behave like a current position
+
+GeoSpoof-Patch: engine/0004-geolocation-override-delivery
+Why: with BrowsingContext.setGeolocationServiceOverride, a watchPosition
+ started before the override kept the real position, positions carried the
+ time the override was set (394-1,525 ms old, measured in the spike), and
+ requests the override answered still started the real device. Watches of the
+ tab now move to the override, positions are stamped at delivery, and the real
+ device stays off for requests the override answers.
+Upstream: none
+Tests: dom/geolocation/test/browser/browser_geospoof_override_delivery.js
+Leak-matrix: geo-watch-position, geo-timestamp-age, geo-first-call-cross-site
+---
+ docshell/base/BrowsingContext.cpp             |  11 +-
+ dom/geolocation/Geolocation.cpp               |  36 +++++-
+ dom/geolocation/Geolocation.h                 |   8 +-
+ dom/geolocation/test/browser/browser.toml     |   3 +
+ .../browser_geospoof_override_delivery.js     | 115 ++++++++++++++++++
+ 5 files changed, 167 insertions(+), 6 deletions(-)
+ create mode 100644 dom/geolocation/test/browser/browser_geospoof_override_delivery.js
+
+diff --git a/docshell/base/BrowsingContext.cpp b/docshell/base/BrowsingContext.cpp
+index 3194d43..ecd05f3 100644
+--- a/docshell/base/BrowsingContext.cpp
++++ b/docshell/base/BrowsingContext.cpp
+@@ -3835,6 +3835,12 @@ void BrowsingContext::SetGeolocationServiceOverride(
+     if (!mGeolocationServiceOverride) {
+       mGeolocationServiceOverride = MakeRefPtr<nsGeolocationService>();
+       mGeolocationServiceOverride->Init();
++      // Geolocation objects this tab made before the override (a
++      // watchPosition already running) follow it too.
++      if (nsGeolocationService::sService) {
++        nsGeolocationService::sService->MoveLocatorsOf(
++            this, mGeolocationServiceOverride);
++      }
+     }
+     mGeolocationServiceOverride->Update(aGeolocationOverride.Value());
+   } else if (RefPtr<nsGeolocationService> serviceOverride =
+@@ -3842,7 +3848,10 @@ void BrowsingContext::SetGeolocationServiceOverride(
+     // Create an original service and move the locators.
+     RefPtr<nsGeolocationService> service =
+         nsGeolocationService::GetGeolocationService();
+-    serviceOverride->MoveLocators(service);
++    // A watch the override answered never started the device.
++    if (serviceOverride->MoveLocators(service)) {
++      (void)MOZ_KnownLive(service)->StartDevice();
++    }
+   }
+ }
+ 
+diff --git a/dom/geolocation/Geolocation.cpp b/dom/geolocation/Geolocation.cpp
+index 87b78f8..38caa4d 100644
+--- a/dom/geolocation/Geolocation.cpp
++++ b/dom/geolocation/Geolocation.cpp
+@@ -457,7 +457,8 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+ 
+   // Enforce using cache in case the geolocation override server is set,
+   // since this server can return only cached values.
+-  if (!canUseCache && gs != nsGeolocationService::sService.get()) {
++  const bool isOverride = gs != nsGeolocationService::sService.get();
++  if (!canUseCache && isOverride) {
+     canUseCache = true;
+   }
+ 
+@@ -476,7 +477,15 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+     // okay, we can return a cached position
+     // getCurrentPosition requests serviced by the cache
+     // will now be owned by the RequestSendLocationEvent
+-    Update(lastPosition.position);
++    nsCOMPtr<nsIDOMGeoPosition> position = lastPosition.position;
++    // An override stands for the device's current position, so it is stamped
++    // when it is delivered rather than when it was set.
++    nsCOMPtr<nsIDOMGeoPositionCoords> coords;
++    if (isOverride && position &&
++        NS_SUCCEEDED(position->GetCoords(getter_AddRefs(coords))) && coords) {
++      position = new nsGeoPosition(coords, PR_Now() / PR_USEC_PER_MSEC);
++    }
++    Update(position);
+ 
+     // After Update is called, getCurrentPosition finishes its job.
+     if (!mIsWatchPositionRequest) {
+@@ -499,6 +508,11 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+     mLocator->NotifyAllowedRequest(this);
+   }
+ 
++  // An override answers from its own position: the real device stays off.
++  if (isOverride) {
++    return NS_OK;
++  }
++
+   // Kick off the geo device, if it isn't already running
+   nsresult rv = gs->StartDevice();
+ 
+@@ -1029,13 +1043,29 @@ void nsGeolocationService::RemoveLocator(Geolocation* aLocator) {
+   mGeolocators.RemoveElement(aLocator);
+ }
+ 
+-void nsGeolocationService::MoveLocators(nsGeolocationService* aService) {
++bool nsGeolocationService::MoveLocators(nsGeolocationService* aService) {
++  bool watching = false;
+   for (Geolocation* loc : mGeolocators) {
+     aService->AddLocator(loc);
+     loc->SetService(aService);
++    watching = watching || loc->HasActiveCallbacks();
+   }
+ 
+   mGeolocators.Clear();
++  return watching;
++}
++
++void nsGeolocationService::MoveLocatorsOf(BrowsingContext* aTop,
++                                          nsGeolocationService* aService) {
++  for (const WeakPtr<Geolocation>& weak : mGeolocators.Clone()) {
++    RefPtr<Geolocation> loc = weak.get();
++    BrowsingContext* bc = loc ? loc->GetBrowsingContext() : nullptr;
++    if (bc && bc->Top() == aTop) {
++      mGeolocators.RemoveElement(loc.get());
++      aService->AddLocator(loc);
++      loc->SetService(aService);
++    }
++  }
+ }
+ 
+ ////////////////////////////////////////////////////
+diff --git a/dom/geolocation/Geolocation.h b/dom/geolocation/Geolocation.h
+index 0e1d906..2e3ecea 100644
+--- a/dom/geolocation/Geolocation.h
++++ b/dom/geolocation/Geolocation.h
+@@ -69,8 +69,12 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+   void AddLocator(mozilla::dom::Geolocation* aLocator);
+   void RemoveLocator(mozilla::dom::Geolocation* aLocator);
+ 
+-  // Move locators from service override to the original service.
+-  void MoveLocators(nsGeolocationService* aService);
++  // Move locators from service override to the original service. True when
++  // one of them has a watch or a request waiting for a position.
++  bool MoveLocators(nsGeolocationService* aService);
++  // Move the locators of the tab whose top context is aTop to aService.
++  void MoveLocatorsOf(mozilla::dom::BrowsingContext* aTop,
++                      nsGeolocationService* aService);
+ 
+   void SetCachedPosition(nsIDOMGeoPosition* aPosition);
+   CachedPositionAndAccuracy GetCachedPosition();
+diff --git a/dom/geolocation/test/browser/browser.toml b/dom/geolocation/test/browser/browser.toml
+index b89809e..8cb022e 100644
+--- a/dom/geolocation/test/browser/browser.toml
++++ b/dom/geolocation/test/browser/browser.toml
+@@ -13,3 +13,6 @@ support-files = ["geo_leak_test.html"]
+ 
+ ["browser_geolocation_override.js"]
+ support-files = ["!/dom/tests/browser/file_empty.html"]
++
++["browser_geospoof_override_delivery.js"]
++support-files = ["!/dom/tests/browser/file_empty.html"]
+diff --git a/dom/geolocation/test/browser/browser_geospoof_override_delivery.js b/dom/geolocation/test/browser/browser_geospoof_override_delivery.js
+new file mode 100644
+index 0000000..4a53d4c
+--- /dev/null
++++ b/dom/geolocation/test/browser/browser_geospoof_override_delivery.js
+@@ -0,0 +1,115 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// BrowsingContext.setGeolocationServiceOverride, as a page sees it:
++// - a watchPosition started before the override follows it;
++// - a position is stamped when it is delivered, not when it was set;
++// - requests the override answers never start the real device.
++
++const GEO_URL =
++  "http://mochi.test:8888/tests/dom/geolocation/test/mochitest/network_geolocation.sjs";
++const PAGE_URL = "https://example.com/browser/dom/tests/browser/file_empty.html";
++
++function override(lat, lon) {
++  return {
++    coords: {
++      latitude: lat,
++      longitude: lon,
++      accuracy: 20,
++      altitude: NaN,
++      altitudeAccuracy: NaN,
++      heading: NaN,
++      speed: NaN,
++    },
++    timestamp: Date.now(),
++  };
++}
++
++async function withGeoTab(fn) {
++  await SpecialPowers.pushPrefEnv({
++    set: [
++      ["geo.provider.network.url", GEO_URL],
++      ["geo.timeout", 100],
++    ],
++  });
++  await BrowserTestUtils.withNewTab(PAGE_URL, async browser => {
++    await SpecialPowers.spawn(browser, [], async () => {
++      await SpecialPowers.pushPermissions([
++        {
++          type: "geo",
++          allow: SpecialPowers.Services.perms.ALLOW_ACTION,
++          context: content.document,
++        },
++      ]);
++    });
++    await fn(browser);
++  });
++}
++
++// First, so no earlier task has used the real device (its own start can arrive late).
++add_task(async function test_override_is_stamped_at_delivery_without_the_device() {
++  let starts = 0;
++  const observer = (subject, topic, data) => {
++    if (data === "starting") {
++      starts++;
++    }
++  };
++  Services.obs.addObserver(observer, "geolocation-device-events");
++  try {
++    await withGeoTab(async browser => {
++      await SpecialPowers.spawn(browser, [override(30, 40)], async o => {
++        content.browsingContext.setGeolocationServiceOverride(o);
++        const setAt = Date.now();
++        await new Promise(r => content.setTimeout(r, 1200));
++        const askedAt = Date.now();
++        const p = await new Promise(r =>
++          content.navigator.geolocation.getCurrentPosition(r, null, {
++            maximumAge: 0,
++          })
++        );
++        is(p.coords.latitude, 30, "the override's position");
++        Assert.greaterOrEqual(
++          p.timestamp,
++          askedAt - 5,
++          `stamped at delivery (${askedAt - p.timestamp} ms before the request), not when set (${askedAt - setAt} ms)`
++        );
++        const w = await new Promise(r => {
++          const id = content.navigator.geolocation.watchPosition(pos => {
++            content.navigator.geolocation.clearWatch(id);
++            r(pos);
++          });
++        });
++        is(w.coords.longitude, 40, "a new watch gets the override");
++        content.browsingContext.setGeolocationServiceOverride();
++      });
++    });
++  } finally {
++    Services.obs.removeObserver(observer, "geolocation-device-events");
++  }
++  is(starts, 0, "the real device never started");
++});
++
++add_task(async function test_existing_watch_follows_the_override() {
++  await withGeoTab(async browser => {
++    await SpecialPowers.spawn(browser, [override(10, 20)], async o => {
++      const seen = [];
++      let wake;
++      const id = content.navigator.geolocation.watchPosition(p => {
++        seen.push(p.coords.toJSON());
++        wake?.();
++      });
++      const next = () => new Promise(r => (wake = r));
++      await next();
++      is(seen[0].latitude, 37.41857, "the watch first gets the real position");
++      const waiting = next();
++      content.browsingContext.setGeolocationServiceOverride(o);
++      await waiting;
++      is(seen.at(-1).latitude, 10, "the watch got the override");
++      is(seen.at(-1).longitude, 20, "the watch got the override's longitude");
++      content.navigator.geolocation.clearWatch(id);
++      content.browsingContext.setGeolocationServiceOverride();
++    });
++  });
++});

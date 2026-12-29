@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Tue, 29 Dec 2026 04:25:55 -0500
+Subject: [PATCH] [product] The update feed URL comes from the build
+ configuration
+
+GeoSpoof-Patch: product/0010-update-url
+Why: application.ini's [AppUpdate] URL was always Mozilla's balrog server (aus5.mozilla.org),
+ which would ask Mozilla for updates to a build Mozilla didn't make and send it our version,
+ build id and locale. MOZ_APPUPDATE_URL (scripts/lib.sh sets it from config/product.toml) is
+ written there instead; unset, the URL stays Mozilla's. Only builds with the updater have the
+ section (the release build; development builds use --disable-updater).
+Upstream: none
+Tests: tests/release/check-app.mjs (Services.appinfo.updateURL of the release build)
+Leak-matrix: none
+---
+ build/application.ini.in                      | 4 ++++
+ build/moz.build                               | 2 ++
+ build/moz.configure/update-programs.configure | 6 ++++++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/build/application.ini.in b/build/application.ini.in
+index 6df1323..9ca1e8a 100644
+--- a/build/application.ini.in
++++ b/build/application.ini.in
+@@ -52,5 +52,9 @@ ServerURL=@MOZ_CRASHREPORTER_URL@/submit?id=@MOZ_APP_ID@&version=@MOZ_APP_VERSIO
+ 
+ #if MOZ_UPDATER
+ [AppUpdate]
++#ifdef MOZ_APPUPDATE_URL
++URL=@MOZ_APPUPDATE_URL@
++#else
+ URL=https://@MOZ_APPUPDATE_HOST@/update/6/%PRODUCT%/%VERSION%/%BUILD_ID%/%BUILD_TARGET%/%LOCALE%/%CHANNEL%/%OS_VERSION%/%SYSTEM_CAPABILITIES%/%DISTRIBUTION%/%DISTRIBUTION_VERSION%/update.xml
+ #endif
++#endif
+diff --git a/build/moz.build b/build/moz.build
+index 0182121..c91eff9 100644
+--- a/build/moz.build
++++ b/build/moz.build
+@@ -95,6 +95,8 @@ if CONFIG["MOZ_APP_BASENAME"]:
+     appini_defines["MOZ_APPUPDATE_HOST"] = "aus5.mozilla.org"
+     if CONFIG["MOZ_APPUPDATE_HOST"]:
+         appini_defines["MOZ_APPUPDATE_HOST"] = CONFIG["MOZ_APPUPDATE_HOST"]
++    if CONFIG["MOZ_APPUPDATE_URL"]:
++        appini_defines["MOZ_APPUPDATE_URL"] = CONFIG["MOZ_APPUPDATE_URL"]
+ 
+     GeneratedFile(
+         "application.ini",
+diff --git a/build/moz.configure/update-programs.configure b/build/moz.configure/update-programs.configure
+index ec5344f..5236a8b 100644
+--- a/build/moz.configure/update-programs.configure
++++ b/build/moz.configure/update-programs.configure
+@@ -151,6 +151,12 @@ set_config(
+     depends_if("ACCEPTED_MAR_CHANNEL_IDS")(lambda channels: ",".join(channels)),
+ )
+ 
++# Update feed URL, written to application.ini's [AppUpdate] URL (GeoSpoof Browser). Unset, the
++# URL is Mozilla's on MOZ_APPUPDATE_HOST, as before.
++# ==============================================================
++option(env="MOZ_APPUPDATE_URL", nargs=1, help="Update feed URL template for application.ini")
++set_config("MOZ_APPUPDATE_URL", depends_if("MOZ_APPUPDATE_URL")(lambda url: url[0]))
++
+ # Use NSS for MAR signatures even on platforms where system libraries are
+ # supported (currently Windows and macOS).
+ # ==============================================================

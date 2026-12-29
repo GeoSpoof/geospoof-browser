@@ -1,0 +1,174 @@
+GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
+GeoSpoof Browser's built-in add-on.
+X1: a geospoof-browser build target. __FIREFOX__ and a new __GEOSPOOF_BROWSER__ define are
+true for it (__GEOSPOOF_BROWSER__ is false for every other target and in the Vitest configs).
+Its manifest is the Firefox one with no content scripts, no web-accessible resources, no
+scripting or response-filtering permissions and no update_url; id browser@geospoof.com,
+granted_host_permissions, the toolbar button pinned, and experiment_apis.geospoofEngine.
+Its build has no content-script entries.
+Applied by scripts/build-extension.sh (blueprint 4.5).
+
+diff --git a/src/build/manifest.ts b/src/build/manifest.ts
+index a7a839e..9fe756b 100644
+--- a/src/build/manifest.ts
++++ b/src/build/manifest.ts
+@@ -5,8 +5,13 @@
+  * pulling in the Vite/esbuild dependency chain.
+  */
+ 
+-/** Valid browser targets for the build system. */
+-export type BrowserTarget = "firefox" | "chromium" | "safari";
++/**
++ * Valid browser targets for the build system.
++ *
++ * GeoSpoof Browser change (X1, GeoSpoof/geospoof-browser extension/patches): adds the
++ * "geospoof-browser" target, the extension built into GeoSpoof Browser.
++ */
++export type BrowserTarget = "firefox" | "chromium" | "safari" | "geospoof-browser";
+ 
+ /**
+  * Validate and return the browser target from the BROWSER env var.
+@@ -14,7 +19,12 @@ export type BrowserTarget = "firefox" | "chromium" | "safari";
+  */
+ export function resolveBrowserTarget(envBrowser: string | undefined): BrowserTarget {
+   if (!envBrowser) return "firefox";
+-  if (envBrowser === "firefox" || envBrowser === "chromium" || envBrowser === "safari")
++  if (
++    envBrowser === "firefox" ||
++    envBrowser === "chromium" ||
++    envBrowser === "safari" ||
++    envBrowser === "geospoof-browser"
++  )
+     return envBrowser;
+   throw new Error(
+     `Invalid BROWSER environment variable: "${envBrowser}". ` +
+@@ -109,6 +119,7 @@ function withOpaqueFrames(entries: Array<Record<string, unknown>>): Array<Record
+  * - Safari 18+: scripts-based background, injected.js with world "MAIN"
+  */
+ export function generateManifest(target: BrowserTarget, version: string): Record<string, unknown> {
++  if (target === "geospoof-browser") return generateGeoSpoofBrowserManifest(version);
+   const shared: Record<string, unknown> = {
+     manifest_version: 3,
+     // Use __MSG_*__ references so the Chrome Web Store, AMO, and the
+@@ -460,3 +471,48 @@ export function generateManifest(target: BrowserTarget, version: string): Record
+     ]),
+   };
+ }
++
++/**
++ * GeoSpoof Browser's built-in add-on (X1). The Firefox manifest, changed so that no GeoSpoof
++ * code can run in a page: the engine module in the browser applies location, time zone and
++ * language, so there are no content scripts, no web-accessible resources and no `scripting`
++ * permission (which would let the background register or inject scripts). Without the
++ * response-filtering permissions the worker filter has nothing to attach to. No `update_url`:
++ * the add-on updates with the browser. `granted_host_permissions` grants `<all_urls>` at
++ * install (MV3), `action.default_area` pins the toolbar button, and `experiment_apis` is the
++ * privileged bridge to the engine (`browser.geospoofEngine`).
++ */
++function generateGeoSpoofBrowserManifest(version: string): Record<string, unknown> {
++  const firefox = generateManifest("firefox", version);
++  const dropped = new Set([
++    "scripting",
++    "webRequestBlocking",
++    "webRequestFilterResponse",
++    "webRequestFilterResponse.serviceWorkerScript",
++  ]);
++  const { content_scripts: _cs, web_accessible_resources: _war, ...rest } = firefox;
++  return {
++    ...rest,
++    permissions: (firefox.permissions as string[]).filter((p) => !dropped.has(p)),
++    granted_host_permissions: true,
++    action: { ...(firefox.action as Record<string, unknown>), default_area: "navbar" },
++    browser_specific_settings: {
++      gecko: {
++        id: "browser@geospoof.com",
++        strict_min_version: "140.0",
++        data_collection_permissions: { required: ["none"] },
++      },
++    },
++    experiment_apis: {
++      geospoofEngine: {
++        schema: "api/schema.json",
++        parent: {
++          scopes: ["addon_parent"],
++          script: "api/parent.js",
++          events: ["startup"],
++          paths: [["geospoofEngine"]],
++        },
++      },
++    },
++  };
++}
+diff --git a/src/types/vite-env.d.ts b/src/types/vite-env.d.ts
+index fa1b91c..4f46d7c 100644
+--- a/src/types/vite-env.d.ts
++++ b/src/types/vite-env.d.ts
+@@ -20,3 +20,9 @@ declare const __SAFARI__: boolean;
+ declare const __FIREFOX__: boolean;
+ /** Build-time flag: true when building for Chromium. Injected by Vite's define. */
+ declare const __CHROMIUM__: boolean;
++
++/**
++ * Build-time flag: true when building GeoSpoof Browser's built-in add-on (also a Firefox
++ * build). GeoSpoof Browser change (X1). Injected by Vite's define.
++ */
++declare const __GEOSPOOF_BROWSER__: boolean;
+diff --git a/vite.config.ts b/vite.config.ts
+index bf58266..7ff768a 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -44,7 +44,9 @@ function browserTargetPlugin(target: BrowserTarget): Plugin {
+         define: {
+           __CHROMIUM__: JSON.stringify(target === "chromium"),
+           __SAFARI__: JSON.stringify(target === "safari"),
+-          __FIREFOX__: JSON.stringify(target === "firefox"),
++          // GeoSpoof Browser change (X1): its built-in add-on is a Firefox build too.
++          __FIREFOX__: JSON.stringify(target === "firefox" || target === "geospoof-browser"),
++          __GEOSPOOF_BROWSER__: JSON.stringify(target === "geospoof-browser"),
+         },
+       };
+     },
+@@ -238,10 +240,15 @@ export default defineConfig(({ mode }) => {
+       sourcemap: isDev ? "inline" : false,
+       target: "ES2022",
+       rollupOptions: {
++        // GeoSpoof Browser change (X1): its target builds no content scripts.
+         input: {
+           "background/background": resolve(__dirname, "src/background/index.ts"),
+-          "content/content": resolve(__dirname, "src/content/index.ts"),
+-          "content/injected": resolve(__dirname, "src/content/injected/index.ts"),
++          ...(browserTarget === "geospoof-browser"
++            ? {}
++            : {
++                "content/content": resolve(__dirname, "src/content/index.ts"),
++                "content/injected": resolve(__dirname, "src/content/injected/index.ts"),
++              }),
+           "popup/popup": resolve(__dirname, "src/popup/index.ts"),
+         },
+         treeshake: true,
+diff --git a/vitest.config.ts b/vitest.config.ts
+index 9e2c059..6217a37 100644
+--- a/vitest.config.ts
++++ b/vitest.config.ts
+@@ -9,6 +9,8 @@ export default defineConfig({
+     __SAFARI__: "false",
+     __CHROMIUM__: "false",
+     __FIREFOX__: "true",
++    // GeoSpoof Browser change (X1).
++    __GEOSPOOF_BROWSER__: "false",
+   },
+   test: {
+     globals: true,
+diff --git a/vitest.safari.config.ts b/vitest.safari.config.ts
+index 37c8d90..a8535c0 100644
+--- a/vitest.safari.config.ts
++++ b/vitest.safari.config.ts
+@@ -4,7 +4,7 @@ import base from "./vitest.config.ts";
+ // The Safari suite (tests/safari): the default config with the Safari build's
+ // flags, so `__SAFARI__` code paths and the real `siteGroupsAvailable()` run.
+ const config = mergeConfig(base, {
+-  define: { __SAFARI__: "true", __CHROMIUM__: "false", __FIREFOX__: "false" },
++  define: { __SAFARI__: "true", __CHROMIUM__: "false", __FIREFOX__: "false", __GEOSPOOF_BROWSER__: "false" },
+ });
+ // mergeConfig concatenates arrays, so the inherited include and exclude are replaced here.
+ config.test.include = ["tests/safari/**/*.test.ts"];

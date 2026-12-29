@@ -1,0 +1,373 @@
+/* Density: WaveFox's tab heights (36px, compact 32px, touch 40px) removed by GeoSpoof, so
+   Firefox's own apply (36px, 29px, 41px, browser/themes/shared/tabbrowser/tabs.css) and a page
+   gets the size it has without the look in every density (look-size, 2026-12-29: compact was
+   3px shorter with WaveFox's). */
+
+/* Titlebar */
+
+:root[customtitlebar]
+{
+    .browser-titlebar
+    {
+        will-change: auto !important;
+        transition: none !important;
+        opacity: 1 !important;
+    }
+}
+
+/* Nav Bar */
+
+#nav-bar
+{
+    border: none !important;
+}
+
+/* Tabs */
+
+.tabbrowser-tab
+{
+    --tab-loading-fill: currentColor !important;
+    
+    &:is([visuallyselected], [multiselected])
+    {
+        --tab-loading-fill: var(--focus-outline-color) !important;
+    }
+
+    &[pinned] .tab-content
+    {
+        padding-inline: calc((var(--tab-min-height) - 16px) / 2) !important;
+    }
+    
+    &:not([pinned]) .tab-content
+    {
+        padding-inline: 10px !important;
+    }
+
+    .tab-close-button
+    {
+        width: 16px !important;
+        height: 16px !important;
+        padding: 2px !important;
+        margin: 0px !important;
+    }
+    
+    /* Tab Icon Indicators */
+
+    .tabbrowser-tab:is([image], [pinned]) .tab-content[attention]:not([selected]),
+    .tab-content[pinned][titlechanged]:not([selected])
+    {
+        background-position: 50% calc(50% - 13px) !important;
+    }
+}
+
+/* Tab Groups / Split View */
+
+.tabbrowser-tab
+{
+    .tab-background
+    {
+        .tab-group-line
+        {
+            inset-block: auto 0px !important;
+            inset-inline: 0px !important;
+        }
+    }
+
+    .tab-content
+    {
+        .tab-audio-button
+        {
+            --button-size-icon-small: 16px !important;
+            --button-min-height-small: 16px !important;
+            margin-inline: 2px 4px !important;
+        }
+    }
+}
+
+/* Tab Groups */
+
+@scope (tab-group) to (tab-split-view-wrapper)
+{
+    .tab-group-label-container,
+    .tab-group-overflow-count-container
+    {
+        &::after
+        {
+            display: none !important;
+        }
+    }
+}
+
+/* Split View */
+
+tab-split-view-wrapper
+{
+    background-color: var(--tab-background-color-hover) !important;
+
+    .tabbrowser-tab
+    {
+        border: none !important;
+        
+        .tab-background
+        {
+            margin: 0px !important;
+            border-radius: calc(var(--toolbarbutton-border-radius) - var(--tab-overflow-clip-margin)) !important;
+            
+            .tab-group-line
+            {
+                inset-block: auto calc(-1 * (var(--tab-block-margin) + var(--split-view-padding-block))) !important;
+            }
+        }
+    }
+}
+
+/* ---------------------------------------- Floating Tabs ---------------------------------------- */
+
+@media not -moz-pref("WaveFox.HorizontalTabs.AttachedTabs")
+{
+    #navigator-toolbox
+    {
+        border-bottom: none !important;
+    }
+    
+    #navigator-toolbox > *,
+    #browser
+    {
+        background-color: transparent !important;
+        color: inherit !important;
+    }
+
+    :is(#pinned-tabs-container, #tabbrowser-arrowscrollbox):not([overflowing]) > .tabbrowser-tab:nth-child(1 of .tabbrowser-tab:not([hidden]))
+    {
+        margin-inline-start: calc(var(--toolbar-padding-inline) - var(--tab-overflow-clip-margin)) !important;
+    }
+                
+    :is(#pinned-tabs-container, #tabbrowser-arrowscrollbox):not([overflowing]) > .tabbrowser-tab:nth-last-child(1 of .tabbrowser-tab:not([hidden]))
+    {
+        margin-inline-end: calc(var(--toolbar-padding-inline) - var(--tab-overflow-clip-margin)) !important;
+    }
+}
+
+/* ---------------------------------------- Attached Tabs ---------------------------------------- */
+
+@media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs")
+{
+    :root
+    {
+        --tab-first-last-inline-margin: clamp(0px, var(--tab-border-radius), 12px) !important;
+        --tabstrip-min-height: auto !important;
+    }
+    
+    /* Tab Bar */
+
+    #TabsToolbar #search-container
+    {
+        padding-block: 0 !important;
+    }
+    
+    /* Tab Groups / Split View */
+    
+    tab-group
+    {
+        .tab-background
+        {
+            min-height: calc(var(--tab-min-height) - var(--tab-block-margin) * 2) !important;
+        }
+    }
+    
+    tab-split-view-wrapper
+    {
+        .tab-background
+        {
+            min-height: calc(var(--tab-min-height) - var(--tab-block-margin) * 2 - var(--split-view-padding-block) * 2) !important;
+        }
+    }
+
+    /* Pinned Container / Regular Container */
+    
+    @scope (:root) to (tab-group, tab-split-view-wrapper)
+    {
+        .tabbrowser-tab
+        {
+            --tab-border-radius: var(--tab-first-last-inline-margin) !important;
+            overflow-clip-margin: var(--tab-first-last-inline-margin) !important;
+            padding-inline: 0px !important;
+
+            @media -moz-pref("WaveFox.Toolbar.Roundings", 1) and /* Square Tabs */
+                   (not -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape"))
+            {
+                --tab-first-last-inline-margin: var(--toolbar-padding-inline) !important;
+                --tab-border-radius: 0px !important;
+            }
+
+            &[visuallyselected]
+            {
+                z-index: 2 !important;
+
+                .tab-background
+                {
+                    background-color: var(--toolbar-background-color) !important;
+                    box-shadow: inset 0px 2px 0px var(--tab-loading-fill) !important;
+                }
+
+                .tab-content
+                {
+                    color: var(--toolbar-text-color) !important;
+                }
+            }
+
+            &:not([visuallyselected])
+            {
+                z-index: 0 !important;
+
+                &[multiselected]
+                {
+                    z-index: 1 !important;
+                    
+                    .tab-background
+                    {
+                        box-shadow: inset 0px 1px 0px var(--tab-loading-fill) !important;
+                    }
+                }
+            }
+
+            .tab-background
+            {
+                margin-inline: calc(-1 * var(--tab-border-radius)) !important;
+                margin-block: 0px !important;
+                border-radius: 0px !important;
+                outline: none !important;
+                pointer-events: none !important;
+                clip-path: shape(
+                    nonzero from 0px 100%,
+                    arc by var(--tab-border-radius) calc(-1 * var(--tab-border-radius)) of var(--tab-border-radius) ccw, /* 0px small rotate 0deg */
+                    vline to var(--tab-border-radius),
+                    arc by var(--tab-border-radius) calc(-1 * var(--tab-border-radius)) of var(--tab-border-radius) cw, /* 0px small rotate 0deg */
+                    hline to calc(100% - calc(var(--tab-border-radius) * 2)),
+                    arc by var(--tab-border-radius) var(--tab-border-radius) of var(--tab-border-radius) cw, /* 0px small rotate 0deg */
+                    vline to calc(100% - var(--tab-border-radius)),
+                    arc by var(--tab-border-radius) var(--tab-border-radius) of var(--tab-border-radius) ccw, /* 0px small rotate 0deg */
+                    close
+                );
+
+                .tab-context-line
+                {
+                    margin: 0px !important;
+                }
+
+                .tab-loading-burst::before
+                {
+                    margin-inline-start: 0px !important;
+                }
+            }
+        }
+
+        /* Margins */
+
+        .tabbrowser-tab:nth-child(1 of .tabbrowser-tab:not([hidden], [dragtarget]))
+        {
+            margin-inline-start: var(--tab-first-last-inline-margin) !important;
+        }
+
+        .tabbrowser-tab:nth-last-child(1 of .tabbrowser-tab:not([hidden], [dragtarget]))
+        {
+            margin-inline-end: var(--tab-first-last-inline-margin) !important;
+        }
+
+        /* Custom shapes */
+
+        @media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 1) or
+               -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 2) or
+               -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 3) or
+               -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 4)
+        {
+            :scope
+            {
+                --tab-first-last-inline-margin: calc(var(--tab-min-height) / 2) !important;
+                --tab-corner-incline-y: 0px;
+
+                @media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 1)
+                {
+                    --tab-corner-incline-x: calc(var(--tab-min-height) * 0.875);
+                }
+
+                @media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 2)
+                {
+                    --tab-corner-incline-x: calc(var(--tab-min-height) * 0.75);
+                }
+
+                @media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 3)
+                {
+                    --tab-corner-incline-x: calc(var(--tab-min-height) * 0.625);
+                }
+
+                @media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape", 4)
+                {
+                    --tab-corner-incline-x: calc(var(--tab-min-height) * 0.5);
+                }
+
+                @media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape.Mode", 1)
+                {
+                    --tab-corner-incline-y: calc(var(--tab-min-height) * 0.125);
+                }
+
+                @media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs.Shape.Mode", 2)
+                {
+                    --tab-corner-incline-y: calc(var(--tab-min-height) * 0.25);
+                }
+            }
+
+            .tabbrowser-tab
+            {
+                .tab-background
+                {
+                    margin-inline: calc(-1 * var(--tab-first-last-inline-margin)) !important;
+                    clip-path: shape(
+                        nonzero from 0px var(--tab-min-height),
+                        curve by var(--tab-min-height) calc(-1 * var(--tab-min-height)) with
+                        var(--tab-corner-incline-x) calc(-1 * var(--tab-corner-incline-y)) from start /
+                        calc(-1 * var(--tab-corner-incline-x)) var(--tab-corner-incline-y) from end,
+                        hline to calc(100% - var(--tab-min-height)),
+                        curve by var(--tab-min-height) var(--tab-min-height) with
+                        var(--tab-corner-incline-x) var(--tab-corner-incline-y) from start /
+                        calc(-1 * var(--tab-corner-incline-x)) calc(-1 * var(--tab-corner-incline-y)) from end,
+                        close
+                    );
+                }
+            }
+        }
+
+        /* Tab Scroll Animation */
+    
+        #tabbrowser-tabs:not([movingtab])
+        {
+            #pinned-tabs-container[overflowing],
+            #tabbrowser-arrowscrollbox[overflowing]
+            {
+                .tabbrowser-tab
+                {
+                    pointer-events: none !important;
+                    box-sizing: content-box !important;
+                    padding-inline: var(--tab-first-last-inline-margin) !important;
+                    margin-inline: calc(-1 * var(--tab-first-last-inline-margin)) !important;
+                    overflow-clip-margin: 0px !important;
+                    
+                    &:nth-child(1 of .tabbrowser-tab:not([hidden]))
+                    {
+                        margin-inline-start: 0px !important;
+                    }
+    
+                    &:nth-last-child(1 of .tabbrowser-tab:not([hidden]))
+                    {
+                        margin-inline-end: 0px !important;
+                    }
+                    
+                    .tab-stack
+                    {
+                        pointer-events: auto !important;
+                    }
+                }
+            }
+        }
+    }
+}

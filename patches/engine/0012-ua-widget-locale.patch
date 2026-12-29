@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 13:57:56 -0500
+Subject: [PATCH] [engine] The date and time widgets lay out for the language
+ override's locale
+
+GeoSpoof-Patch: engine/0012-ua-widget-locale
+Why: <input type=time> and the other date and time widgets lay out their fields (12- or 24-hour,
+ order) for window.getWebExposedLocales() (toolkit/content/widgets/datetimebox.js), which was the
+ app's locale whatever the tab's language override said: 90 px with a day period where Mozilla's
+ Japanese and French builds give 60 (measured: language-parity, 2026-12-28). For a window whose
+ tab has a language override, it is now the override's locale (LanguageOverrideLocale), Resist
+ Fingerprinting's spoofed locale still first.
+Upstream: none
+Tests: dom/base/test/browser_geospoof_widget_locale.js
+Leak-matrix: ua-widget-locale
+---
+ dom/base/nsGlobalWindowInner.cpp              | 11 +++
+ dom/base/test/browser.toml                    |  2 +
+ .../test/browser_geospoof_widget_locale.js    | 72 +++++++++++++++++++
+ 3 files changed, 85 insertions(+)
+ create mode 100644 dom/base/test/browser_geospoof_widget_locale.js
+
+diff --git a/dom/base/nsGlobalWindowInner.cpp b/dom/base/nsGlobalWindowInner.cpp
+index 069c153..4bffce9 100644
+--- a/dom/base/nsGlobalWindowInner.cpp
++++ b/dom/base/nsGlobalWindowInner.cpp
+@@ -7734,6 +7734,17 @@ Worklet* nsGlobalWindowInner::GetPaintWorklet(ErrorResult& aRv) {
+ 
+ void nsGlobalWindowInner::GetWebExposedLocales(nsTArray<nsString>& aLocales) {
+   MOZ_ASSERT(mozilla::intl::LocaleService::GetInstance());
++  // A tab's language override is its windows' web-exposed locale, so UA
++  // widgets (the date and time inputs) lay out for it. Resist Fingerprinting's
++  // spoofed locale, which LocaleService returns, comes first.
++  BrowsingContext* bc = GetBrowsingContext();
++  if (bc && !bc->Top()->GetLanguageOverride().IsEmpty() &&
++      !nsContentUtils::ShouldResistFingerprinting("No context",
++                                                  RFPTarget::JSLocale)) {
++    aLocales.AppendElement(NS_ConvertUTF8toUTF16(
++        LanguageOverrideLocale(bc->Top()->GetLanguageOverride())));
++    return;
++  }
+ 
+   AutoTArray<nsCString, 10> rpLocales;
+   mozilla::intl::LocaleService::GetInstance()->GetWebExposedLocales(rpLocales);
+diff --git a/dom/base/test/browser.toml b/dom/base/test/browser.toml
+index 5c9217e..c9072fb 100644
+--- a/dom/base/test/browser.toml
++++ b/dom/base/test/browser.toml
+@@ -312,3 +312,5 @@ skip-if = [
+ support-files = ["file_geospoof_echo_headers.sjs"]
+ 
+ ["browser_geospoof_page_strings.js"]
++
++["browser_geospoof_widget_locale.js"]
+diff --git a/dom/base/test/browser_geospoof_widget_locale.js b/dom/base/test/browser_geospoof_widget_locale.js
+new file mode 100644
+index 0000000..d95b535
+--- /dev/null
++++ b/dom/base/test/browser_geospoof_widget_locale.js
+@@ -0,0 +1,72 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// The date and time widgets lay out their fields for window.getWebExposedLocales()
++// (toolkit/content/widgets/datetimebox.js). With a language override on the
++// tab, that is the override's locale, so <input type=time> under "ja-JP|…" has
++// Japanese's 24-hour fields (no day period) as in Mozilla's Japanese build.
++// Without an override it stays the app's, and Resist Fingerprinting's spoofed
++// locale still wins.
++
++const PAGE = "https://example.com/browser/dom/base/test/dummy.html";
++
++function read(browser) {
++  return SpecialPowers.spawn(browser, [], async () => {
++    const doc = content.document;
++    doc.body.innerHTML = '<input type="time" id="time">';
++    const input = doc.getElementById("time");
++    await ContentTaskUtils.waitForCondition(
++      () => input.openOrClosedShadowRoot?.querySelector("span.datetime-edit-field"),
++      "the time widget is set up"
++    );
++    return {
++      locales: [...content.getWebExposedLocales()],
++      fields: input.openOrClosedShadowRoot.querySelectorAll("span.datetime-edit-field").length,
++      width: input.offsetWidth,
++    };
++  });
++}
++
++add_task(async function test_time_widget_follows_the_override() {
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const bc = browser.browsingContext;
++    bc.languageOverride = "en-US";
++    const english = await read(browser);
++    is(english.locales[0], "en-US", "an en-US override exposes en-US");
++    is(english.fields, 3, "en-US: hour, minute and day period");
++
++    bc.languageOverride = "ja-JP|ja,en-US,en|ja-JP-mac";
++    const ja = await read(browser);
++    Assert.deepEqual(ja.locales, ["ja-JP"], "the widget's locale is the override's");
++    is(ja.fields, 2, "ja-JP: hour and minute, no day period");
++    Assert.less(ja.width, english.width, "the Japanese widget is narrower");
++
++    bc.languageOverride = "fr-FR,fr";
++    is((await read(browser)).fields, 2, "a plain list's first tag is the widget's locale");
++
++    bc.languageOverride = "";
++    const none = await read(browser);
++    Assert.deepEqual(
++      none.locales,
++      Services.locale.webExposedLocales,
++      "no override: the app's web-exposed locales"
++    );
++
++    bc.languageOverride = "ja-JP|ja,en-US,en|ja-JP-mac";
++    // Resist Fingerprinting spoofs the locale only with privacy.spoof_english = 2
++    // (nsRFPService::HandleExceptionalRFPTargets).
++    await SpecialPowers.pushPrefEnv({
++      set: [
++        ["privacy.resistFingerprinting", true],
++        ["privacy.spoof_english", 2],
++      ],
++    });
++    const rfp = await read(browser);
++    Assert.deepEqual(rfp.locales, ["en-US"], "Resist Fingerprinting's locale wins");
++    is(rfp.fields, 3, "Resist Fingerprinting: en-US fields");
++    await SpecialPowers.popPrefEnv();
++    bc.languageOverride = "";
++  });
++});

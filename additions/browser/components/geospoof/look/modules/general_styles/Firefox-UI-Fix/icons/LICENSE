@@ -1,0 +1,11 @@
+The files in this directory are from Lepton (Firefox-UI-Fix),
+https://github.com/black7375/Firefox-UI-Fix, as bundled in WaveFox v1.99.153 (commit cdb4d9c,
+https://github.com/QNetITQ/WaveFox, modules/general_styles/Firefox-UI-Fix/icons/). Only the icons
+Firefox-UI-Fix_icons.css names are kept; none is changed.
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+The .svg files carry no notice of their own (Exhibit A of the MPL allows the notice to sit in a
+file in the same directory instead); this file is that notice for every file here.

@@ -1,0 +1,140 @@
+#!/bin/bash
+# Prints publish-steps.md for a release folder (scripts/release.sh writes it there): the
+# ready-to-run commands that publish the release on cdn.geospoof.com/browser/, each with what it
+# does. Nothing here runs them. Every command with the geospoof-prod admin profile, the tag and the
+# config/releases.json change need the maintainer's go-ahead (AGENTS.md; docs/release.md).
+#   scripts/publish-steps.sh <release dir> > <release dir>/publish-steps.md
+. "$(dirname "$0")/lib.sh"
+dir=${1:?usage: scripts/publish-steps.sh <release dir>}
+[ -f "$dir/release.json" ] || die "publish-steps: no release.json in $dir"
+python3 - "$dir" <<'PY'
+import json, os, sys
+d = sys.argv[1]
+r = json.load(open(os.path.join(d, "release.json")))
+slug, label, bid = r["slug"], r["label"], r["build_id"]
+dmg, mar = r["dmg"]["file"], r["mar"]["file"]
+tag = f"browser-v{r['firefox_version']}-{r['number']}"
+src = sorted(os.listdir(os.path.join(d, "source")))
+feed_root = os.path.join(d, "feed", "browser", "update")
+feed = sorted(os.path.relpath(os.path.join(p, f), os.path.join(d, "feed"))
+              for p, _, fs in os.walk(feed_root) for f in fs)
+print(f"""# Publishing {r['product']} {label} (build {bid})
+
+Written by `scripts/publish-steps.sh` from `release.json`. **Nothing here has been run.** Each step
+needs the maintainer's go-ahead: steps 2-6 write to the production CDN with the `geospoof-prod` admin
+profile, and step 7 changes the repository. Run them in order, from this folder:
+
+```sh
+cd "{os.path.abspath(d)}"
+```
+
+Commit `{r['commit']}` ({r['branch']}), Firefox {r['firefox_version']} (app version {r['app_version']}),
+channel `{r['update_channel']}`, build target `{r['build_target']}`, notarization app
+`{r['notarization']['app']}`, DMG `{r['notarization']['dmg']}`.
+
+## 1. Sign in and find the CDN bucket (read only)
+
+`cdn.geospoof.com` is the `GeoSpoofGeoTzCdn-prod` stack's CloudFront distribution in front of its S3
+bucket. Its default behaviour serves every key in the bucket, so `browser/` needs no CDK change.
+
+```sh
+aws sso login --sso-session geospoof-sso
+STACK=GeoSpoofGeoTzCdn-prod
+BUCKET=$(aws cloudformation describe-stacks --profile geospoof-prod-readonly --stack-name "$STACK" \\
+  --query "Stacks[0].Outputs[?starts_with(OutputKey, 'GeoTzCdnBucketName')].OutputValue" --output text)
+DIST=$(aws cloudformation describe-stacks --profile geospoof-prod-readonly --stack-name "$STACK" \\
+  --query "Stacks[0].Outputs[?starts_with(OutputKey, 'GeoTzCdnDistributionId')].OutputValue" --output text)
+case "$BUCKET|$DIST" in
+  '|'*|*'|'|*None*|*[[:space:]]*) echo "ERROR step 1: bucket '$BUCKET', distribution '$DIST'; expected one of each, stop here"; BUCKET= DIST= ;;
+  *) echo "bucket $BUCKET, distribution $DIST"
+     aws s3 ls --profile geospoof-prod-readonly "s3://$BUCKET/browser/" ;;   # expect nothing yet, or earlier releases
+esac
+```
+
+The output keys carry the hash CDK adds to an output declared inside a construct
+(`GeoTzCdnBucketNameF5E31CAD`, `GeoTzCdnDistributionId5D478593` in the synthesized prod template),
+so the queries match on the prefix; `GeoTzCdnDistributionId` doesn't match
+`GeoTzCdnDistributionDomainName…`. If step 1 prints an `ERROR` line, stop. Every later
+command names the values as `${{BUCKET:?…}}` or `${{DIST:?…}}`, so with either one empty that command
+fails without running, and the shell you paste into stays open.
+
+## 2. The source archive (MPL-2.0), first
+
+The source of the executable must be public the day the DMG is (MPL-2.0 section 3.2; About and
+about:license link `https://geospoof.com/browser/source`). Immutable: a release folder never changes.
+
+```sh
+aws s3 cp --profile geospoof-prod --recursive source/ "s3://${{BUCKET:?run step 1}}/browser/source/{slug}/" \\
+  --cache-control "public, max-age=31536000, immutable"
+```
+
+Files: {", ".join(f"`{f}`" for f in src)}.
+
+## 3. The DMG and the complete update
+
+```sh
+aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{dmg}" \\
+  --content-type application/x-apple-diskimage --cache-control "public, max-age=31536000, immutable"
+aws s3 cp --profile geospoof-prod "{mar}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{mar}" \\
+  --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
+aws s3 cp --profile geospoof-prod SHA256SUMS "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/SHA256SUMS" \\
+  --content-type text/plain --cache-control "public, max-age=31536000, immutable"
+```
+
+## 4. The stable download link
+
+`https://cdn.geospoof.com/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg` always serves the newest release
+(what geospoof.com/browser links to). Short cache, invalidated in step 6.
+
+```sh
+aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg" \\
+  --content-type application/x-apple-diskimage --cache-control "public, max-age=300"
+```
+
+## 5. The update feed
+
+One `update.xml` per build id (`scripts/update-feed.sh`): {len(feed) - 1} offering this release to
+earlier builds, and one empty for this build. Short cache, so a new release reaches installed copies
+within minutes of the invalidation. Upload only after step 3: a feed that points at a missing MAR
+fails the download.
+
+```sh
+aws s3 cp --profile geospoof-prod --recursive feed/browser/update/ "s3://${{BUCKET:?run step 1}}/browser/update/" \\
+  --content-type "text/xml; charset=utf-8" --cache-control "public, max-age=300"
+```
+
+Files: {", ".join(f"`{f}`" for f in feed)}.
+
+## 6. Invalidate the short-lived paths, then check
+
+```sh
+aws cloudfront create-invalidation --profile geospoof-prod --distribution-id "${{DIST:?run step 1}}" \\
+  --paths "/browser/update/*" "/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg"
+curl -sSfI "https://cdn.geospoof.com/browser/releases/{slug}/{dmg}" | head -1
+curl -sSfI "https://cdn.geospoof.com/browser/releases/{slug}/{mar}" | head -1
+curl -sSf "https://cdn.geospoof.com/browser/update/{r['update_channel']}/{r['build_target']}/{bid}/update.xml"
+curl -sSf "https://cdn.geospoof.com/browser/releases/{slug}/SHA256SUMS"
+```
+
+## 7. Record the release (a PR in GeoSpoof/geospoof-browser, then the tag)
+
+Append this build to `config/releases.json`, so the next release's feed offers it the update:
+
+```json
+{json.dumps({"label": label, "build_id": bid, "commit": r["commit"], "slug": slug})}
+```
+
+Then, once the tag rulesets are approved (`SECURITY_AND_MAINTENANCE.md`), a signed tag on the
+release commit:
+
+```sh
+git -C <checkout> tag -s {tag} {r['commit']} -m "{r['product']} {label}"
+git -C <checkout> push origin {tag}
+```
+
+## Not covered here
+
+The geospoof.com pages (`/browser`, `/browser/source`, the Terms and Privacy pages the About dialog
+links) are in the site repository and need their own change; the legal review's open items are in
+`docs/decisions.md`, "Open (the maintainer's)".""")
+PY

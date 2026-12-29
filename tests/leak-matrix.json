@@ -1,0 +1,336 @@
+{
+  "version": 1,
+  "note": "Every web-visible surface GeoSpoof Browser affects, what the current build is expected to report, and the test that proves it. The leak suite fails when a result differs from 'expected' in either direction. Agents change only 'expected', and only with a run as evidence; removing an entry needs a decision in docs/decisions.md. 'expected' is one of: spoofed, real, known-gap, partial, unmeasured. For native-surfaces and stock-parity, 'spoofed' means the build matched stock Firefox ESR in every field that test reads ('unmeasured' means no run of this repo's suite has produced a result yet; the first run replaces it). 'evidence' says where the starting value came from; entries the runtime-switch test measured carry that run as evidence (2026-12-27).",
+  "surfaces": [
+    {
+      "id": "intl-date-zone",
+      "surface": "Intl/Date time zone in the page, cross-origin iframes, dedicated and shared workers, after a runtime change",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: los-angeles: page America/Los_Angeles, iframe America/Los_Angeles, workers America/Los_Angeles/America/Los_Angeles/America/Los_Angeles; tokyo: page Asia/Tokyo, iframe Asia/Tokyo, workers Asia/Tokyo/Asia/Tokyo/Asia/Tokyo; paris: page Europe/Paris, iframe Europe/Paris, workers Europe/Paris/Europe/Paris/Europe/Paris. Before: spoofed",
+      "test": "runtime-switch",
+      "fixedBy": null
+    },
+    {
+      "id": "first-script-cross-site",
+      "surface": "Time zone read by the new site's first <head> script after a cross-site navigation",
+      "expected": "spoofed",
+      "evidence": "measured by timing on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 28/28 cases: 0 wrong of 421 first scripts across 13 kinds. Before: unmeasured; spoofed 840/840 with start+defer+history hooks on ESR 153.9.0 and 163 (docs/timing.md); the no-replacement path is a race",
+      "test": "timing",
+      "fixedBy": "E3 (by order instead of by race)"
+    },
+    {
+      "id": "pagehide-back-forward",
+      "surface": "Old page's pagehide on back/forward reads the destination's zone",
+      "expected": "spoofed",
+      "evidence": "measured by timing on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 28/28 cases: leaving page's pagehide read the destination's zone 0 of 20. Before: unmeasured; known-gap, 20/20 per build (docs/timing.md)",
+      "test": "timing",
+      "case": "history",
+      "fixedBy": "E1"
+    },
+    {
+      "id": "restored-page-zone",
+      "surface": "Zone of a page restored from the back/forward cache",
+      "expected": "spoofed",
+      "evidence": "measured by timing on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 28/28 cases: restored page read the wrong zone 0 of 20 (20 from the back/forward cache). Before: unmeasured; spoofed with the OnHistoryGotoIndex workaround (docs/timing.md)",
+      "test": "timing",
+      "case": "history",
+      "fixedBy": "E1"
+    },
+    {
+      "id": "pagehide-cross-site",
+      "surface": "Old page's pagehide/unload on a cross-site navigation (not back/forward) reads the new site's zone",
+      "expected": "spoofed",
+      "evidence": "measured by timing on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 28/28 cases: old page's pagehide/unload read the new site's zone 0 of 384. Before: unmeasured; 1/40 pagehide in nav-0ms and 0-1/80 unload in nostore-unload with start+defer+history on ESR 153.9.0 and 163 (docs/timing.md)",
+      "test": "timing",
+      "fixedBy": "E3"
+    },
+    {
+      "id": "document-lastmodified",
+      "surface": "document.lastModified",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: 07/01/2026 14:00:00 (Paris 07/01/2026 14:00:00, real 07/01/2026 08:00:00). Before: real (measured by runtime-switch on GeoSpoof Browser 153.9.0esr (branded build from this repo, no engine patches), 2026-12-27, 3 runs, 62/62 cases each: stayed in the real zone (08:00:00 for a 12:00 GMT Last-Modified; Paris would be 14:00:00). Before: real zone, measured in the prototype that preceded this repository (not published), 2026-12-27)",
+      "test": "runtime-switch",
+      "fixedBy": "E2"
+    },
+    {
+      "id": "xslt-date-time",
+      "surface": "XSLT date:date-time()",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: 2026-12-27T23:20:38.030+01:00. Before: real (measured by runtime-switch on GeoSpoof Browser 153.9.0esr (branded build from this repo, no engine patches), 2026-12-27, 3 runs, 62/62 cases each: date:date-time() kept the real -05:00 offset at Paris. Before: real zone, measured in the prototype that preceded this repository (not published), 2026-12-27)",
+      "test": "runtime-switch",
+      "fixedBy": "E2"
+    },
+    {
+      "id": "service-worker-zone-locale",
+      "surface": "Service worker time zone and locale",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: zone Europe/Paris, language fr-FR. Before: real (measured by runtime-switch on GeoSpoof Browser 153.9.0esr (branded build from this repo, no engine patches), 2026-12-27, 3 runs, 62/62 cases each: service worker reported America/New_York and en-US at Paris. Before: real, measured in the spike)",
+      "test": "runtime-switch",
+      "fixedBy": "E5, E5b"
+    },
+    {
+      "id": "navigator-languages",
+      "surface": "navigator.languages and the Accept-Language q-list",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: navigator.languages [\"fr-FR\",\"fr\"], Accept-Language fr-FR,fr;q=0.9. Before: known-gap (measured by runtime-switch on GeoSpoof Browser 153.9.0esr (branded build from this repo, no engine patches), 2026-12-27, 3 runs, 62/62 cases each: navigator.languages collapsed to one tag ([\"fr-FR\"]) and Accept-Language on the page's fetch was the tag alone (\"fr-FR\"). Before: collapsed to one tag, measured in the spike)",
+      "test": "runtime-switch",
+      "fixedBy": "E6"
+    },
+    {
+      "id": "language-list-firefox-default",
+      "surface": "The language list Firefox itself sends for a language: navigator.language, navigator.languages and the Intl default locale in a page with no lang attribute and in a dedicated worker, and the Accept-Language of the navigation and of a fetch() from each, compared with Mozilla's Japanese Firefox ESR 153.9.0 (R1, TZ=Asia/Tokyo) at Tokyo with the language \"match\". 'spoofed' means every field equals R1's. Only Japanese has a reference (gap rank 3)",
+      "expected": "spoofed",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and E9 (E6 taking locale|list) and product patches B1-B3, B6-B8, Firefox language lists in GeoSpoofEngine.sys.mjs install(), 2026-12-28 07:08Z, 12/12 cases: all 9 fields equal R1: navigator.language \"ja\", navigator.languages [\"ja\",\"en-US\",\"en\"], Intl ja-JP in page and worker, Accept-Language ja,en-US;q=0.9,en;q=0.8 for the navigation and both fetch() calls. Before: known-gap (measured on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and product patches B1-B3, B6-B8, 2026-12-28 06:50Z, 5/12 cases: R1 navigator.language \"ja\", navigator.languages [\"ja\",\"en-US\",\"en\"], Intl ja-JP, Accept-Language ja,en-US;q=0.9,en;q=0.8 in page, worker and navigation; GeoSpoof Browser \"ja-JP\", [\"ja-JP\",\"ja\"], Intl ja-JP, ja-JP,ja;q=0.9 (7 of 9 fields differ; both Intl locales equal)). Before: new entry",
+      "test": "language-parity",
+      "fixedBy": "E9, E6 (locale|list), engine module (FirefoxLocales.sys.mjs, install)"
+    },
+    {
+      "id": "unlabelled-cjk-font",
+      "surface": "The CJK fallback font of unlabelled Japanese text (no lang anywhere): its width in sans-serif and system-ui (16px) and in a canvas's default font (10px sans-serif), read by language-parity on the page it reads the language list from, compared with Mozilla's Japanese Firefox ESR 153.9.0 (R1, TZ=Asia/Tokyo) at Tokyo with the language \"match\". 'spoofed' means all three equal R1's and R1's differ from stock English ESR's (else this Mac can't tell). Latin text's default font is not compared (gap rank 9)",
+      "expected": "spoofed",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and E9-E11 and product patches B1-B3, B6-B8, 2026-12-28 07:50Z, 18/18 cases: sans-serif 208, system-ui 208, canvas 130, all equal R1 (stock English ESR 209.6666717529297, 209.6666717529297, 131). Before: known-gap (measured by language-parity on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and E9 and product patches B1-B3, B6-B8, 2026-12-28 07:17Z, 14/18 cases: R1 sans-serif 208, system-ui 208, canvas 130; GeoSpoof Browser 209.6666717529297, 209.6666717529297, 131, the same as stock English ESR). Before: new entry",
+      "test": "language-parity",
+      "fixedBy": "E10"
+    },
+    {
+      "id": "xslt-sort-language",
+      "surface": "The order an xsl:sort without lang gives (XSLTProcessor on a DOMParser document in a page with no lang) for a list whose English and Japanese collations differ (Cyrillic, kana, Greek, Latin, a kanji), compared with Mozilla's Japanese Firefox ESR 153.9.0 (R1, TZ=Asia/Tokyo) at Tokyo with the language \"match\". 'spoofed' means the order equals R1's and R1's differs from stock English ESR's (gap rank 10)",
+      "expected": "spoofed",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and E9-E11 and product patches B1-B3, B6-B8, 2026-12-28 07:50Z, 18/18 cases: \"a,z,あ,漢,α,я,\", equal to R1 (stock English ESR \"a,z,α,я,あ,漢,\"). Before: known-gap (measured by language-parity on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and E9 and product patches B1-B3, B6-B8, 2026-12-28 07:17Z, 14/18 cases: R1 \"a,z,あ,漢,α,я,\" (Japanese puts kana and kanji before Greek and Cyrillic); GeoSpoof Browser \"a,z,α,я,あ,漢,\", the same as stock English ESR). Before: new entry",
+      "test": "language-parity",
+      "fixedBy": "E11"
+    },
+    {
+      "id": "browser-strings-properties",
+      "surface": "Strings Mozilla's .properties files put into pages, and the layout they give: eight validationMessages (valueMissing on a text input, a checkbox and a select; typeMismatch email and url; patternMismatch; rangeUnderflow; stepMismatch), the widths of <input type=submit>, reset and file and a closed <details>, an image document's title and an invalid image's alt text in same-origin frames (TorZillaPrint's \"media\" messages), a DOMParser parse error's text, and the deprecation reports a ReportingObserver gets (TorZillaPrint's \"reporting\" messages), compared with Mozilla's Japanese ESR 153.9.0 (R1, TZ=Asia/Tokyo) at Tokyo and its French ESR (TZ=Europe/Paris, -AppleLanguages '(fr-FR)' -AppleLocale fr_FR) at Paris, with the language \"match\". 'spoofed' means every field equals the reference's in both places and each reference differs from stock English ESR (gap rank 1)",
+      "expected": "spoofed",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr built with GeoSpoof LLC's Safe Browsing key (round three: engine E1-E12, product B1-B3, B6-B9, X1-X4), 2026-12-28 21:56:00Z: the 12 fields (6 per place) equal R1 at Tokyo and the French ESR at Paris, e.g. validationMessage \"このフィールドは入力必須です。\" and \"Veuillez compléter ce champ.\", submit/reset/file/<details> widths 39/65/255/46 (Tokyo) and 61/56/243/59 (Paris) against stock English 97/47/233/59, image title \"big.png (PNG 画像, 200 × 200 px) — 表示倍率 (15%)\", the XML parse error and both deprecation reports in the place's language. Before: known-gap (measured by language-parity on round three's build before B9, E8 and E12, 2026-12-28 18:44:55Z, 26/44 cases: all 12 fields were stock English's). Before: new entry. docs/decisions.md, \"Three leak-matrix entries for the strings browsers write into pages\"",
+      "test": "language-parity",
+      "fixedBy": "E8 (with B9)"
+    },
+    {
+      "id": "ua-widget-locale",
+      "surface": "The widths of <input type=time> and <input type=datetime-local>, whose fields (day period, order) follow the web-exposed locale, compared with Mozilla's Japanese ESR at Tokyo and French ESR at Paris as for browser-strings-properties. 'spoofed' means both widths equal the reference's in both places and each reference differs from stock English ESR (gap rank 1)",
+      "expected": "spoofed",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr built with GeoSpoof LLC's Safe Browsing key (round three: engine E1-E12, product B1-B3, B6-B9, X1-X4), 2026-12-28 21:56:00Z: <input type=time> 60 px and datetime-local 187 px at Tokyo and Paris, equal to R1 and the French ESR (stock English 90 and 225). Before: known-gap (round three's build before E12, 2026-12-28 18:44:55Z: 90 and 225 in both places). Before: new entry",
+      "test": "language-parity",
+      "fixedBy": "E12"
+    },
+    {
+      "id": "browser-strings-fluent",
+      "surface": "Strings Mozilla's Fluent files put into pages: the error document of an XML file whose xml-stylesheet can't be used (TorZillaPrint's XSLT message, dom/xslt.ftl) and the height of an unstyled XML document's pretty-print view in a 20 px frame (TorZillaPrint's XML pretty-print, dom/XMLPrettyPrint.ftl), compared with Mozilla's Japanese ESR at Tokyo and French ESR at Paris as for browser-strings-properties. 'spoofed' means both fields equal the reference's in both places and each reference differs from stock English ESR (gap rank 1)",
+      "expected": "spoofed",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr built with GeoSpoof LLC's Safe Browsing key (round three: engine E1-E13, product B1-B3, B6-B9, X1-X4), 2026-12-28 23:23:53Z: the 4 fields (2 per place) equal R1 at Tokyo (XSLT error document Japanese, XML pretty-print height 954) and the French ESR at Paris (French, 375); stock English: English, 407. Before E13 (21:56:00Z): known-gap, the 4 fields were stock English's (XSLT error English, pretty-print 407)",
+      "test": "language-parity",
+      "fixedBy": "E13"
+    },
+    {
+      "id": "language-list-regional-fallback",
+      "surface": "The language list for a place whose language Mozilla ships Firefox in but not for that region: navigator.language, navigator.languages in a page with no lang attribute and in a dedicated worker, and the Accept-Language of the navigation and of a fetch() from each, at Sydney (en-AU), Bogotá (es-CO), Malabo (es-GQ), Luanda (pt-AO), Hong Kong (zh-HK), Mariehamn (sv-AX) and Longyearbyen (nb-SJ) with the language \"match\", compared with Mozilla's Firefox ESR 153.9.0 in the same language (en-GB, es-MX, es-ES, pt-PT, zh-TW, sv-SE, nb-NO; scripts/fetch-references.sh), each launched with TZ and the Mac's language and region set to the place's. 'spoofed' means every list field equals the reference's in all seven places. The Intl locale is compared and reported in the value but is not part of the surface (it stays the identity's own tag, docs/decisions.md). Languages Firefox isn't localized in are not covered (gap rank 3)",
+      "expected": "spoofed",
+      "evidence": "measured by regional-language-parity on GeoSpoof Browser 153.9.0esr built with GeoSpoof LLC's Safe Browsing key (round three: engine E1-E7, E9-E11, product B1-B3, B6-B8, X4) with REGIONAL_FALLBACK, 2026-12-28 18:11:49Z, 70/70 cases: the 7 list fields equal the reference's in all 7 places: en-AU [\"en-GB\",\"en\"], es-CO [\"es-MX\",\"es\",\"en-US\",\"en\"], es-GQ [\"es-ES\",\"es\",\"en-US\",\"en\"], pt-AO [\"pt-PT\",\"pt\",\"en-US\",\"en\"], zh-HK [\"zh-TW\",\"zh\",\"en-US\",\"en\"], sv-AX [\"sv-SE\",\"sv\",\"en-US\",\"en\"], nb-SJ [\"nb-NO\",\"nb\",\"no-NO\",\"no\",\"nn-NO\",\"nn\",\"en-US\",\"en\"], with the matching Accept-Language for the navigation and both fetch() calls. Intl differs in all 7 (not part of the surface): the reference pages report en-US (en-GB build) or the build's own locale (es-MX, es-ES, pt-PT, zh-Hant-TW, sv-SE, nb-NO), GeoSpoof Browser the place's (en-AU, es-CO, es-GQ, pt-AO, zh-Hant-HK, sv-AX, nb-SJ); -AppleLocale reaches only the reference's parent process (docs/gaps.md rank 3). Before: known-gap (round three's build without the mapping, 2026-12-28 17:59Z, 21/70 cases: every list field was the identity's own, e.g. [\"en-AU\",\"en\"], en-AU,en;q=0.9). Before: new entry. docs/decisions.md, \"Regional tags use a Mozilla build in the same language\"",
+      "test": "regional-language-parity",
+      "fixedBy": "engine module (FirefoxLocales.sys.mjs REGIONAL_FALLBACK, firefoxLocaleFor)"
+    },
+    {
+      "id": "worker-accept-language",
+      "surface": "Accept-Language on shared- and service-worker requests",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: shared worker fr-FR,fr;q=0.9, service worker fr-FR,fr;q=0.9. Before: real (measured by runtime-switch on GeoSpoof Browser 153.9.0esr (branded build from this repo, no engine patches), 2026-12-27, 3 runs, 62/62 cases each: shared- and service-worker fetches sent the real en-US,en;q=0.9. Before: real list, measured in the spike)",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
+      "id": "dedicated-worker-accept-language",
+      "surface": "Accept-Language on requests from a dedicated worker started before a change",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: dedicated worker started at load: fr-FR,fr;q=0.9; page fetch: fr-FR,fr;q=0.9. Before: unmeasured; kept the real list after a change on GeoSpoof Browser 153.9.0esr (note in runtime-switch, 2026-12-27); not in the matrix before Part B",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
+      "id": "worker-other-accept-language",
+      "surface": "Accept-Language on a dedicated worker's XMLHttpRequest, importScripts, EventSource and WebSocket requests",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7, E7 extended to a worker's other requests and scripts (branded build from this repo), 2026-12-28 (full suite 02:39Z, and runtime-switch alone at 02:45Z and 02:51Z), 63/63 cases each: dedicated worker started after the change to Paris (fr-FR): xhr, importScripts, eventSource and webSocket all fr-FR,fr;q=0.9. Before: real (measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: dedicated worker started after the change to Paris (fr-FR): xhr en-US,en;q=0.9, importScripts en-US,en;q=0.9, eventSource en-US,en;q=0.9, webSocket en-US,en;q=0.9. Before: unmeasured; inferred real (E7 changes fetch() only))",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
+      "id": "shared-worker-other-accept-language",
+      "surface": "Accept-Language on a shared worker's XMLHttpRequest, importScripts, EventSource and WebSocket requests, from a worker started before the change",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7, E7 extended to a worker's other requests and scripts (branded build from this repo), 2026-12-28 (full suite 02:39Z, and runtime-switch alone at 02:45Z and 02:51Z), 63/63 cases each: shared worker started at load: xhr, importScripts, eventSource and webSocket all fr-FR,fr;q=0.9. Before: unmeasured by this suite; real in the patch's test before the change (dom/workers/test/browser_geospoof_worker_accept_language.js, 14 failures on the E1-E7 build)",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
+      "id": "worker-redirect-accept-language",
+      "surface": "Accept-Language on the redirect hop of a dedicated worker's XMLHttpRequest, importScripts and EventSource, from a worker started before the change",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7, E7 extended to a worker's other requests and scripts (branded build from this repo), 2026-12-28 (full suite 02:39Z, and runtime-switch alone at 02:45Z and 02:51Z), 63/63 cases each: dedicated worker started at load, after a 302: xhrRedirect, importScriptsRedirect and eventSourceRedirect all fr-FR,fr;q=0.9. Before: unmeasured by this suite; real in the patch's test before the change",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
+      "id": "worker-script-accept-language",
+      "surface": "Accept-Language on a worker's own script request where no document gives it a BrowsingContext: a new shared worker's, a nested worker's and a new service worker's script",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7, E7 extended to worker scripts (branded build from this repo), 2026-12-28 02:55Z, 63/63 cases: shared fr-FR,fr;q=0.9, nested fr-FR,fr;q=0.9, serviceWorker fr-FR,fr;q=0.9. Before: real for all three on the build without the script part (a one-off script of the 2026-12-27 gap audit, not published; Paris fr-FR: en-US,en;q=0.9 each; the dedicated worker's own script fr-FR,fr;q=0.9), and the patch tests failed for them (3 failures)",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
+      "id": "worker-preflight-accept-language",
+      "surface": "Accept-Language on the CORS preflight (OPTIONS) of a dedicated and a shared worker's cross-origin fetch() and XMLHttpRequest with a non-safelisted header",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7, E7 extended to CORS preflights (branded build from this repo after prepare-tree --replace), 2026-12-28 full suite 04:35:47Z, 72/72 cases: at Paris (fr-FR) the preflights of a dedicated worker's and a shared worker's cross-origin fetch() and XMLHttpRequest with an x-gsb header all sent fr-FR,fr;q=0.9. Before: real (runtime-switch 03:41:55Z on the build without the preflight part, 72/72 cases: all four en-US,en;q=0.9), and the patch test failed for the worker preflights (6 failures; the document's preflight sent the override, as stock does); found by reading in review 2026-12-28 (MEDIUM 1)",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
+      "id": "navigation-accept-language",
+      "surface": "Accept-Language on a cross-site navigation request and each redirect hop",
+      "expected": "spoofed",
+      "evidence": "measured by nav-accept-language on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 6/6 cases: 60/60 navigation requests and redirect hops carried their destination's Accept-Language. Before: unmeasured; never measured",
+      "test": "nav-accept-language",
+      "fixedBy": "engine module rewrite at http-on-modify-request"
+    },
+    {
+      "id": "popup-about-blank",
+      "surface": "Opener reading Intl in its popup's initial about:blank",
+      "expected": "spoofed",
+      "evidence": "measured by popup-about-blank on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 6/6 cases: opener read its popup's initial about:blank in the opener's zone 40/40 (real zone 0). Before: unmeasured; never measured (inferred risk, blueprint 4.2)",
+      "test": "popup-about-blank",
+      "fixedBy": "engine module copies the opener's identity"
+    },
+    {
+      "id": "opener-navigation-old-page",
+      "surface": "Old page's pagehide/unload when a popup that keeps its opener navigates cross-site (E3 keeps the context, so the identity changes in place)",
+      "expected": "spoofed",
+      "evidence": "measured by popup-about-blank on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, two full runs, 7/7 cases each: the leaving page's unload read the new site's zone 0 of 10 both times (it read its own, Asia/Tokyo); its pagehide beacon arrived 0 and 1 times of 10 (0 read the new zone), as in the timing test's nostore-unload kinds, so pagehide is barely measured. Before: unmeasured; inferred known-gap (E3 keeps contexts with an opener on the in-place path). Inferred: the in-place path is ordered by IPC, not guaranteed",
+      "test": "popup-about-blank",
+      "fixedBy": null
+    },
+    {
+      "id": "geo-first-call-cross-site",
+      "surface": "First getCurrentPosition after a cross-site navigation returns the new site's point",
+      "expected": "spoofed",
+      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 2/2 cases: first getCurrentPosition after a cross-site navigation gave the new site's point 20/20. Before: unmeasured; never measured (interim actor)",
+      "test": "geo-first-call-cross-site",
+      "fixedBy": "E4"
+    },
+    {
+      "id": "geo-timestamp-age",
+      "surface": "Position timestamp age at delivery",
+      "expected": "spoofed",
+      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 2/2 cases: 40/40 positions under 50 ms old at delivery (max 2 ms). Before: unmeasured; 394-1,525 ms old, measured in the spike",
+      "test": "geo-first-call-cross-site",
+      "fixedBy": "E4"
+    },
+    {
+      "id": "geo-coordinate-precision",
+      "surface": "Digits and accuracy of a delivered position: a real fix has unrounded coordinates and a fractional accuracy; a position with the configured 4 decimals and a whole-metre accuracy stands out (gap ranks 2 and 11)",
+      "expected": "spoofed",
+      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and product patches B1-B3, B6-B8, natural positions in GeoSpoofEngine.sys.mjs install(), 2026-12-28 06:42Z, 2/2 cases: 40/40 positions unrounded (>=7 decimals), fractional accuracy and within 1 m of the set point; 20/20 first and later calls agree; e.g. a.test offset 0.23 m, 14/13 decimals, accuracy 76.07433964614563. Before: known-gap (measured on the same build without them, 2026-12-28 06:41Z: 0/40 positions; e.g. a.test offset 0.00 m, 4/4 decimals, accuracy 90). Before: new entry",
+      "test": "geo-first-call-cross-site",
+      "fixedBy": "engine module natural positions (install)"
+    },
+    {
+      "id": "geo-watch-position",
+      "surface": "A watchPosition started before a change follows the change",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 62/62 cases: {\"lat\":48.8566,\"lon\":2.3522,\"at\":1798410038299}. Before: unmeasured; kept the real position (note in runtime-switch, 2026-12-27)",
+      "test": "runtime-switch",
+      "fixedBy": "E4"
+    },
+    {
+      "id": "geo-prompt",
+      "surface": "Geolocation permission prompt with preserveGeolocationPrompt off",
+      "expected": "spoofed",
+      "evidence": "measured by geo-prompt on GeoSpoof Browser 153.9.0esr with engine patches E1-E14 (the PR #6 review fix), built from a freshly prepared tree, 2026-12-29 07:01Z full run, 10/10 cases: prompts off, a covered page got the spoofed point with no prompt and query granted, a page on the same origin that a path entry excludes was asked and got nothing; prompts on (the default), asked and query prompt as stock ESR on the same page (prompt, prompt), the spoofed point after Allow. Before: spoofed on the PR #6 build (2026-12-29 04:44Z) for these single-tab cases; its split-origin and tab-order failures are in browser_geospoof_prompt.js",
+      "test": "geo-prompt",
+      "fixedBy": "E14"
+    },
+    {
+      "id": "geo-same-identity-navigation",
+      "surface": "After a same-origin link that replaces the tab's BrowsingContext (back/forward cache), the new page gets the spoofed position, prompts off and on (after Allow)",
+      "expected": "spoofed",
+      "evidence": "measured by geo-prompt on GeoSpoof Browser 153.9.0esr with engine patches E1-E14 (the PR #6 review fix), built from a freshly prepared tree, 2026-12-29 07:01Z full run, 10/10 cases: a same-origin link replaced the context (17 -> 18 prompts on after Allow, 20 -> 21 prompts off) and the new page got the spoofed point both times. Before: real (2026-12-29 04:44Z, PR #6 build, whose onAttached is main's): 40.7128,-74.006 from /real-geo in both modes",
+      "test": "geo-prompt",
+      "fixedBy": "engine module (onAttached)"
+    },
+    {
+      "id": "geo-watch-after-spoofing-off",
+      "surface": "A watch answered without a prompt gets no real position once spoofing stops for its tab (GeoSpoof off, the site excluded); the next request is asked",
+      "expected": "spoofed",
+      "evidence": "measured by geo-prompt on GeoSpoof Browser 153.9.0esr with engine patches E1-E14 (the PR #6 review fix), built from a freshly prepared tree, 2026-12-29 07:01Z full run, 10/10 cases: a watch answered without a prompt got only the spoofed point once GeoSpoof was turned off and once the site was excluded (6 s each), and the next request was asked. Before: real (2026-12-29 04:44Z, PR #6 build): the spoofed point, then 40.7128,-74.006 twice, in both cases",
+      "test": "geo-prompt",
+      "fixedBy": "E14"
+    },
+    {
+      "id": "browser-strings",
+      "surface": "validationMessage and other browser-generated strings",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr built with GeoSpoof LLC's Safe Browsing key (round three: engine E1-E12, product B1-B3, B6-B9, X1-X4), 2026-12-28 21:56:00Z, 77/77 cases: validationMessage \"Veuillez compléter ce champ.\" at Paris (fr-FR). Before: real (measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7, 2026-12-27, 62/62 cases: \"Please fill out this field.\")",
+      "test": "runtime-switch",
+      "fixedBy": "E8"
+    },
+    {
+      "id": "native-surfaces",
+      "surface": "Function toString, stack depth and call timing; no GeoSpoof script in any page",
+      "expected": "spoofed",
+      "evidence": "measured by native-surfaces on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (branded build from this repo), 2026-12-27, full run 6/6 cases: toString equals stock; depth on/off {\"plain\":15133,\"getTimezoneOffset\":27426,\"resolvedOptions\":27194} / {\"plain\":17421,\"getTimezoneOffset\":27464,\"resolvedOptions\":27194}; call ns on/off {\"getTimezoneOffset\":5,\"dateToString\":400,\"resolvedOptions\":20000,\"language\":5} / {\"getTimezoneOffset\":5,\"dateToString\":400,\"resolvedOptions\":19800,\"language\":5}; extension URLs 0. Before: unmeasured; native with the spike's add-on",
+      "test": "native-surfaces",
+      "fixedBy": null
+    },
+    {
+      "id": "addon-disabled-live-tab",
+      "surface": "With the built-in add-on disabled, an open tab's getCurrentPosition gives the real position ('spoofed' means it matched stock ESR's, as for stock-parity). The zone (page, iframe, workers), language list and Accept-Language going real are hard cases in runtime-switch since 2026-12-28 (review LOW 2)",
+      "expected": "known-gap",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (E7 extended, before the preflight part; branded build from this repo), 2026-12-28 03:41:55Z and the full suite at 04:35:47Z (E7 with the preflight part), 72/72 cases each (the 9 new off-state cases passed: real zone after 1 ms in the page, iframe and three workers, navigator.languages [\"en-US\",\"en\"], Accept-Language en-US,en;q=0.9): getCurrentPosition timed out (code 3), again 3 s later; cause not found (docs/decisions.md). Before: partial, when the entry also covered the zone and languages (measured by runtime-switch on GeoSpoof Browser 153.9.0esr with engine patches E1-E7, E7 extended to a worker's other requests and scripts (branded build from this repo), 2026-12-28 (full suite 02:39Z, and runtime-switch alone at 02:45Z and 02:51Z), 63/63 cases each: with the add-on disabled (allowSystemAddons; a plain disable() is refused for a system add-on) the open b.test tab read the real zone after 2-3 ms in the page, the iframe and all three workers, navigator.languages [\"en-US\",\"en\"] and Accept-Language en-US,en;q=0.9, but getCurrentPosition timed out (code 3) in all three runs, again 3 s later. A one-tab reduction (a one-off script of the 2026-12-27 gap audit, not published) got the real position in 4 of 4 runs, so the cause is not found. Before: unmeasured; no test read a live tab after a disable (review LOW 4))",
+      "test": "runtime-switch",
+      "fixedBy": null
+    },
+    {
+      "id": "stock-parity",
+      "surface": "With GeoSpoof off, the probe page's output equals stock Firefox ESR of the same version",
+      "expected": "spoofed",
+      "evidence": "measured by stock-parity on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 (E7 extended), 2026-12-28 full suite 04:35:47Z, 1/1 cases: 137 fields equal stock ESR (left out: collect.geo.ageMs, collect.watch.at, collect.xsltDateTime); the count follows the probe page, which gained the workers' other-request fields and then their CORS preflights. Before: 131 fields (02:39Z), 110 fields (2026-12-27, first run), then 114",
+      "test": "stock-parity",
+      "fixedBy": null
+    },
+    {
+      "id": "safe-browsing-test-entries",
+      "surface": "Whether Safe Browsing's built-in test entries (itisatrap.org/firefox/its-an-attack.html, malware; its-a-trap.html, phishing) load in a new window, an iframe and as a script, compared with stock Firefox ESR, in launches where each build keeps its own Safe Browsing defaults. 'spoofed' means equal to stock ESR. A page sees the difference only through a top-level load: ESR classifies only those (browser.safebrowsing.only_top_level)",
+      "expected": "spoofed",
+      "evidence": "measured by stock-parity on GeoSpoof Browser 153.9.0esr built with GeoSpoof LLC's Safe Browsing key (round three, engine E1-E7, E9-E11, product B1-B3, B6-B8), 2026-12-28 16:37:25Z, 7/7 cases: both builds block both test entries in a new window (no message in 8 s); iframes, scripts and the not-listed control window load in both. docs/decisions.md, \"Safe Browsing is on exactly when the build has a key\". Before: known-gap (Safe Browsing off by default, no key, 2026-12-28 15:30:44Z). Before that: spoofed",
+      "test": "stock-parity",
+      "fixedBy": null
+    },
+    {
+      "id": "safe-browsing-google-lists",
+      "surface": "Whether Google's Safe Browsing test pages (testsafebrowsing.appspot.com/s/malware.html, /s/phishing.html, /s/unwanted.html) are blocked in a new window and the site's front page (the control) loads, compared with stock Firefox ESR, in launches where each build keeps its own Safe Browsing defaults and fetches Google's lists with its own key. 'spoofed' means equal to stock ESR, which blocks all three. A page sees the difference only through a top-level load. A build without a Safe Browsing key reports known-gap with 'built without a Safe Browsing key' in its value",
+      "expected": "spoofed",
+      "evidence": "measured by stock-parity on GeoSpoof Browser 153.9.0esr built with GeoSpoof LLC's Safe Browsing key, 2026-12-28 16:37:25Z, 7/7 cases: equal to stock ESR, malware blocked (malwareBlocked), phishing blocked (deceptiveBlocked), unwanted blocked (unwantedBlocked), control loaded; GeoSpoof Browser's lists updated by google5 after 9 s; the run's logs don't contain the key. docs/decisions.md, \"Safe Browsing is on exactly when the build has a key\". Before: known-gap (round two's build, no key: all three loaded, lists never fetched; stock's lists updated by google5 in 88 s, 2026-12-28 15:30:44Z). Before: new entry",
+      "test": "stock-parity",
+      "fixedBy": null
+    },
+    {
+      "id": "webauthn-platform-authenticator",
+      "surface": "What a page learns about passkeys through macOS's platform authenticator: PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), isConditionalMediationAvailable() and getClientCapabilities()'s passkeyPlatformAuthenticator and userVerifyingPlatformAuthenticator, compared with stock Firefox ESR on the same Mac. 'spoofed' means equal to stock ESR. It depends on how the app is signed: Mozilla's builds carry Apple's restricted entitlement com.apple.developer.web-browser.public-key-credential; GeoSpoof Browser's builds don't (docs/release.md, 'Known limits')",
+      "expected": "known-gap",
+      "evidence": "measured by stock-parity on release build 20261229083905 (signed with Developer ID, production-without-restricted entitlements), full suite 2026-12-29 15:08:40Z, 9/9 cases: isUserVerifyingPlatformAuthenticatorAvailable() false in GeoSpoof Browser, true in stock ESR 153.9.0; isConditionalMediationAvailable() and getClientCapabilities()'s passkeyPlatformAuthenticator and userVerifyingPlatformAuthenticator true in both, so GeoSpoof Browser contradicts itself. The same on the unsigned development build (two launches each, 2026-12-29 05:40). docs/gaps.md, \"Passkeys\". Before: new entry",
+      "test": "stock-parity",
+      "fixedBy": null
+    },
+    {
+      "id": "window-inner-size",
+      "surface": "The page's innerWidth, innerHeight, outerWidth and outerHeight on the first launch of a fresh profile, normal window, with GeoSpoof Browser's look on (WaveFox and Lepton, GeoSpoofLook.sys.mjs), compared with stock Firefox ESR's first launch. 'spoofed' means equal to stock ESR. The look-size test also requires the size to be the same with the look on and off in every window state it drives (normal, bookmarks toolbar, compact density, maximized, full screen, a popup); those are cases, not this entry",
+      "expected": "spoofed",
+      "evidence": "measured by look-size in the full suite run on GeoSpoof Browser 153.9.0esr with the look built in, 2026-12-29 09:01:52Z, 11/11 cases: first launch, normal window, inner 1280x956 and outer 1280x1040, equal to stock ESR's first launch; the same size with the look on and off live in normal, bookmarks toolbar (1280x928), compact (1280x969) and touch (1280x947) density, native title bar (1280x924), maximized (2506x1489), the full-screen CSS state set by hand, a 600x400 popup (outer 600x472), and on first, second and real first launches. Native full screen not entered (the Mac's screen was locked), so not measured. Before: new entry",
+      "test": "look-size",
+      "fixedBy": null
+    }
+  ]
+}

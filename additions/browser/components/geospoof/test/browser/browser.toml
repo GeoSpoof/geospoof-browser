@@ -1,0 +1,15 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+[DEFAULT]
+
+["browser_geospoof_defaults.js"]
+
+["browser_geospoof_look.js"]
+
+["browser_geospoof_popup.js"]
+["browser_geospoof_prompt.js"]
+support-files = [
+  "file_geospoof_geo.html",
+  "!/dom/tests/browser/file_empty.html",
+]

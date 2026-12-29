@@ -1,0 +1,59 @@
+GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
+GeoSpoof Browser's built-in add-on.
+X3: under __GEOSPOOF_BROWSER__ the popup shows no reload hint (changes reach open pages at
+once), no "Refresh this page to apply protection" warning (it asked the background for a content
+script the browser doesn't have, so it showed on every page) and no Instant timezone protection
+row (the browser applies the zone before any page script, so there is nothing to inject early).
+Applied by scripts/build-extension.sh (blueprint 4.5).
+
+diff --git a/src/popup/early-protection.ts b/src/popup/early-protection.ts
+index 11c805f..90a937d 100644
+--- a/src/popup/early-protection.ts
++++ b/src/popup/early-protection.ts
+@@ -47,7 +47,9 @@ async function reflectGroupsNote(): Promise<void> {
+ 
+ /** Show the row (Firefox only) with the stored setting. No-op elsewhere. */
+ export async function reflectEarlyProtectionState(enabled: boolean): Promise<void> {
+-  if (!__FIREFOX__) return;
++  // GeoSpoof Browser change (X3): the browser applies the time zone before any page script,
++  // so there is nothing to inject early and no row to show.
++  if (!__FIREFOX__ || __GEOSPOOF_BROWSER__) return;
+   const row = document.getElementById("earlyTzRow");
+   const toggle = document.getElementById("earlyTzToggle") as HTMLInputElement | null;
+   if (!row || !toggle) return;
+@@ -59,7 +61,7 @@ export async function reflectEarlyProtectionState(enabled: boolean): Promise<voi
+ 
+ /** Attach the change handler. No-op on non-Firefox builds. */
+ export function wireEarlyProtectionToggle(): void {
+-  if (!__FIREFOX__) return;
++  if (!__FIREFOX__ || __GEOSPOOF_BROWSER__) return;
+   const toggle = document.getElementById("earlyTzToggle") as HTMLInputElement | null;
+   if (!toggle) return;
+   toggle.addEventListener("change", () => {
+diff --git a/src/popup/reload-hint.ts b/src/popup/reload-hint.ts
+index ba303bd..4c91c65 100644
+--- a/src/popup/reload-hint.ts
++++ b/src/popup/reload-hint.ts
+@@ -15,6 +15,8 @@ export function getReloadHintHost(): ReloadHintHost | null {
+ }
+ 
+ export function setReloadHintHost(next: ReloadHintHost | null): void {
++  // GeoSpoof Browser change (X3): changes reach open pages at once, so there is no hint.
++  if (__GEOSPOOF_BROWSER__) return;
+   host = next;
+ }
+ 
+diff --git a/src/popup/settings.ts b/src/popup/settings.ts
+index 5089a84..9602cea 100644
+--- a/src/popup/settings.ts
++++ b/src/popup/settings.ts
+@@ -302,6 +302,9 @@ export async function checkPageStatus(): Promise<void> {
+ 
+ /** Check if content script is properly injected in current tab */
+ export async function checkInjectionStatus(): Promise<void> {
++  // GeoSpoof Browser change (X3): the browser applies the settings itself, with no content
++  // script for CHECK_TAB_INJECTION to find, so the "Refresh this page" warning never applies.
++  if (__GEOSPOOF_BROWSER__) return;
+   try {
+     const tabs = await browser.tabs.query({
+       active: true,

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!-- No unload handler, so a link navigation can put this page in the back/forward cache, which
+     gives the next document a new BrowsingContext with the same identity. -->
+<meta charset="utf-8">
+<title>GeoSpoof geolocation probe</title>
+<a id="next" href="file_geospoof_geo.html?next">next</a>
+<script>
+  "use strict";
+  // Latitudes (rounded) and error codes a watch received, and permissions.query states in order.
+  const seen = [];
+  const states = [];
+  function startWatch() {
+    return navigator.geolocation.watchPosition(
+      p => seen.push(Math.round(p.coords.latitude)),
+      e => seen.push(`error ${e.code}`)
+    );
+  }
+  async function followPermission() {
+    const status = await navigator.permissions.query({ name: "geolocation" });
+    states.push(status.state);
+    status.onchange = () => states.push(status.state);
+    window.permissionStatus = status;
+  }
+  function report() {
+    return JSON.stringify({ seen, states });
+  }
+</script>

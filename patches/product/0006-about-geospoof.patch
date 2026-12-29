@@ -1,0 +1,289 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 00:46:20 -0500
+Subject: [PATCH] [product] About, about:license and about:rights describe
+ GeoSpoof Browser
+
+GeoSpoof-Patch: product/0006-about-geospoof
+Why: the About dialog linked Mozilla's terms, privacy notice, donation and get-involved pages and
+ said the browser is "designed by" its vendor; about:license said Mozilla made the binaries
+ available and pointed at about:buildconfig; about:rights opened Mozilla's Firefox terms (legal
+ report 2026-12-27, checklist items 1 and 2). They now say GeoSpoof LLC makes the binaries,
+ that the browser is not officially associated with Mozilla, carry Mozilla's trademark sentence,
+ and link geospoof.com's terms, privacy policy and source page. The experimental-build community
+ line goes too, so no build of the dialog links mozilla.org.
+Upstream: none
+Tests: browser/base/content/test/about/browser_geospoof_about_pages.js
+Leak-matrix: none
+---
+ browser/base/content/aboutDialog.js           |   7 +-
+ browser/base/content/aboutDialog.xhtml        |  19 +--
+ .../base/content/overrides/app-license.html   |  14 ++-
+ browser/base/content/test/about/browser.toml  |   2 +
+ .../about/browser_geospoof_about_pages.js     | 108 ++++++++++++++++++
+ browser/components/about/AboutRedirector.cpp  |   2 +-
+ browser/locales/en-US/browser/aboutDialog.ftl |   1 +
+ toolkit/content/license.html                  |   7 +-
+ 8 files changed, 136 insertions(+), 24 deletions(-)
+ create mode 100644 browser/base/content/test/about/browser_geospoof_about_pages.js
+
+diff --git a/browser/base/content/aboutDialog.js b/browser/base/content/aboutDialog.js
+index f6e1391..3b4e113 100644
+--- a/browser/base/content/aboutDialog.js
++++ b/browser/base/content/aboutDialog.js
+@@ -54,6 +54,12 @@ function init() {
+   let versionAttributes = {
+     version: AppConstants.MOZ_APP_VERSION_DISPLAY,
+   };
++  // GeoSpoof Browser's release label (config/product.toml), before Firefox's
++  // version.
++  let releaseLabel = defaults.getStringPref("geospoof.release.label", "");
++  if (releaseLabel) {
++    versionAttributes.version = `${releaseLabel} · ${versionAttributes.version}`;
++  }
+ 
+   let arch = Services.sysinfo.get("arch");
+   if (["x86", "x86-64"].includes(arch)) {
+@@ -73,7 +79,6 @@ function init() {
+     versionAttributes.isodate = `${year}-${month}-${day}`;
+ 
+     document.getElementById("experimental").hidden = false;
+-    document.getElementById("communityDesc").hidden = true;
+   }
+ 
+   // Use Fluent arguments for append version and the architecture of the build
+diff --git a/browser/base/content/aboutDialog.xhtml b/browser/base/content/aboutDialog.xhtml
+index 3ffd464..ea21235 100644
+--- a/browser/base/content/aboutDialog.xhtml
++++ b/browser/base/content/aboutDialog.xhtml
+@@ -14,7 +14,7 @@
+         data-l10n-id="aboutDialog-title"
+ #endif
+         role="dialog"
+-        aria-describedby="version distribution distributionId communityDesc contributeDesc trademark"
++        aria-describedby="version distribution distributionId geospoofOriginDesc trademark"
+         >
+ #ifdef XP_MACOSX
+ #include macWindow.inc.xhtml
+@@ -119,27 +119,16 @@
+ #endif
+           <vbox id="experimental" hidden="true">
+             <description class="text-blurb" id="warningDesc" data-l10n-id="warningDesc-version"></description>
+-            <description class="text-blurb" id="communityExperimentalDesc" data-l10n-id="community-exp">
+-              <label is="text-link" href="https://www.mozilla.org/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-name="community-exp-mozillaLink"/>
+-              <label is="text-link" useoriginprincipal="true" href="about:credits" data-l10n-name="community-exp-creditsLink"/>
+-            </description>
+           </vbox>
+-          <description class="text-blurb" id="communityDesc" data-l10n-id="community-2">
+-            <label is="text-link" href="https://www.mozilla.org/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-name="community-mozillaLink"/>
+-            <label is="text-link" useoriginprincipal="true" href="about:credits" data-l10n-name="community-creditsLink"/>
+-          </description>
+-          <description class="text-blurb" id="contributeDesc" data-l10n-id="helpus">
+-            <label is="text-link" href="https://foundation.mozilla.org/?form=firefox-about" data-l10n-name="helpus-donateLink"/>
+-            <label is="text-link" href="https://www.mozilla.org/contribute/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-name="helpus-getInvolvedLink"/>
+-          </description>
++          <description class="text-blurb" id="geospoofOriginDesc" data-l10n-id="aboutdialog-geospoof-origin"></description>
+         </vbox>
+       </vbox>
+     </hbox>
+     <vbox id="bottomBox">
+       <hbox pack="center">
+         <label is="text-link" class="bottom-link" useoriginprincipal="true" href="about:license" data-l10n-id="bottomLinks-license"/>
+-        <label is="text-link" class="bottom-link" href="https://www.mozilla.org/about/legal/terms/firefox/" data-l10n-id="bottom-links-terms"/>
+-        <label is="text-link" class="bottom-link" href="https://www.mozilla.org/privacy/firefox/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-id="bottom-links-privacy"/>
++        <label is="text-link" class="bottom-link" href="https://geospoof.com/terms" data-l10n-id="bottom-links-terms"/>
++        <label is="text-link" class="bottom-link" href="https://geospoof.com/privacy" data-l10n-id="bottom-links-privacy"/>
+       </hbox>
+       <description id="trademark" data-l10n-id="trademarkInfo"></description>
+     </vbox>
+diff --git a/browser/base/content/overrides/app-license.html b/browser/base/content/overrides/app-license.html
+index eafe954..18c9565 100644
+--- a/browser/base/content/overrides/app-license.html
++++ b/browser/base/content/overrides/app-license.html
+@@ -2,7 +2,15 @@
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/.  -->
+ <p>
+-  <b>Binaries</b> of this product have been made available to you by the
+-  <a href="http://www.mozilla.org/">Mozilla Project</a> under the Mozilla Public
+-  License 2.0 (MPL). <a href="about:rights">Know your rights</a>.
++  <b>Binaries</b> of this product have been made available to you by
++  <a href="https://geospoof.com/">GeoSpoof LLC</a> under the Mozilla Public
++  License 2.0 (MPL). <a href="about:rights">Know your rights</a>. The source
++  code used to build them is at
++  <a href="https://geospoof.com/browser/source">https://geospoof.com/browser/source</a>.
++</p>
++<p>
++  GeoSpoof Browser is built from the open source code of Mozilla’s Firefox ESR
++  web browser. GeoSpoof Browser and GeoSpoof LLC are not officially associated
++  with Mozilla or its products. Firefox is a trademark of the Mozilla
++  Foundation in the U.S. and other countries.
+ </p>
+diff --git a/browser/base/content/test/about/browser.toml b/browser/base/content/test/about/browser.toml
+index daf6156..b997148 100644
+--- a/browser/base/content/test/about/browser.toml
++++ b/browser/base/content/test/about/browser.toml
+@@ -194,4 +194,6 @@ skip-if = [
+ 
+ ["browser_bug2008464.js"]
+ 
++["browser_geospoof_about_pages.js"]
++
+ ["browser_releaseNotesURL.js"]
+diff --git a/browser/base/content/test/about/browser_geospoof_about_pages.js b/browser/base/content/test/about/browser_geospoof_about_pages.js
+new file mode 100644
+index 0000000..d3b770d
+--- /dev/null
++++ b/browser/base/content/test/about/browser_geospoof_about_pages.js
+@@ -0,0 +1,108 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++"use strict";
++// The About dialog, about:license and about:rights describe GeoSpoof Browser
++// and send people to GeoSpoof LLC's pages, not Mozilla's: the dialog has no
++// mozilla.org link, says the browser isn't officially associated with Mozilla,
++// and drops the donate and get-involved line; about:license names GeoSpoof LLC
++// and the source URL; about:rights opens GeoSpoof's terms.
++const SOURCE_URL = "https://geospoof.com/browser/source";
++
++add_task(async function about_dialog() {
++  const opened = BrowserTestUtils.domWindowOpenedAndLoaded(
++    null,
++    win =>
++      win.document.documentURI == "chrome://browser/content/aboutDialog.xhtml"
++  );
++  window.openAboutDialog();
++  const win = await opened;
++  await win.document.l10n.ready;
++  await win.document.l10n.translateRoots();
++  const doc = win.document;
++  const hrefs = [...doc.querySelectorAll("[href]")].map(e =>
++    e.getAttribute("href")
++  );
++  Assert.deepEqual(
++    hrefs.filter(h => h.includes("mozilla.org")),
++    [],
++    "no link in the About dialog goes to mozilla.org"
++  );
++  const bottom = [...doc.querySelectorAll(".bottom-link")].map(e =>
++    e.getAttribute("href")
++  );
++  Assert.deepEqual(
++    bottom,
++    [
++      "about:license",
++      "https://geospoof.com/terms",
++      "https://geospoof.com/privacy",
++    ],
++    "the bottom links are the licence, GeoSpoof's terms and privacy policy"
++  );
++  ok(!doc.getElementById("contributeDesc"), "no donate or get-involved line");
++  ok(!doc.getElementById("communityDesc"), "no 'designed by' line");
++  const origin = doc.getElementById("geospoofOriginDesc");
++  ok(origin, "the origin notice is there");
++  ok(origin && BrowserTestUtils.isVisible(origin), "the origin notice shows");
++  const text = (origin?.textContent || "").replace(/\s+/g, " ");
++  ok(
++    text.includes("built from the open source code of Mozilla’s Firefox ESR") &&
++      text.includes("not officially associated with Mozilla"),
++    `the origin notice says where the browser comes from: ${text}`
++  );
++  // The version line leads with GeoSpoof Browser's release label from
++  // config/product.toml (branding/generate.sh writes geospoof.release.label),
++  // then Firefox's version.
++  const label = Services.prefs
++    .getDefaultBranch("")
++    .getStringPref("geospoof.release.label", "");
++  ok(label, `the build has a release label: "${label}"`);
++  // Without Fluent's bidi isolation marks around the argument.
++  const version = doc
++    .getElementById("version")
++    .textContent.replace(/[\u2068\u2069]/g, "");
++  ok(
++    version.startsWith(`${label} · ${AppConstants.MOZ_APP_VERSION_DISPLAY}`),
++    `the version line shows the release label and Firefox's version: ${version}`
++  );
++  const closed = BrowserTestUtils.domWindowClosed(win);
++  win.close();
++  await closed;
++});
++
++add_task(async function about_license() {
++  await BrowserTestUtils.withNewTab("about:license", async browser => {
++    const page = await SpecialPowers.spawn(browser, [], () => ({
++      text: content.document.body.textContent.replace(/\s+/g, " "),
++      hrefs: [...content.document.querySelectorAll("a[href]")].map(a =>
++        a.getAttribute("href")
++      ),
++    }));
++    ok(page.text.includes("GeoSpoof LLC"), "about:license names GeoSpoof LLC");
++    ok(
++      page.text.includes("not officially associated with Mozilla"),
++      "about:license says the browser isn't officially associated with Mozilla"
++    );
++    ok(page.hrefs.includes(SOURCE_URL), `about:license links to ${SOURCE_URL}`);
++    ok(
++      !page.text.includes("made available to you by the Mozilla Project"),
++      "about:license doesn't say Mozilla made the binaries available"
++    );
++    ok(
++      !page.hrefs.includes("about:buildconfig"),
++      "about:license points to the source URL, not about:buildconfig"
++    );
++  });
++});
++
++add_task(async function about_rights() {
++  const channel = NetUtil.newChannel({
++    uri: "about:rights",
++    loadUsingSystemPrincipal: true,
++  });
++  is(
++    channel.URI.spec,
++    "https://geospoof.com/terms",
++    "about:rights opens GeoSpoof's terms"
++  );
++});
+diff --git a/browser/components/about/AboutRedirector.cpp b/browser/components/about/AboutRedirector.cpp
+index d21ebc9..9524c02 100644
+--- a/browser/components/about/AboutRedirector.cpp
++++ b/browser/components/about/AboutRedirector.cpp
+@@ -93,7 +93,7 @@ static const RedirEntry kRedirMap[] = {
+     {"profiling",
+      "chrome://devtools/content/performance-new/aboutprofiling/index.html",
+      nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},
+-    {"rights", "https://www.mozilla.org/about/legal/terms/firefox/",
++    {"rights", "https://geospoof.com/terms",
+      nsIAboutModule::URI_SAFE_FOR_UNTRUSTED_CONTENT |
+          nsIAboutModule::URI_MUST_LOAD_IN_CHILD},
+     {"robots", "chrome://browser/content/aboutRobots.xhtml",
+diff --git a/browser/locales/en-US/browser/aboutDialog.ftl b/browser/locales/en-US/browser/aboutDialog.ftl
+index d0357aa..5b23b72 100644
+--- a/browser/locales/en-US/browser/aboutDialog.ftl
++++ b/browser/locales/en-US/browser/aboutDialog.ftl
+@@ -80,6 +80,7 @@ community-exp = <label data-l10n-name="community-exp-mozillaLink">{ -vendor-shor
+ 
+ community-2 = { -brand-short-name } is designed by <label data-l10n-name="community-mozillaLink">{ -vendor-short-name }</label>, a <label data-l10n-name="community-creditsLink">global community</label> working together to keep the Web open, public and accessible to all.
+ 
++aboutdialog-geospoof-origin = { -brand-full-name } is built from the open source code of Mozilla’s Firefox ESR web browser. { -brand-full-name } and GeoSpoof LLC are not officially associated with Mozilla or its products.
+ helpus = Want to help? <label data-l10n-name="helpus-donateLink">Make a donation</label> or <label data-l10n-name="helpus-getInvolvedLink">get involved!</label>
+ 
+ bottomLinks-license = Licensing Information
+diff --git a/toolkit/content/license.html b/toolkit/content/license.html
+index ef71884..cd5e878 100644
+--- a/toolkit/content/license.html
++++ b/toolkit/content/license.html
+@@ -27,10 +27,9 @@
+        available under licenses which are both
+        <a href="https://www.gnu.org/philosophy/free-sw.html">free</a> and
+        <a href="https://www.opensource.org/docs/definition.php">open source</a>.
+-       A URL identifying the specific source code used to create this copy can be found
+-       on the <a href="about:buildconfig">build configuration page</a>, and you can read
+-       <a href="https://firefox-source-docs.mozilla.org/contributing/contribution_quickref.html">instructions
+-       on how to download and build the code for yourself</a>.
++       The source code used to create this copy, with instructions for building
++       it yourself, is at
++       <a href="https://geospoof.com/browser/source">https://geospoof.com/browser/source</a>.
+     </p>
+ 
+     <p>More specifically, most of the source code is available under the

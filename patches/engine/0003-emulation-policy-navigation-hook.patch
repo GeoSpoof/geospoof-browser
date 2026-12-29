@@ -1,0 +1,329 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 15:48:09 -0500
+Subject: [PATCH] [engine] Emulation policy hook for top-level navigations
+
+GeoSpoof-Patch: engine/0003-emulation-policy-navigation-hook
+Why: per-site overrides were set from JavaScript at OnStartRequest, a race
+ Firefox lost every time it was measured but with no ordering guarantee, and
+ on navigations that keep one BrowsingContext the old page's unload/pagehide
+ could read the new site's zone (docs/timing.md). New nsIEmulationPolicy:
+ DocumentLoadListener replaces the context when the policy's overrides differ
+ (as for a COOP mismatch) and applies them to the new context before the
+ content process is told to create the document; a context other windows can
+ reach is kept and given them in place. No service: stock behaviour.
+Upstream: none
+Tests: docshell/test/browser/browser_geospoof_policy_navigation.js
+Leak-matrix: first-script-cross-site, pagehide-cross-site
+---
+ docshell/base/moz.build                       |   1 +
+ docshell/base/nsIEmulationPolicy.idl          |  47 ++++++++
+ docshell/test/browser/browser.toml            |   3 +
+ .../browser_geospoof_policy_navigation.js     | 106 ++++++++++++++++++
+ .../browser/file_geospoof_first_zone.html     |   7 ++
+ netwerk/ipc/DocumentLoadListener.cpp          |  60 ++++++++++
+ 6 files changed, 224 insertions(+)
+ create mode 100644 docshell/base/nsIEmulationPolicy.idl
+ create mode 100644 docshell/test/browser/browser_geospoof_policy_navigation.js
+ create mode 100644 docshell/test/browser/file_geospoof_first_zone.html
+
+diff --git a/docshell/base/moz.build b/docshell/base/moz.build
+index 7b81554..36046d4 100644
+--- a/docshell/base/moz.build
++++ b/docshell/base/moz.build
+@@ -33,6 +33,7 @@ XPIDL_SOURCES += [
+     "nsIDocumentLoaderFactory.idl",
+     "nsIDocumentViewer.idl",
+     "nsIDocumentViewerEdit.idl",
++    "nsIEmulationPolicy.idl",
+     "nsILoadContext.idl",
+     "nsILoadURIDelegate.idl",
+     "nsIPrivacyTransitionObserver.idl",
+diff --git a/docshell/base/nsIEmulationPolicy.idl b/docshell/base/nsIEmulationPolicy.idl
+new file mode 100644
+index 0000000..5d0bde6
+--- /dev/null
++++ b/docshell/base/nsIEmulationPolicy.idl
+@@ -0,0 +1,47 @@
++/* -*- Mode: IDL; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "nsISupports.idl"
++
++interface nsIPrincipal;
++interface nsIURI;
++webidl BrowsingContext;
++
++/**
++ * A parent-process service that chooses per-site emulation overrides (the
++ * time zone and language overrides of BrowsingContext, and a position) for
++ * top-level documents and for workers with no document. When no service is
++ * registered under NS_EMULATIONPOLICY_CONTRACTID, Firefox behaves as it does
++ * without it.
++ */
++[scriptable, uuid(5f0e3b8a-2c6d-4f1a-9b7e-3d8c1a2e4f60)]
++interface nsIEmulationPolicy : nsISupports
++{
++  /**
++   * Whether the overrides for a top-level document at aURI differ from the
++   * ones applied to aContext, a top-level content context.
++   */
++  boolean identityDiffers(in BrowsingContext aContext, in nsIURI aURI);
++
++  /**
++   * Apply the overrides for a top-level document at aURI to aContext. Called
++   * before the content process is told to create the document.
++   */
++  void applyToContext(in BrowsingContext aContext, in nsIURI aURI);
++
++  /**
++   * The overrides for a service worker of aPrincipal: an IANA time zone, the
++   * locale for its realm, and a comma-separated list of language tags for
++   * navigator.languages and Accept-Language; each "" for none.
++   */
++  void workerOverridesFor(in nsIPrincipal aPrincipal,
++                          out AString aTimezone,
++                          out ACString aLocale,
++                          out ACString aLanguages);
++};
++
++%{C++
++#define NS_EMULATIONPOLICY_CONTRACTID "@geospoof.com/emulation-policy;1"
++%}
+diff --git a/docshell/test/browser/browser.toml b/docshell/test/browser/browser.toml
+index 7ea72e0..f89e2a3 100644
+--- a/docshell/test/browser/browser.toml
++++ b/docshell/test/browser/browser.toml
+@@ -416,3 +416,6 @@ support-files = ["redirect_to_example.sjs"]
+ support-files = ["file_basic_multipart.sjs"]
+ 
+ ["browser_geospoof_restore_overrides.js"]
++
++["browser_geospoof_policy_navigation.js"]
++support-files = ["file_geospoof_first_zone.html"]
+diff --git a/docshell/test/browser/browser_geospoof_policy_navigation.js b/docshell/test/browser/browser_geospoof_policy_navigation.js
+new file mode 100644
+index 0000000..457fc60
+--- /dev/null
++++ b/docshell/test/browser/browser_geospoof_policy_navigation.js
+@@ -0,0 +1,106 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// With an nsIEmulationPolicy service, a top-level navigation whose overrides
++// differ from the current document's gets a new BrowsingContext (so the old
++// document keeps its own zone while it unloads), and the policy applies the new
++// overrides to it before the document exists. A context that other windows can
++// reach is kept and given the overrides in place. With no service, Firefox
++// behaves as before. The pages have an unload listener, so the back/forward
++// cache (which replaces the context on its own) is out of the picture.
++
++const { MockRegistrar } = ChromeUtils.importESModule(
++  "resource://testing-common/MockRegistrar.sys.mjs"
++);
++
++const PATH = "/browser/docshell/test/browser/file_geospoof_first_zone.html";
++const COM = `https://example.com${PATH}`;
++const ORG = `https://example.org${PATH}`;
++const ZONES = { "example.com": "Asia/Tokyo", "example.org": "America/Los_Angeles" };
++
++const applied = new Map();
++const calls = [];
++const zoneFor = uri => ZONES[uri.host] ?? "";
++const policy = {
++  identityDiffers(bc, uri) {
++    return (applied.get(bc.id) ?? "") !== zoneFor(uri);
++  },
++  applyToContext(bc, uri) {
++    calls.push(uri.host);
++    bc.timezoneOverride = zoneFor(uri);
++    applied.set(bc.id, zoneFor(uri));
++  },
++  workerOverridesFor(principal, timezone, locale, languages) {
++    timezone.value = "";
++    locale.value = "";
++    languages.value = "";
++  },
++  QueryInterface: ChromeUtils.generateQI(["nsIEmulationPolicy"]),
++};
++
++function firstZone(browser) {
++  return SpecialPowers.spawn(browser, [], () => content.wrappedJSObject.firstZone);
++}
++
++async function navigate(browser, url) {
++  const loaded = BrowserTestUtils.browserLoaded(browser, false, url);
++  BrowserTestUtils.startLoadingURIString(browser, url);
++  await loaded;
++}
++
++add_task(async function test_identity_change_replaces_the_context() {
++  const cid = MockRegistrar.register("@geospoof.com/emulation-policy;1", policy);
++  try {
++    await BrowserTestUtils.withNewTab("about:blank", async browser => {
++      await navigate(browser, COM);
++      is(await firstZone(browser), "Asia/Tokyo", "first script on example.com");
++      const before = browser.browsingContext;
++
++      await navigate(browser, `${COM}?same`);
++      is(browser.browsingContext, before, "same overrides: context kept");
++      is(await firstZone(browser), "Asia/Tokyo", "same overrides: first script");
++
++      await navigate(browser, ORG);
++      isnot(browser.browsingContext, before, "new overrides: new context");
++      is(await firstZone(browser), "America/Los_Angeles", "first script on example.org");
++      is(before.timezoneOverride, "Asia/Tokyo", "the old context kept its zone");
++    });
++  } finally {
++    MockRegistrar.unregister(cid);
++  }
++});
++
++add_task(async function test_context_with_a_popup_is_kept() {
++  await SpecialPowers.pushPrefEnv({ set: [["dom.disable_open_during_load", false]] });
++  const cid = MockRegistrar.register("@geospoof.com/emulation-policy;1", policy);
++  try {
++    await BrowserTestUtils.withNewTab(COM, async browser => {
++      const opened = BrowserTestUtils.waitForNewTab(gBrowser, COM, true);
++      await SpecialPowers.spawn(browser, [COM], url => {
++        content.wrappedJSObject.open(url);
++      });
++      const popupTab = await opened;
++      const popup = popupTab.linkedBrowser;
++      const before = popup.browsingContext;
++      await navigate(popup, ORG);
++      is(popup.browsingContext, before, "a context with an opener is kept");
++      is(await firstZone(popup), "America/Los_Angeles", "applied in place");
++      BrowserTestUtils.removeTab(popupTab);
++    });
++  } finally {
++    MockRegistrar.unregister(cid);
++  }
++});
++
++add_task(async function test_no_policy_no_change() {
++  calls.length = 0;
++  await BrowserTestUtils.withNewTab(COM, async browser => {
++    const before = browser.browsingContext;
++    await navigate(browser, `${COM}?again`);
++    is(browser.browsingContext, before, "no policy: context kept");
++    is(await firstZone(browser), Intl.DateTimeFormat().resolvedOptions().timeZone, "no policy: real zone");
++  });
++  is(calls.length, 0, "the unregistered policy wasn't called");
++});
+diff --git a/docshell/test/browser/file_geospoof_first_zone.html b/docshell/test/browser/file_geospoof_first_zone.html
+new file mode 100644
+index 0000000..542d06a
+--- /dev/null
++++ b/docshell/test/browser/file_geospoof_first_zone.html
+@@ -0,0 +1,7 @@
++<!doctype html>
++<meta charset="utf-8">
++<script>
++  window.firstZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
++  window.addEventListener("unload", () => {});
++</script>
++<p>first zone</p>
+diff --git a/netwerk/ipc/DocumentLoadListener.cpp b/netwerk/ipc/DocumentLoadListener.cpp
+index be47f59..6b31ebc 100644
+--- a/netwerk/ipc/DocumentLoadListener.cpp
++++ b/netwerk/ipc/DocumentLoadListener.cpp
+@@ -50,6 +50,7 @@
+ #include "nsIBrowser.h"
+ #include "nsIClassifiedChannel.h"
+ #include "nsIContentPolicy.h"
++#include "nsIEmulationPolicy.h"
+ #include "nsIHttpChannelInternal.h"
+ #include "nsINetworkInterceptController.h"
+ #include "nsIStreamConverterService.h"
+@@ -1952,6 +1953,39 @@ static RefPtr<dom::BrowsingContextCallbackReceivedPromise> SwitchToNewTab(
+   return promise;
+ }
+ 
++// The nsIEmulationPolicy service, and the load's final URI, when the service
++// says the overrides for that URI differ from the ones aContext has. Only for
++// top-level content documents.
++static already_AddRefed<nsIEmulationPolicy> EmulationPolicyForLoad(
++    CanonicalBrowsingContext* aContext, nsIChannel* aChannel, nsIURI** aURI) {
++  if (!aContext || !aContext->IsTop() || !aContext->IsContent() ||
++      aContext->IsDiscarded()) {
++    return nullptr;
++  }
++  nsCOMPtr<nsIEmulationPolicy> policy =
++      do_GetService(NS_EMULATIONPOLICY_CONTRACTID);
++  nsCOMPtr<nsIURI> uri;
++  bool differs = false;
++  if (!policy ||
++      NS_FAILED(NS_GetFinalChannelURI(aChannel, getter_AddRefs(uri))) ||
++      NS_FAILED(policy->IdentityDiffers(aContext, uri, &differs)) ||
++      !differs) {
++    return nullptr;
++  }
++  uri.forget(aURI);
++  return policy.forget();
++}
++
++// Apply the policy's overrides for this load to aContext, if they differ.
++MOZ_CAN_RUN_SCRIPT_BOUNDARY static void ApplyEmulationPolicy(
++    CanonicalBrowsingContext* aContext, nsIChannel* aChannel) {
++  nsCOMPtr<nsIURI> uri;
++  if (nsCOMPtr<nsIEmulationPolicy> policy =
++          EmulationPolicyForLoad(aContext, aChannel, getter_AddRefs(uri))) {
++    (void)policy->ApplyToContext(aContext, uri);
++  }
++}
++
+ bool DocumentLoadListener::MaybeTriggerProcessSwitch(
+     bool* aWillSwitchToRemote) {
+   MOZ_ASSERT(XRE_IsParentProcess());
+@@ -2024,6 +2058,26 @@ bool DocumentLoadListener::MaybeTriggerProcessSwitch(
+ 
+   NavigationIsolationOptions options = optionsResult.unwrap();
+ 
++  // When the emulation policy gives the new document other overrides than the
++  // current one, use a new BrowsingContext, as for a COOP mismatch, so the old
++  // document keeps its own while it unloads. TriggerProcessSwitch applies them
++  // to the new context. A context that other windows can reach (an opener, or
++  // popups it opened) is kept, and OnStartRequest applies them in place.
++  if (mIsDocumentLoad && !parentWindow && !switchToNewTab &&
++      !options.mReplaceBrowsingContext &&
++      !browsingContext->HadOriginalOpener()) {
++    AutoTArray<RefPtr<BrowsingContext>, 2> toplevels;
++    browsingContext->Group()->GetToplevels(toplevels);
++    if (toplevels.Length() == 1) {
++      nsCOMPtr<nsIURI> uri;
++      nsCOMPtr<nsIEmulationPolicy> policy =
++          EmulationPolicyForLoad(browsingContext, mChannel, getter_AddRefs(uri));
++      if (policy) {
++        options.mReplaceBrowsingContext = true;
++      }
++    }
++  }
++
+   if (options.mTryUseBFCache) {
+     MOZ_ASSERT(!parentWindow, "Can only BFCache toplevel windows");
+     MOZ_ASSERT(!switchToNewTab, "Can't BFCache for a tab switch");
+@@ -2206,6 +2260,9 @@ void DocumentLoadListener::TriggerProcessSwitch(
+             MOZ_ASSERT(self->mChannel,
+                        "Something went wrong, channel got cancelled");
+             const auto& [browserParent, browsingContext] = aResult;
++            if (self->mIsDocumentLoad) {
++              ApplyEmulationPolicy(browsingContext, self->mChannel);
++            }
+             self->TriggerRedirectToRealChannel(
+                 browsingContext,
+                 Some(browserParent ? browserParent->Manager() : nullptr),
+@@ -2945,6 +3002,9 @@ nsresult DocumentLoadListener::DoOnStartRequest(nsIRequest* aRequest) {
+   // the real channel.
+   bool willBeRemote = false;
+   if (silentErrorLoad || !MaybeTriggerProcessSwitch(&willBeRemote)) {
++    if (mIsDocumentLoad && !GetParentWindowContext()) {
++      ApplyEmulationPolicy(loadingContext, mChannel);
++    }
+     // We're not going to be doing a process switch, so redirect to the real
+     // channel within our current process.
+     nsTArray<StreamFilterRequest> streamFilterRequests =

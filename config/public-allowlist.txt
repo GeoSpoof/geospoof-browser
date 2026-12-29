@@ -1,0 +1,8 @@
+# Reviewed exceptions for scripts/check-public.sh, one per line:
+#   <path>:<regex> # <reason>
+# The regex (Python syntax) must match a span of the line that contains the hit. Keep each one as
+# narrow as the text it allows; an entry that matches nothing is an error.
+.gitignore:progress files live in [.]agents/tasks/<name>/ # the convention for agents' local run notes, which are ignored; no path into them
+.gitignore:^[.]agents/$ # the ignore rule that keeps agents' run notes out of the repo
+AGENTS.md:a progress file under `[.]agents/tasks/<name>/` \(gitignored\) # rule 8: where an agent keeps its own notes, not a pointer to anyone's
+docs/blueprint.md:`[.]agents/tasks/<name>/` \(gitignored\) # the same rule 8, in blueprint section 12

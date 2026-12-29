@@ -1,0 +1,45 @@
+# Options every GeoSpoof Browser build shares. Sourced by the per-target mozconfigs, which
+# scripts/build.sh selects with MOZCONFIG. build.sh exports GSB_REPO (this checkout) and GSB_WORK
+# (the work dir) before mach reads these files.
+#
+# Built with GSB_PLAIN_ESR=1 on 2026-12-27 (step 4a, 153.9.0esr): every option below applied. The
+# branded half (the block under GSB_PLAIN_ESR) is first built in step 4b.
+#
+# Deliberately absent:
+# - MOZ_REQUIRE_SIGNING= : add-on signature checks stay on (blueprint section 4.4, unlike LibreWolf).
+# - MOZ_TELEMETRY_REPORTING : its default is MOZILLA_OFFICIAL (toolkit/moz.configure), so it is
+#   off in the development builds, which don't set MOZILLA_OFFICIAL, and macos-release.mozconfig,
+#   which does, sets it empty. No build has telemetry upload.
+# - --disable-default-browser-agent : a Windows-only option; it goes in the Windows mozconfig.
+
+ac_add_options --enable-application=browser
+ac_add_options --enable-release
+ac_add_options --enable-optimize
+ac_add_options --disable-debug
+ac_add_options --disable-crashreporter
+
+# Product identity (values from config/product.toml). Step 4a builds with Mozilla's unofficial
+# branding and leaves these to the target mozconfig; from 4b on they apply to every build.
+if [ -z "$GSB_PLAIN_ESR" ]; then
+  ac_add_options --with-app-name=geospoof
+  # application.ini's Name, which macOS uses for the profile folder (~/Library/Application
+  # Support/<Name>; nsXREDirProvider.cpp ignores the vendor there) and the remoting name. Without
+  # it Name stays "Firefox" and a branded build opens the user's own Firefox profile folder.
+  ac_add_options --with-app-basename=GeoSpoof
+  ac_add_options --with-branding=browser/branding/geospoof
+  ac_add_options --with-distribution-id=com.geospoof
+fi
+# GeoSpoof LLC's Google Safe Browsing API key, compiled in only when the key file exists
+# (docs/decisions.md, 2026-12-28, "The Safe Browsing key goes in at configure time"). Configure
+# reads the file and prints only yes/no; the value lands in the objdir's AppConstants.sys.mjs and
+# the packaged app, never in the repo. Set GSB_SAFEBROWSING_KEYFILE empty to build without a key:
+# Safe Browsing then stays off (GeoSpoofEngine.sys.mjs safeBrowsingDefaults()).
+if [ -s "${GSB_SAFEBROWSING_KEYFILE-$HOME/.config/geospoof-browser/safebrowsing.key}" ]; then
+  ac_add_options --with-google-safebrowsing-api-keyfile="${GSB_SAFEBROWSING_KEYFILE-$HOME/.config/geospoof-browser/safebrowsing.key}"
+fi
+
+# Download Mozilla's pinned toolchains (clang, cbindgen, node, nasm, sccache, ...) into
+# $MOZBUILD_STATE_PATH. Off by default outside a mozilla-central checkout (bootstrap_default in
+# build/moz.configure/bootstrap.configure), so a tarball build needs it said.
+ac_add_options --enable-bootstrap
+ac_add_options --with-ccache=sccache

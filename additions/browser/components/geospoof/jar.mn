@@ -1,0 +1,10 @@
+# Copyright (c) 2026 GeoSpoof LLC.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+# The look (GeoSpoofLook.sys.mjs). Its own package, registered without contentaccessible, so a
+# web page can't load these files: chrome://browser/content/ is content-accessible
+# (browser/base/jar.mn), and a file a page can load there would mark this browser.
+browser.jar:
+% content geospoof-look %content/geospoof-look/
+    content/geospoof-look/ (look/**)

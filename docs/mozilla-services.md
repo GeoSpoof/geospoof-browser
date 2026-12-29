@@ -1,0 +1,218 @@
+# Mozilla's services and strings in GeoSpoof Browser
+
+What the build still says or does on Mozilla's behalf, and how each item is resolved. Legal
+background: the legal research of 2026-12-27 (checklist items 1, 2 and 4 for this file's
+"Strings" section, 3 and 5-7 for "Services"). "Read", "Measured" and "Inferred" mean what they mean in `blueprint.md`.
+
+## Strings
+
+Since 2026-12-28 the brand terms are `-brand-product-name = GeoSpoof Browser` and
+`-vendor-short-name = Mozilla` (`branding/generate.sh`; `docs/decisions.md`, "The brand terms are
+GeoSpoof Browser and Mozilla"). This section is the audit of every en-US Fluent file that uses
+either term in Firefox 153.9.0esr, read on 2026-12-28:
+
+```sh
+git grep -c brand-product-name -- '*/locales/en-US/*.ftl'   # 37 files
+git grep -c vendor-short-name  -- '*/locales/en-US/*.ftl'   # 24 files
+```
+
+Of those, 9 in each list are `brand.ftl` files that define the terms: ours
+(`browser/branding/geospoof`, generated), Mozilla's other desktop channels
+(`browser/branding/{aurora,nightly,official,unofficial}`) and Android's
+(`mobile/android/branding/{beta,nightly,official,unofficial}`), none of which this build uses. The
+other 37 files (28 with the product term, 15 with the vendor term, 6 with both) and their 152
+distinct message ids are below. A message's use was found by its id in `browser/` and
+`toolkit/` (`git grep -o -w -F -f <ids>`, tests and generated bundles left out). "No reference"
+means the id appears nowhere in that source: it is shown only by a message delivered from Remote
+Settings or Nimbus, or under an id the code builds at run time. Which ids are which is inferred
+from the id alone.
+
+How a message is resolved:
+
+- **True**: after the rename it describes this browser correctly. Most do: they name the browser
+  the user is running ("GeoSpoof Browser blocked 5 trackers").
+- **Hidden by a pref**: false after the rename, and off by default in `branding/geospoof-prefs.js`,
+  or already off by Mozilla's own default. The prefs are checked at run time by
+  `browser/components/geospoof/test/browser/browser_geospoof_defaults.js`.
+- **Hidden by a patch**: false, and no pref hides it, so `product/0008-hide-mozilla-promos`
+  removes it from the UI. Test: `browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js`.
+- **Unreachable**: its feature is off (Sync, the crash reporter, Nimbus), so nothing shows it.
+- **Still shown**: listed under "Open" at the end.
+
+| File | What its messages say after the rename | Resolution |
+| --- | --- | --- |
+| `browser/extensions/newtab/webext-glue/locales/en-US/browser/newtab/newtab.ftl` and `browser/locales/en-US/browser/newtab/newtab.ftl` (the same 14 messages) | "Recommended stories: exceptional content curated by the GeoSpoof Browser family" (`newtab-custom-stories-toggle`, `home-prefs-stories-header2`): false, Mozilla curates them | Hidden: `feeds.system.topstories` false (the toggles' `pocketRegion` / `systemTopstories` gate in `ContentSection.jsx` and `AboutPreferences.sys.mjs`), and `feeds.section.topstories` false |
+| | "Download GeoSpoof Browser for mobile", its QR code text and body (`newtab-download-mobile-highlight-*`): false, there is no mobile GeoSpoof Browser | Hidden by Mozilla's default: `mobileDownloadModal.enabled` false (`ActivityStream.sys.mjs` 368) |
+| | "Support GeoSpoof Browser" (`home-prefs-support-firefox-header-srd`): false, sponsored content pays Mozilla | Hidden by `product/0008` |
+| | `newtab-wallpaper-category-title-firefox` = "GeoSpoof Browser": the title of Mozilla's "firefox" wallpaper category | Still shown (Open) |
+| | "Make GeoSpoof Browser yours" (wallpapers, `newtab-promo-card-title-addons`), "Keep your day in play with GeoSpoof Browser widgets", "Keep your day flowing with GeoSpoof Browser widgets" | True |
+| | `newtab-promo-card-title` "Support GeoSpoof Browser", `newtab-custom-wallpaper-subtitle`, `newtab-activation-window-message-values-focus-message` | No reference; Nimbus is off (`nimbus.rollouts.enabled`, `messaging-system.rsexperimentloader.enabled` false). Inferred unreachable |
+| `browser/locales/en-US/browser/aboutDialog.ftl` | "GeoSpoof Browser Help"; `community-2` "GeoSpoof is designed by Mozilla, a global community…", `community-exp` | Help: true (its link goes to support.mozilla.org, below). `community-2` and `community-exp` are no longer in the dialog (`product/0006-about-geospoof`); the strings stay in the file, unused |
+| `browser/locales/en-US/browser/aboutLogins.ftl` | "When you save a password in GeoSpoof Browser…", "All passwords you save to GeoSpoof Browser are encrypted" | True |
+| `browser/locales/en-US/browser/addonNotifications.ftl` | "Report this extension to Mozilla" | True: add-on abuse reports go to Mozilla's AMO |
+| `browser/locales/en-US/browser/appmenu.ftl` | "Sign in to GeoSpoof Browser" (a Mozilla account) | Unreachable once Sync is off (`identity.fxaccounts.enabled` false, FEAT-002) |
+| `browser/locales/en-US/browser/backupSettings.ftl` | "Restore GeoSpoof Browser", "GeoSpoof BrowserBackup", restore descriptions | True: local backups of this browser |
+| `browser/locales/en-US/browser/browser.ftl` | 18 `trustpanel-*` messages ("GeoSpoof Browser blocked these things for you"), `quickactions-help`, `urlbar-result-addons-subtitle` "GeoSpoof Browser extension" | True. The `trustpanel-*-tab-header` ids have no reference (built at run time, inferred) |
+| | `data-reporting-notification-message` "GeoSpoof automatically sends some data to Mozilla" | Hidden: the infobar needs `datareporting.policy.dataSubmissionEnabled` (`TelemetryReportingPolicy.sys.mjs` 853), false |
+| | `urlbar-result-market-opt-in-description` "…share search query data with Mozilla" | No reference; Firefox Suggest is off (`browser.urlbar.suggest.quicksuggest.*` false). Inferred unreachable |
+| `browser/locales/en-US/browser/contentCrash.ftl` | "To let GeoSpoof Browser know about this issue… please submit a report", unsent crash reports | Unreachable: every build is `--disable-crashreporter` (`mozconfigs/common.mozconfig`), so there is no report to submit (inferred: the submit UI needs the crash reporter) |
+| `browser/locales/en-US/browser/contextual-manager.ftl` | "How does GeoSpoof Browser know about breaches / weak passwords?" | True: the breach list is Mozilla's Remote Settings data, used by this browser |
+| `browser/locales/en-US/browser/extensionsUI.ftl`, `originControls.ftl`, `unifiedExtensions.ftl`; `toolkit/locales/en-US/toolkit/about/aboutAddons.ftl` (`addon-detail-quarantined-domains-help`) | "sites restricted by Mozilla", "Not allowed by Mozilla on this site" | True: the quarantined-domains list comes from Mozilla's Remote Settings |
+| `browser/locales/en-US/browser/featureCallout.ftl` | "The GeoSpoof Browser sidebar…" | No reference (remote feature callouts); true anyway |
+| `browser/locales/en-US/browser/firefoxView.ftl` | "Your GeoSpoof Browser on all your devices", "Sign in to GeoSpoof Browser on your phone", "Try GeoSpoof Browser for mobile" | Unreachable once Sync is off (FEAT-002); the mobile line would be false |
+| `browser/locales/en-US/browser/genai.ftl` | "llamafile from Mozilla's Innovation group" | True |
+| `browser/locales/en-US/browser/ipProtection.ftl` | "GeoSpoof Browser's built-in VPN" (Mozilla VPN), 9 messages | Hidden by Mozilla's default: `browser.ipProtection.enabled` false (`firefox.js` 3558) |
+| `browser/locales/en-US/browser/menubar.ftl` | "Reconnect to GeoSpoof Browser…" (a Mozilla account) | Unreachable once Sync is off |
+| `browser/locales/en-US/browser/migrationWizard.ftl` | "Learn how GeoSpoof Browser matches extensions" | True (the link goes to support.mozilla.org) |
+| `browser/locales/en-US/browser/newtab/asrouter.ftl` | Sync and Windows 10 end-of-support messages ("Peace of mind, from GeoSpoof Browser") | No reference: remote messages. CFR is off (`asrouter.userprefs.cfr.addons`, `.cfr.features` false) and Nimbus is off. Inferred unreachable |
+| `browser/locales/en-US/browser/newtab/onboarding.ftl` | about:welcome and the upgrade spotlight: "Scan the QR code to get GeoSpoof Browser for mobile" (false), "Thank you for loving GeoSpoof Browser" | Hidden: `browser.aboutwelcome.enabled` false; the `FX_MR_106_UPGRADE` spotlight needs `browser.startup.upgradeDialog.enabled`, false by Mozilla's default (`firefox.js` 339); the backup spotlight is Windows 10 only (inferred from its strings) |
+| `browser/locales/en-US/browser/preferences/fxaPairDevice.ftl` | "Sync GeoSpoof Browser on your phone or tablet", "Open GeoSpoof Browser on your mobile device" (false) | Unreachable once Sync is off |
+| `browser/locales/en-US/browser/preferences/moreFromMozilla.ftl` | "More from Mozilla", "GeoSpoof Browser for Mobile" (false) | Hidden: `browser.preferences.moreFromMozilla` false (the `moreFromMozilla` Nimbus feature's fallback pref, read in `preferences.js` 434) |
+| `browser/locales/en-US/browser/preferences/preferences.ftl` | `home-prefs-recommended-by-description-generic` "curated by the GeoSpoof Browser family"; `home-prefs-support-firefox-header` "Support GeoSpoof Browser" (the legacy settings layout) | Hidden: `feeds.system.topstories` false; `product/0008` (both layouts) |
+| | `data-collection` "…collect only the minimal data necessary to improve GeoSpoof Browser for everyone"; `data-collection-health-report*` "Send technical and interaction data to Mozilla" | Still shown (Open). The checkbox label is true; with no `MOZ_TELEMETRY_REPORTING` the `-disabled` variant shows ("Data reporting is disabled for this build configuration", `permissions-data.mjs` 348-351) |
+| | `privacy-segmentation-radio-off` "Use GeoSpoof Browser recommendations" | Hidden by Mozilla's default: `browser.privacySegmentation.preferences.show` false (`firefox.js` 967) |
+| `browser/locales/en-US/browser/preonboarding.ftl` | "Welcome to GeoSpoof Browser… you agree to the GeoSpoof Browser Terms of Use" (Mozilla's terms; false) | Hidden: the Terms of Use prompt is off with `termsofuse.bypassNotification` true (the default without `MOZILLA_OFFICIAL`; FEAT-002 sets it for release) and `browser.preonboarding.enabled` false (FEAT-002) |
+| `browser/locales/en-US/browser/protections.ftl` | `mobile-app-links` "GeoSpoof Browser Browser for Android and iOS" (false); `passwords-header-content` | Mobile: hidden, `browser.contentblocking.report.show_mobile_app` false. Passwords: true. The VPN card: `browser.vpn_promo.enabled` false |
+| `browser/locales/en-US/browser/reportBrokenSite.ftl` | "Your report helps us understand and fix issues in GeoSpoof Browser" (reports go to Mozilla's webcompat.com) | Hidden: `ui.new-webcompat-reporter.enabled` false, which with `product/0011` hides the menu items (without it, false only swaps the form for a webcompat.com tab; found 2026-12-29: the ☰ menu still showed the item), and the reporter also needs `datareporting.healthreport.uploadEnabled` (`ReportBrokenSite.sys.mjs` 416-422), false |
+| `browser/locales/en-US/browser/sync.ftl` | "GeoSpoof Browser will stop syncing your account…" | Unreachable once Sync is off |
+| `toolkit/locales/en-US/crashreporter/crashreporter.ftl` | "Tell Mozilla about this crash" | Unreachable: the crash reporter isn't built; true anyway |
+| `toolkit/locales/en-US/toolkit/about/aboutAddons.ftl` | "Extensions and themes let you customize GeoSpoof Browser", "Add to GeoSpoof Browser", colorway removal | True |
+| `toolkit/locales/en-US/toolkit/about/aboutGlean.ftl` | "a data collection library used in Mozilla projects" | True |
+| `toolkit/locales/en-US/toolkit/about/aboutProcesses.ftl` | "Mozilla sites (pid)" | True: the privileged process for Mozilla's own sites |
+| `toolkit/locales/en-US/toolkit/about/aboutThirdParty.ftl` | "not signed by Microsoft or Mozilla" | Windows only; true |
+| `toolkit/locales/en-US/toolkit/about/aboutProfiles.ftl`, `toolkit/locales/en-US/toolkit/global/profileSelection.ftl`, `profileDowngrade.ftl` | "Another copy of GeoSpoof Browser has made changes to profiles", "You've launched an older version of GeoSpoof Browser" | True |
+| `toolkit/locales/en-US/toolkit/firefoxlabs/features.ftl` | Firefox Labs feature descriptions ("…all of GeoSpoof Browser's protections") | No reference (Nimbus-defined features; Nimbus is off). True anyway |
+
+Prefs set for this section, all off, none page-visible (stock-parity measured 152 fields equal
+stock ESR with them, 2026-12-28): `browser.preferences.moreFromMozilla`,
+`browser.contentblocking.report.show_mobile_app`, `browser.vpn_promo.enabled`,
+`browser.promo.focus.enabled`, `browser.promo.pin.enabled` (the Focus and pin promos on the private
+window's new tab), `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons` and
+`.cfr.features`, `browser.aboutwelcome.enabled`,
+`browser.newtabpage.activity-stream.feeds.section.topstories` and `.feeds.system.topstories`,
+`ui.new-webcompat-reporter.enabled`, and the new tab's weather box,
+`browser.newtabpage.activity-stream.showWeather` and `.widgets.weather.enabled` (2026-12-29).
+
+### Help links that go to Mozilla
+
+These stay for now (legal research: truthful, but Mozilla's support doesn't cover this build;
+inferred). `app.support.baseURL` is `https://support.mozilla.org/1/firefox/%VERSION%/%OS%/%LOCALE%/`
+(`firefox.js` 1561), so every "Learn more" link, the About dialog's "GeoSpoof Browser Help", the
+Help menu and the migration wizard's extension link open support.mozilla.org's Firefox pages.
+Replace them when geospoof.com has a help section for the browser.
+
+### Open
+
+- **The wallpaper category titled "GeoSpoof Browser"** (`newtab-wallpaper-category-title-firefox`)
+  names a category of Mozilla's wallpapers, downloaded from Remote Settings. Whether its images
+  carry Firefox artwork is unmeasured. Fix: retitle or hide that category (a patch to
+  `WallpaperCategories.jsx`), or turn wallpapers off.
+- **Settings > Privacy, "data collection and use"**: "We strive to… collect only the minimal data
+  necessary to improve GeoSpoof Browser for everyone" now reads as GeoSpoof's statement. With
+  every upload off it is not false about what the build does, but GeoSpoof collects nothing, so it
+  should say so. Belongs with the release step's privacy policy.
+- **The app's vendor is still Mozilla** (measured 2026-12-28: `application.ini` has
+  `Vendor=Mozilla`, and `geospoof --version` prints "Mozilla GeoSpoof 153.9.0esr"). It comes from
+  `MOZ_APP_VENDOR` in `browser/moz.configure`, an implied option like B1's. No page can read it
+  (Gecko's `navigator.vendor` is always empty; read), and on macOS the profile folder ignores it
+  (`docs/decisions.md`, "The macOS profile folder comes from `--with-app-basename=GeoSpoof`").
+  Fix: a one-line product patch implying `MOZ_APP_VENDOR` "GeoSpoof", then a full rebuild and a
+  check of what else reads the vendor (Windows registry and Linux profile paths, the crash
+  reporter, update URLs). Not done in round two.
+- **Other languages**: this audit is en-US only. The brand terms are generated for en-US only
+  (`branding/generate.sh`), and other locales' strings are E8's (`docs/decisions.md`).
+## Services
+Each service Firefox ESR uses by default, its state in GeoSpoof Browser, what sets it, what a page
+can see of the difference, and the evidence (2026-12-28 unless noted). "Page-visible" is measured
+against stock Firefox ESR 153.9.0, the oracle; the leak-matrix id is given where a test reads it.
+| Service | State | Set by | What a page can see | Evidence |
+| --- | --- | --- | --- | --- |
+| Telemetry, data reporting, usage pings | No upload | `branding/geospoof-prefs.js` (`datareporting.*`, `toolkit.telemetry.*`); release: `MOZ_TELEMETRY_REPORTING=` | Nothing (stock-parity equal) | Measured: release configure leaves `MOZ_TELEMETRY_REPORTING` unset with `MOZILLA_OFFICIAL=1` (below). Glean's upload code is compiled in under official (`toolkit/library/rust/gkrust-features.mozbuild` 58-59: `glean_disable_upload` only without it, read) and off only through `datareporting.healthreport.uploadEnabled`. Measured on the first release build (2026-12-29, `tests/release/check-app.mjs`, 120 s idle first run): `uploadEnabled` false, `toolkit.telemetry.enabled` false, no request to any `telemetry.mozilla.org` host |
+| Application updates | GeoSpoof's own feed, release builds only (development builds have no updater) | `product/0010-update-url`, `mozconfigs/macos-release.mozconfig` (`esr` channel), `config/product.toml` | Nothing | Measured on the first release build (check-app): it checked `https://cdn.geospoof.com/browser/update/esr/Darwin_aarch64-gcc3/<build id>/update.xml` and made no application-update request to `aus5.mozilla.org` (`/update/6/`) |
+| Studies, Normandy, Nimbus | Off | `app.normandy.enabled`, `app.shield.optoutstudies.enabled`, `nimbus.rollouts.enabled` and the rest in `geospoof-prefs.js` | Nothing | `MOZ_NORMANDY` is compiled in, as in every Firefox build (`browser/moz.configure` 10, read) |
+| Crash reports | Not built | `--disable-crashreporter` (`common.mozconfig`) | Nothing | Read |
+| Mozilla-account Sync | Off | `identity.fxaccounts.enabled` false | Nothing (stock-parity equal, 152 fields) | Measured: `browser_geospoof_defaults.js` (failing before, passing after) |
+| Safe Browsing (Google's phishing, malware and download lists) | On with GeoSpoof LLC's own Google Safe Browsing key when the build has one (malware, Google's public phishing list, unwanted software); off without a key, as in round two. Download checks off in every build. Client id `GeoSpoofBrowser`; report links go to Google's own forms | `--with-google-safebrowsing-api-keyfile` when `~/.config/geospoof-browser/safebrowsing.key` exists (`common.mozconfig`); `GeoSpoofEngine.sys.mjs` `safeBrowsingDefaults()` on the default branch at startup; `branding/geospoof-prefs.js` (`browser.safebrowsing.id`, `urlclassifier.phishTable`, `provider.google4/google5.lists`, `reportPhishURL`, `report*MistakeURL`) | With a key: a top-level load of a listed page shows the blocked-page error, as in stock. Without: it loads where stock blocks it. Scripts and iframes load in both (ESR classifies only top-level loads, `browser.safebrowsing.only_top_level`, read). Matrix: `safe-browsing-google-lists`, `safe-browsing-test-entries` | Measured 2026-12-28: Google answered 200 to `v4/threatLists` and `v5/hashLists` with the key: malware, public phishing and unwanted software for macOS; `goog-badbinurl-proto` (`mwb-4b`) is not offered (v5 404), so download checks stay off; the download-reputation endpoint (`sb-ssl.google.com/safebrowsing/clientreport/download`) isn't in Google's public API reference (read), so remote checks stay off. Mozilla's report URLs redirect to Google with `tpl=mozilla` or to stopbadware.org (no answer); Google's `report_phish` and `report_error` forms answer 200. Leak-suite results: `docs/decisions.md`, "Safe Browsing is on exactly when the build has a key" |
+| Enhanced Tracking Protection lists | On | Firefox's defaults (`browser.safebrowsing.provider.mozilla.updateURL` = `moz-sbrs:://antitracking`, from Remote Settings) | Same blocking as stock | Measured: both network logs fetch `moz-sbrs:://antitracking` |
+| Remote Settings (blocklists, CRLite, certificates, search config) | On | Firefox's defaults | Same as stock | Read (legal research §3); Mozilla warns that turning it off loses security data |
+| Add-ons (AMO) and add-on updates | On | Firefox's defaults; release builds require Mozilla's signing (`MOZ_REQUIRE_SIGNING=1`) | Same as stock | Read |
+| OpenH264 and Widevine downloads | On (Widevine: open legal question) | Firefox's defaults | WebRTC H.264 support as stock | Read; Cisco's notice is still to be added to the licence page (legal research §3). Measured on the release build: the media-plugin check goes to Mozilla's `aus5.mozilla.org/update/3/GMP/…` and OpenH264 downloads from `ciscobinary.openh264.org`, as in stock; both requests carry our build id |
+| System add-on updates | On | Firefox's defaults | Same as stock | Measured on the release build: `aus5.mozilla.org/update/3/SystemAddons/…`, as in stock |
+| Captive-portal check | On | Firefox's defaults (`detectportal.firefox.com`) | Nothing | Read |
+| Mozilla's Terms of Use prompt and preonboarding | Off in every build | `termsofuse.bypassNotification` true, `browser.preonboarding.enabled` false | Nothing | Measured: `browser_geospoof_defaults.js`. Without these, a `MOZILLA_OFFICIAL` build would default `bypassNotification` to false (`firefox.js` 1864-1868, read); whether the prompt then appears is unmeasured |
+| Search partner codes | None sent | `product/0007-search-without-partner-codes` | The search provider: its result page reads its own URL, and its server the request, which lack stock ESR's `client=firefox-b-1-e` (Google) and the other engines' partner codes. Other sites see nothing. Recorded in `docs/gaps.md`, "Searches carry no partner code"; no matrix entry | Measured: `test_geospoof_no_partner_codes.js` and `browser_geospoof_defaults.js` (each failing before) |
+| Report Broken Site, new-tab stories, sponsored content | Off; Report Broken Site's menu items hidden | `geospoof-prefs.js` ("Strings" above); `product/0011-report-broken-site-hidden` | Nothing | Measured: `browser_geospoof_defaults.js` (FEAT-001; the menu items 2026-12-29, failing before B11) |
+| New tab weather (AccuWeather through Mozilla's Merino, for a chosen city or one Merino guesses from the IP address) | Off by default; the toggle stays in the new tab's customize panel | `geospoof-prefs.js` (`showWeather`, `widgets.weather.enabled`) | Nothing (about:newtab is privileged) | Measured: `browser_geospoof_defaults.js` (failing before, 2026-12-29). Read: `WeatherFeed.sys.mjs` (`MERINO_PROVIDER = ["accuweather"]`, the city from `GeolocationUtils.geolocation()`, Merino's IP lookup) |
+| Region lookup, location service | Firefox's defaults; macOS uses CoreLocation, never asked for by the leak suite | — | Spoofed position unaffected | Read (legal research §3) |
+### Search partner codes
+B7 makes every engine built from Mozilla's search config, bundled or from Remote Settings, report an
+empty `partnerCode` and leave out each parameter whose `value` or `enterpriseValue` is
+`"{partnerCode}"`. An ESR build is always "enterprise" (`EnterprisePoliciesParent.sys.mjs`
+`isEnterprise`), so stock ESR sends the enterprise codes, for example
+`https://www.google.com/search?client=firefox-b-1-e&channel=entpr&q=test` (measured in the
+mochitest harness, en-US region defaults), and GeoSpoof Browser sends
+`https://www.google.com/search?channel=entpr&q=test`. Engines in the bundled config with partner
+parameters (read, `services/settings/dumps/main/search-config-v2.json`): baidu `tn`, bing `pc`,
+coccoc `utm_source`, ddg `t`, ebay and its 13 regional engines `campid`, ecosia `tt`, google
+`client`, perplexity `pc`, qwant and qwantjr `client`, salidzinilv `utm_source`, seznam-cz
+`sourceid`, startpage `segment`, yahoo-jp `fr`.
+Fixed parameters that name Mozilla or Firefox stay, because they are strings in the config rather
+than codes filled in per build; several select the response format. They are for the letter to
+Mozilla (read from the same file):
+- Google: search `channel=entpr` (enterprise), suggestions `client=firefox&channel=fen`, trending
+  `client=firefox&channel=ftr`, visual search `ep=fcm`.
+- Bing: search `form=MOZLBR` (also `MOZMBA`, `MOZWSB` in variants); suggestions `form=OSDJAS`.
+- eBay: `toolid`, `mkevt`, `mkcid`, `mkrid` (eBay Partner Network tracking without the campaign id).
+- Wikipedia (every language), allegro-pl, bok-NO: `sourceid=Mozilla-search`.
+- 1und1, gmx-de, mailcom, webde suggestions `origin=br_splugin_ff_sg`; gmx-en-GB, gmx-es, gmx-fr
+  `origin=moz_splugin_ff`; coccoc `s=ff`; daum-kr `nil_ch=ffsr`; longdo `src=moz`; mdn
+  `utm_source=firefox-search&utm_medium=firefox-desktop`; naver-kr `frm=ff`; yahoo-jp-auctions
+  `fr=mozff`.
+Mozilla's own search tests: B7 changes the expectations of the four that asserted partner codes
+(`test_appProvided_engine.js`, `test_defaultEngine.js`, `test_defaultPrivateEngine.js`,
+`test_userInstalledConfigEngine.js`). Run with `--sequential`, the directory has the same 56
+failing files with and without B7 (measured): 7 crash xpcshell (return code -11; those that call
+the harness's `enableEnterprise()` crash there, `test_config_engine_params.js` among them), most of
+the rest fail on "Received empty search configuration!" / "Failed to get engine data from Remote
+Settings", and the WebExtension-engine tests fail to install their test add-on
+(`chrome_settings_overrides`). Their cause is not investigated (found, not fixed).
+### Release build: what `MOZILLA_OFFICIAL` turns on
+`mozconfigs/macos-release.mozconfig` keeps `MOZILLA_OFFICIAL=1` (`docs/decisions.md`, "The
+release build keeps MOZILLA_OFFICIAL") and sets `MOZ_TELEMETRY_REPORTING=` empty. First measured
+by configure (2026-12-28, `config.status` of `obj-macos-release`); built on 2026-12-29, and the
+running build reports `AppConstants.MOZILLA_OFFICIAL` true, `MOZ_TELEMETRY_REPORTING` false,
+`MOZ_REQUIRE_SIGNING` true, `MOZ_DATA_REPORTING` true (`tests/release/check-app.mjs`):
+| Flag | Release | Development build |
+| --- | --- | --- |
+| `MOZILLA_OFFICIAL` | 1 | unset |
+| `MOZ_TELEMETRY_REPORTING` | unset | unset |
+| `MOZ_DATA_REPORTING` | 1 | 1 |
+| `MOZ_SERVICES_HEALTHREPORT` | 1 | 1 |
+| `MOZ_NORMANDY` | 1 | 1 |
+| `MOZ_REQUIRE_SIGNING` | 1 | unset |
+| `MOZ_GOOGLE_SAFEBROWSING_API_KEY` | `no-google-safebrowsing-api-key` (measured before the key; since 2026-12-28 GeoSpoof LLC's key when the key file exists) | the same |
+The other `MOZILLA_OFFICIAL` effects are prefs and code that apply in every build of this repo:
+the Safe Browsing id and phishing list and the Terms of Use prompt are set in
+`geospoof-prefs.js` for both kinds of build; the hardening it adds (devtools chrome and remote
+debugging off, `dump()` off, Widevine host verification, the e10s guard in `nsAppRunner.cpp`) is
+what stock ESR has.
+### Safe Browsing: the options
+**Option B was taken on 2026-12-28** (`docs/decisions.md`, "Safe Browsing is on exactly when the
+build has a key", which supersedes "Safe Browsing is off by default"): the maintainer created the
+GeoSpoof LLC Google Cloud project and its Safe Browsing API key. A lawyer's reading of Google's
+non-commercial terms for a free browser is still open (the maintainer's). The options as they stood:
+- **A. Off** (round two): no protection, $0. Still what a build without the key file does
+  (measured 2026-12-29 on a keyless build: the four checks default to false, Google's test pages
+  and the built-in test entries load where stock blocks them).
+- **B. GeoSpoof's own Safe Browsing key** (taken): the same lists minus Google's private phishing
+  list and the download lists, $0, if Google's terms allow a free browser. A build-time key file.
+- **C. Google Web Risk through a GeoSpoof server**: the same lists, list updates free and
+  $50 per 1,000 hash confirmations; a server that sees users' IP addresses and hash prefixes.
+- **D. Open threat feeds** served from cdn.geospoof.com: far less coverage, a pipeline to run.
+- **E. Ask Mozilla** to cover GeoSpoof Browser: unlikely (inferred).
+Measured in round two: with no key the build doesn't ask Google at all, and the difference a page
+can see is a top-level load only.
+Measured in round three's final run (2026-12-29 01:21Z, a keyed build from a fresh work tree):
+`safe-browsing-google-lists` and `safe-browsing-test-entries` equal to stock ESR, Google's three
+test pages blocked, lists updated by google5 32 s after start; the key in no log
+(`scripts/check-key-absent.sh`).

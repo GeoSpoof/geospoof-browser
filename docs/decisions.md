@@ -1,0 +1,1611 @@
+# Decisions
+
+Each entry: date, the decision, the reason, the evidence. Don't reopen one without new evidence;
+when evidence changes a decision, add a new entry that names the old one rather than editing it.
+"Measured", "Read" and "Inferred" mean what they mean in `blueprint.md`.
+
+Prepared for publication on 2026-12-29 (the entry "Tracked text loses private paths and names for
+publication", below): a personal name became "the maintainer", "this Mac" became "the build Mac",
+and pointers to unpublished notes, scripts and repositories became a description of what they
+held. No decision changed. Entries whose wording changed beyond that carry "(Reworded for
+publication, 2026-12-29.)".
+
+## 2026-12-27: Firefox ESR only, as a patch set over Mozilla's source tarball
+
+- **Decision:** Base on Firefox ESR (153.9.0esr to start). macOS first, then Windows, then Linux.
+  Keep our changes as patches and new files; download Mozilla's source tarball at build time. No
+  copy of Firefox in the repo, no Chromium.
+- **Reason:** agreed with the maintainer. ESR gets Mozilla's security fixes every two weeks with few
+  engine changes between, so a small patch set rebases cheaply. LibreWolf works the same way.
+- **Evidence:** blueprint section 3; ESR release cadence read from whattrainisitnow.com.
+
+## 2026-12-27: The extension stays the UI; the engine applies the overrides
+
+- **Decision:** The GeoSpoof extension ships inside the browser as a built-in add-on and sends a
+  policy to a parent-process engine module, which sets Firefox's per-tab `BrowsingContext`
+  overrides. No GeoSpoof script runs in pages. The extension's own resolver is bundled into the
+  engine, so they can't disagree. The extension's public repo doesn't change for this.
+- **Reason:** runtime changes with no restart and no page-world code; one implementation of
+  per-site matching.
+- **Evidence:** blueprint sections 4.1 and 4.2; live update measured on Developer Edition 163
+  (one run).
+
+## 2026-12-27: Hook OnStartRequest, never change the old page's context
+
+- **Decision:** Set the identity at OnStartRequest, on the replacement `BrowsingContext` when
+  Firefox makes one, on the current one otherwise, and on the destination before a back/forward
+  restore. Never at `http-on-examine-response`.
+- **Reason:** `http-on-examine-response` doesn't fire for navigations a service worker answers,
+  and setting the old context tells the page being left the next site's zone.
+- **Evidence:** measured, `docs/timing.md` (840/840 first scripts right with this timing).
+
+## 2026-12-27: Licensing per file
+
+- **Decision:** Everything under `patches/` is MPL-2.0, because every patch there changes
+  Mozilla's files, `patches/product/` included. Blueprint section 4's table lists the product
+  layer as proprietary; for patches that is overridden here by section 11's rule ("changes to
+  Mozilla's files ... MPL-2.0"). A file under `additions/` is MPL-2.0 only if it carries the
+  MPL-2.0 header (engine-seam files such as `nsIEmulationPolicy.idl` and new C++); the rest is
+  proprietary. `extension/` is Apache-2.0. MPL source is published with each shipped release.
+- **Reason:** MPL-2.0's copyleft is per file; closed by default because opening later is easy.
+- **Evidence:** blueprint section 11; pending the maintainer's legal review (blueprint section 14).
+
+## 2026-12-27: Internal identifiers use the company name
+
+- **Decision:** `app_name = "geospoof"`, `bundle_id = "com.geospoof.browser"`,
+  `profile_dir = "GeoSpoof"`, `distribution_id = "com.geospoof"` (`config/product.toml`). The
+  display name "GeoSpoof Browser" is a working name and lives only in `config/product.toml`.
+- **Reason:** a later rename then changes display strings only, not the profile folder.
+- **Evidence:** blueprint section 1. Which build variable sets the macOS profile folder on ESR 153
+  is unconfirmed (step 4b).
+
+## 2026-12-27: `unmeasured` is a leak-matrix status
+
+- **Decision:** `tests/leak-matrix.json` allows `expected: "unmeasured"` beside `spoofed`,
+  `real` and `known-gap`. Every entry starts there, with the spike or timing result in
+  `evidence`; the first run of this repo's suite replaces it.
+- **Reason:** no build from this repo has been tested yet, and the starting values were measured
+  on other builds (Developer Edition 163, stock ESR with an add-on). Writing them as `expected`
+  would assert results nobody has measured here.
+- **Evidence:** blueprint section 8's starting-status table.
+
+## 2026-12-27: The pre-commit hook refuses to commit without gitleaks
+
+- **Decision:** Unlike the hook in GeoSpoof's other repositories, `.githooks/pre-commit` fails when
+  gitleaks is missing.
+- **Reason:** this repo has no CI yet, so the hook is the only secret check.
+
+## 2026-12-27: No merge policy file
+
+- **Decision:** No `.kiro/merge-policy.json`. Agents open PRs; the maintainer merges.
+- **Reason:** whether agents may merge their own PRs here is the maintainer's open decision.
+
+## 2026-12-27: Build toolchain on macOS: Mozilla's SDK version, mach's Python, configure's bootstrap
+
+- **Decision:** `scripts/build.sh` builds with the macOS SDK version Mozilla's own builds use
+  (`mac_sdk_min_version`, 26.5 on 153.9.0), runs mach with the newest Python mach lists as known
+  to work (`MAX_PYTHON_VERSION_TO_CONSIDER`, 3.12) from `uv`, and fetches toolchains through
+  configure's `--enable-bootstrap` instead of `mach bootstrap`. Both versions are read from the
+  tree, so an ESR bump picks up Mozilla's new values.
+- **Reason:** the same SDK as Mozilla's builds keeps stock ESR a fair oracle; Xcode's newest
+  SDK and the build Mac's Python both failed. `mach bootstrap` without `--no-system-changes` upgrades
+  rustup, a change to the whole machine.
+- **Evidence:** measured 2026-12-27: SDK 27.3 failed configure (lld: "unknown architecture",
+  `arm64e.x1` in `libSystem.tbd`); Python 3.15 failed mach's taskgraph virtualenv, so bootstrap
+  failed ("Cannot find ccache"); with SDK 26.5 and Python 3.12.13 the plain build succeeded in 46
+  min.
+
+## 2026-12-27: The plain ESR build carries no patches; B1 moves to step 4b
+
+- **Decision:** step 4a builds Mozilla's source unmodified (`patches/series` empty). B1 (keep the
+  `Firefox` user-agent token) lands with 4b's branding.
+- **Reason:** the plain build keeps Mozilla's unofficial branding and `Name=Firefox`
+  (`application.ini`), so it has nothing for B1 to correct (inferred from `application.ini`; the
+  user-agent string itself wasn't checked). B1 matters once `--with-app-name=geospoof` applies.
+
+## 2026-12-27: The macOS profile folder comes from `--with-app-basename=GeoSpoof`
+- **Decision:** the branded block of `mozconfigs/common.mozconfig` adds
+  `--with-app-basename=GeoSpoof`, so `application.ini` has `Name=GeoSpoof` and the profile folder
+  is `~/Library/Application Support/GeoSpoof` (`config/product.toml` `profile_dir`).
+- **Reason:** on macOS the profile folder is `application.ini`'s `Profile`, else `Name`; the vendor
+  is ignored. `--with-app-name` alone leaves `Name=Firefox`, so a branded build would open the
+  folder of the user's own Firefox and share its remoting name. `MOZ_APP_PROFILE` can't be set from
+  a mozconfig: it is a `project_flag` that only `imply_option` can set.
+- **Evidence:** read in 153.9.0esr: `toolkit/xre/nsXREDirProvider.cpp` 1566-1574 ("MacOS ignores
+  the vendor"), `build/moz.configure/init.configure` 1285-1304, `build/moz.configure/util.configure`
+  529. Measured: `config.status` after `scripts/mach.sh configure` has `MOZ_APP_BASENAME: GeoSpoof`,
+  `MOZ_APP_NAME: geospoof`, `MOZ_APP_DISPLAYNAME: GeoSpoof Browser`,
+  `MOZ_MACBUNDLE_ID: com.geospoof.browser`, `MOZ_APP_UA_NAME: Firefox`.
+
+## 2026-12-27: B1 is an `imply_option` in `browser/moz.configure`
+- **Decision:** B1 is one line, `imply_option("MOZ_APP_UA_NAME", "Firefox")`, after
+  `MOZ_APP_VENDOR` in `browser/moz.configure` (the blueprint named `toolkit/moz.configure`).
+- **Reason:** with `Name=GeoSpoof` the user agent would end `GeoSpoof/153.0`: `nsHttpHandler`
+  takes the UA app name from `MOZ_APP_UA_NAME`, else appinfo's name, and writes it unless it is
+  exactly `Firefox`. `MOZ_APP_UA_NAME` is implied-only, like `MOZ_APP_PROFILE`.
+- **Evidence:** read: `netwerk/protocol/http/nsHttpHandler.cpp` 448-456 and 1077-1087,
+  `toolkit/moz.configure` 26-31. The user agent itself is checked by the `runtime-switch` leak test.
+
+## 2026-12-27: Default prefs go in the branding's pref file
+- **Decision:** GeoSpoof's default prefs live in `branding/geospoof-prefs.js`, which
+  `branding/generate.sh` appends to the generated branding's `pref/firefox-branding.js` (after
+  unofficial's prefs, minus its nightly.mozilla.org URLs). No new `defaults/pref/` file. This
+  replaces blueprint 4.4's `additions/browser/app/profile/geospoof-prefs.js`.
+- **Reason:** `browser/installer/package-manifest.in` 272-273 lists pref files by name
+  (`firefox.js`, `firefox-branding.js`), so a new file would need a packaging patch; the branding
+  file is already ours.
+- **Evidence:** read in 153.9.0esr.
+
+## 2026-12-27: Branding is generated from `browser/branding/unofficial`; macOS assets only
+- **Decision:** `branding/generate.sh` copies Mozilla's unofficial branding and replaces the
+  names (`configure.sh`, `brand.ftl`, `brand.properties`), the wordmarks (SVG text of the display
+  name), every PNG icon and the macOS app icon: `firefox.icns` (`CFBundleIconFile`) and
+  `Assets.car` (`CFBundleIconName` `AppIcon`, built with Xcode's `actool`), from
+  `branding/assets/icon-1024.png`, GeoSpoof's own icon copied from the extension at commit
+  `2e5efc34`. `-brand-product-name` stays `Firefox` (Mozilla's strings use it for the engine).
+  `MOZ_MACBUNDLE_ID=browser`, since the bundle id is `<distribution id>.<MOZ_MACBUNDLE_ID>`.
+  Windows `.ico`/`.bmp`, MSIX assets, the DMG background and document icons stay unofficial's
+  until the Windows port; replace them before any Windows build ships.
+- **Reason:** the icon on macOS comes from `Assets.car` first; unofficial's files are Mozilla's
+  generic Nightly art, and none of the Firefox logo is used. The icon is a placeholder until
+  the maintainer settles the name and art (Open, below).
+- **Evidence:** read: `browser/app/macbuild/Contents/Info.plist.in` 193-194,
+  `browser/app/Makefile.in` 87, `toolkit/moz.configure` 3833-3851.
+
+## 2026-12-27: The browser target has no content scripts and no `scripting` permission
+- **Decision:** X1's `geospoof-browser` manifest is the Firefox one without `content_scripts`,
+  `web_accessible_resources`, `scripting`, `webRequestBlocking`, `webRequestFilterResponse*` and
+  `update_url`; with id `browser@geospoof.com`, `granted_host_permissions: true`,
+  `action.default_area: "navbar"` and `experiment_apis.geospoofEngine`. Its Vite build has no
+  content-script entries. `build-extension.sh` fails if the built manifest has content scripts,
+  `world: "MAIN"`, `update_url`, `scripting`, or any reference into `content/`.
+- **Reason:** no GeoSpoof code may run in a page (blueprint 4.6). Dropping `scripting` goes
+  further than the blueprint: the extension registers early seeds with
+  `scripting.registerContentScripts` from `saveSettings`' write window
+  (`bootstrap-register.ts`), not only from `index.ts`, and `earlyProtection` defaults to true,
+  so a flag in `index.ts` alone would still have registered page scripts. Without the
+  permission `getSeedApi()` finds no API and registers nothing, and `executeScript` injection
+  can't happen either. MV3 grants host permissions only at install with
+  `granted_host_permissions` (`Extension.sys.mjs` 4392-4400). The Pro activation responder is
+  MAIN-world code (`src/content/injected/index.ts` 274-290), so it isn't kept: geospoof.com's
+  activation page gets no answer in GeoSpoof Browser (known gap).
+- **Evidence:** read at extension commit `2e5efc34` and in 153.9.0esr. Measured: the manifest
+  check passes on the built add-on.
+
+## 2026-12-27: Site groups go in the policy as the extension stores them
+- **Decision:** `policy.siteGroups` is `{ "<token>": { d, f, n } }`, the `"\n"`-framed strings and
+  entry count of `StoredSiteGroup`, only for tokens the settings reference. The host cap
+  (200,000) counts framed entries.
+- **Reason:** the bundled `createSiteGroupLookup` takes that shape, and `n` decides precedence
+  ("the smaller group wins"), so the engine needs it to pick the same site location.
+- **Evidence:** `site-groups-store.ts` 40-60, `matcher.ts` 86; the resolver test runs the
+  `site-group-vectors.json` precedence cases against the bundle.
+
+## 2026-12-27: The policy's identity fields are nullable
+- **Decision:** `Identity = { timezone: string | null, languages: string[] | null, position:
+  { latitude, longitude, accuracy } | null, geolocationPrompt }`; `null` leaves that value real,
+  and an identity is `null` only when all three are. This replaces blueprint 4.3's required
+  `timezone` and flat coordinates.
+- **Reason:** the extension stores `timezone: Timezone | null` and `location: Location | null`,
+  and a failed zone lookup saves `null`; a required zone would make `setPolicy` reject an
+  ordinary setting.
+- **Evidence:** `src/shared/types/settings.ts`, `handleSetLocation` in `messages.ts`.
+
+## 2026-12-27: The bridge builds identities with `buildPagePayload`
+- **Decision:** `engine-bridge.ts` gets each identity from `buildPagePayload(settings, undefined,
+  { withoutSiteLocation: true })` (for a site location, the entry's location and zone over the
+  main settings), then resolves the accuracy as `content/index.ts` does.
+- **Reason:** the extension pins "page-bound payloads are built only in page-payload.ts"
+  (`tests/unit/background/precision-payload.test.ts`); an earlier draft that called
+  `resolveCurrentPageLocation` itself failed it. One builder means the precision offset and
+  locale can't drift between the extension and the browser.
+- **Evidence:** measured: the extension's suite passes with the bridge.
+
+## 2026-12-27: The built-in add-on uses an MV3 experiment API; B5 isn't needed
+- **Decision:** `browser.geospoofEngine` is an `experiment_apis` entry in the built-in add-on's
+  MV3 manifest, listed in `browser.jar`'s `builtin-addons/` by B2. The blueprint 4.1 fallback
+  (B5, an `ext-browser.json` entry behind `mozillaAddons`) is not written.
+- **Reason:** `canUseAPIExperiment()` checks only `type == "extension"` and `isPrivileged`, and
+  add-ons in `built_in_addons.json` (the `app-builtin-addons` location) are privileged.
+  Firefox already grants such add-ons private-browsing access (`Extension.sys.mjs` 4317-4324), so
+  the engine module doesn't.
+- **Evidence:** measured 2026-12-27: the engine received `setPolicy` calls from the add-on in the
+  branded build, and `runtime-switch` passed 62/62.
+
+## 2026-12-27: The interim geolocation path sets the override on the top context in each process
+- **Decision:** the `GeoSpoofGeo` window actor (child in every frame, `allFrames`) reads the
+  tab's position from `Services.ppmm.sharedData` (`GeoSpoof:geo`, keyed by `browserId`, which
+  survives context replacement) on `DOMWindowCreated` and on an `apply` message, and calls
+  `browsingContext.top.setGeolocationServiceOverride()`. A minimal parent actor exists so the
+  module can send through it.
+- **Reason:** the override is stored per process on the top `BrowsingContext` object, not
+  synced (`BrowsingContext.cpp` 3822-3847 asserts `IsTop()`; `Geolocation` reads `Top()`'s), so
+  an out-of-process iframe's process needs its own copy. A `watchPosition` started before an
+  override existed stays on the real provider (`Geolocation::Init`); E4 fixes that.
+- **Evidence:** read in 153.9.0esr; measured: `getCurrentPosition` followed every change in
+  `runtime-switch`, and a `watchPosition` started at load kept delivering the real position.
+
+## 2026-12-27: The navigation request's Accept-Language is rewritten by the engine module
+- **Decision:** at `http-on-modify-request` for a top-level document, the module sets
+  `Accept-Language` to the destination identity's first language, or, when the destination has no
+  identity and the tab has a language override, to the browser's own value, read from a fresh
+  channel made with no browsing context.
+- **Reason:** with an override the header is the override tag exactly (`nsHttpHandler.cpp`
+  789-792), and a navigation's channel reads the old context's override (`HttpBaseChannel.cpp`
+  397-405). Reading Firefox's own default means nothing reimplements its q-list.
+- **Evidence:** read; the `nav-accept-language` test (Part B) measures it.
+
+## 2026-12-27: The leak suite sends messages from the popup through a frame script
+- **Decision:** `tests/leaks/lib/extension.mjs` opens the add-on's popup in a tab from BiDi's
+  chrome scope (`--remote-allow-system-access`) and loads a frame script into it that calls
+  `browser.runtime.sendMessage`. `extensions.webextensions.remote` stays default.
+- **Reason:** ESR 153's BiDi skips extension pages (`BrowsingContextUtils.sys.mjs` 239-244, bug
+  1755014), so the spike's `script.evaluate` in the popup tab can't run here.
+- **Evidence:** measured: every message in `runtime-switch` was answered this way.
+
+## 2026-12-27: runtime-switch uses Los Angeles, Tokyo, Paris
+- **Decision:** the main-location sequence is Los Angeles → Tokyo → Paris, not blueprint 8's New
+  York → Tokyo → Paris.
+- **Reason:** the build Mac's real zone is New York (`docs/timing.md`), so a New York reading can't be
+  told apart from the real one.
+
+## 2026-12-27: Branded xpcshell tests carry `geospoof-appdir`
+- **Decision:** xpcshell manifests in `additions/` set `geospoof-appdir = "browser"` beside
+  `firefox-appdir`.
+- **Reason:** the harness reads `<mozinfo appname>-appdir` (`runxpcshelltests.py` 2113-2114), and
+  this build's appname is `geospoof`, so a test with only `firefox-appdir` runs without the
+  browser app dir and crashes on start.
+- **Evidence:** measured: our tests and stock `browser/modules/test/unit/test_Dedupe.js` returned
+  -11 with `firefox-appdir` only; ours passed with `geospoof-appdir`. Stock browser xpcshell tests
+  (and any Part B patch test that relies on `firefox-appdir`) need the same key, or a harness
+  change, to run against this build.
+
+## 2026-12-27: Part B scope: every engine leak E1-E7, by the maintainer's priority change
+- **Decision:** E1-E7 are all in this run, not "as time allows": no web page should be able to
+  tell the location is faked from what this suite measures, service workers included. E8
+  (browser strings in the identity's language) stays out; see its entry.
+- **Reason:** the maintainer's decision, 2026-12-27.
+
+## 2026-12-27: E3 replaces the BrowsingContext on an identity change; reachable contexts are kept
+- **Decision:** `nsIEmulationPolicy` (`docshell/base/nsIEmulationPolicy.idl`, contract
+  `@geospoof.com/emulation-policy;1`, implemented by `GeoSpoofEmulationPolicy` in the engine
+  module). In `DocumentLoadListener::MaybeTriggerProcessSwitch`, a top-level content document
+  load whose overrides differ from the current context's sets `mReplaceBrowsingContext`, as a COOP
+  mismatch does, and the policy applies the overrides to the new context when `ChangeRemoteness`
+  resolves, before `TriggerRedirectToRealChannel`. A context that had an opener, or whose group
+  has other top-level windows (popups it opened), is kept, and OnStartRequest applies the
+  overrides in place. The module's JS navigation hooks (`nsITraceableChannel`, `deferApply`,
+  `OnHistoryGotoIndex`) are deleted.
+- **Reason:** the JS path was a race won every time it was measured but with no guarantee, and on
+  navigations that keep one context the old page's `unload`/`pagehide` could read the new zone
+  (`docs/timing.md`). Replacing the context means the old document keeps its own while it
+  unloads. Replacing a context with an opener would sever `window.opener` (OAuth popups and the
+  like), so those keep the in-place path and its old-page leak.
+- **Evidence:** read in 153.9.0esr (`DocumentLoadListener.cpp` 1955-2062,
+  `ProcessIsolation.cpp` 694 and 886-908); the patch's test and the `timing` test measure it.
+
+## 2026-12-27: E4 without new BrowsingContext fields
+- **Decision:** E4 (`engine/0004-geolocation-override-delivery`) keeps Firefox's per-process
+  geolocation service override, set by the `GeoSpoofGeo` actor from sharedData, and changes
+  `Geolocation.cpp` and `BrowsingContext::SetGeolocationServiceOverride` so that an override
+  behaves like a current position: positions are stamped at delivery, a tab's existing
+  `watchPosition` callers move to the override when it is set, and requests the override answers
+  never start the real device. Blueprint 4.4's synced fields are not added. Prompt-free
+  geolocation (prompt mode `none`) is not done. (Done since 2026-12-28 as E14, without fields
+  either: "The browser asks for location by default; turned off, Geolocation answers spoofed tabs".)
+- **Reason:** the actor already sets the override before the page's first script
+  (`DOMWindowCreated`) and sharedData is flushed before the content process is told to create the
+  document, so synced fields would add ordering we already have. New fields in
+  `BrowsingContext.h` would recompile most of the tree on every rebuild and rebase. The prompt
+  needs a way to pass the mode to content and a `permissions.query` change; it is a UX
+  difference (Firefox's own prompt), not a wrong value.
+- **Evidence:** read in 153.9.0esr (`Geolocation.cpp` 395-520, 990-1040); the patch's test.
+  The sharedData key is now the top context's id, so a page in the back/forward cache keeps its
+  own position.
+
+## 2026-12-27: E5b by restarting the service worker, not by an update message
+- **Decision:** when a policy change gives a running service worker another identity, the engine
+  module calls `nsIServiceWorkerInfo.terminateWorker()`; Firefox starts it again on its next
+  event, and E5 gives it the new overrides then. No IPC message for running service workers.
+- **Reason:** Firefox already stops idle service workers after about 30 s, so a stop is normal
+  service worker behaviour, and it needs no change to `PRemoteWorker`. The cost (inferred): the
+  worker loses its in-memory state when the user changes location, and an event in flight at that
+  moment can be cut off.
+- **Evidence:** read (`dom/interfaces/base/nsIServiceWorkerManager.idl` 110); measured by
+  `runtime-switch` (the service worker is asked after each change).
+
+## 2026-12-27: E6 puts the language list in languageOverride
+- **Decision:** `BrowsingContext.languageOverride` may hold a comma-separated list. The first
+  tag (`LanguageOverrideLocale`, `dom/base/LanguageOverride.h`) is the realm locale and
+  `navigator.language` (window, workers, shared workers); the list is `navigator.languages`, SVG
+  `systemLanguage` and `Accept-Language` with Firefox's own q-values (`PrepareAcceptLanguages`).
+  The engine module writes `languages.join(",")`. No new `AcceptLanguagesOverride` field.
+- **Reason:** `Navigator::GetAcceptLanguages` already splits the field on commas, so the list
+  reaches every reader that matters by changing the few that need one locale; a new synced field
+  would recompile most of the tree. WebDriver BiDi's `emulation.setLocaleOverride` writes one tag
+  and behaves as before.
+- **Evidence:** read in 153.9.0esr (`Navigator.cpp` 354-400, `nsHttpHandler.cpp` 789,
+  `netwerk/base/rust-helper/src/lib.rs` for the q-values); the patch's test.
+
+## 2026-12-27: E7 in FetchDriver, for fetch() only
+- **Decision:** a worker's `fetch()` takes the worker's language override (read on the worker
+  thread when the fetch starts) and `FetchDriver` sets `Accept-Language` before the Request's own
+  headers. ESR 153 sends worker fetches over PFetch to the parent, so the value travels in
+  `FetchOpArgs.acceptLanguageOverride`; the main-thread runnable path carries it too. It is never
+  added to the Request's headers, so a service worker intercepting the request doesn't see it.
+  `XMLHttpRequest`, `importScripts`, `EventSource` and `WebSocket` from workers are not changed.
+- **Reason:** worker requests have no `BrowsingContext`, so `HttpBaseChannel::Init` sends the
+  pref value. `fetch()` is the one the leak suite measures and the one scripts use most; the
+  others are a known gap (inferred, not measured).
+- **Evidence:** measured on the unpatched build: the dedicated worker's fetch sent
+  `en-US,en;q=0.9` with a `fr-FR,fr` override (the patch's test).
+
+## 2026-12-27: E8 (browser strings) is not done
+- **Decision:** `validationMessage` and other strings the browser writes stay in the build's UI
+  language (English).
+- **Reason:** it needs the language's string files in the build and a per-document choice of
+  bundle; blueprint 4.4 didn't estimate it. The extension's own docs rate it a weak signal.
+- **Evidence:** measured: `validationMessage` English with `fr-FR` (`runtime-switch`).
+
+## 2026-12-27: Engine patch tests run with `mach test` on the branded build
+- **Decision:** each engine patch's browser-chrome test is run with
+  `scripts/mach.sh test <path>`; no manifest key or harness change was needed for mochitests.
+- **Evidence:** measured: the 7 patch tests ran on the unpatched build (27 failures, as expected)
+  and on the patched build (59 passed, 0 failed).
+
+## 2026-12-27: A policy change resolves an in-flight navigation's destination, not currentURI
+- **Decision:** the engine module remembers the URL `applyToContext` applied an identity for
+  until that context's first real document exists (`window-global-created`), and a policy change
+  re-resolves that URL rather than the context's `currentURI`.
+- **Reason:** in the full `timing` run, the first page after a restart (`chain-nobidi`) read the
+  real zone 1 of 41 times, twice in a row: the add-on's startup push re-applied identities while
+  the navigation's new context still showed `about:blank`, which resolves to no identity, and
+  cleared the zone E3 had just set.
+- **Evidence:** measured: 1/41 wrong in two full runs before, 0/41 in two full runs after.
+  The cause is inferred from the order of events; the fix is what changed.
+
+## 2026-12-27: native-surfaces records recursion depth but doesn't assert it
+- **Decision:** the test reports recursion depth with GeoSpoof on, off and in stock ESR, and
+  asserts only `toString`, call cost and the absence of extension URLs.
+- **Reason:** between two launches of the same build, plain recursion depth moved 9% and
+  `getTimezoneOffset` recursion 2.6%, more than one wrapper frame could change it; a threshold
+  would test that noise. GeoSpoof Browser runs no script in pages, so there is no wrapper to find.
+- **Evidence:** measured: two full runs, 2026-12-27 (values in the leak report's notes).
+
+## 2026-12-27: The engine follows the built-in add-on's enabled state
+- **Decision:** the engine module registers an AddonManager listener once the first window is up
+  and checks the built-in add-on at `browser-delayed-startup-finished`. When `browser@geospoof.com`
+  is disabled, uninstalled or missing, the module clears its policy, resets every open tab and
+  service worker to the real values, deletes `engine-policy.json`, and refuses `setPolicy` until
+  the add-on is enabled again (`onEnabling`); the add-on sends its policy when it starts.
+- **Reason:** the policy loads at `profile-after-change`, before any add-on starts, so a user who
+  disabled GeoSpoof in about:addons kept a spoofed identity in every tab with no UI left to change
+  it. Fail toward the real values: turning GeoSpoof off must restore them, as in the extension.
+  Troubleshoot Mode doesn't disable it: built-in add-ons run in safe mode
+  (`canRunInSafeMode`, `XPIProvider.sys.mjs` 325-338), so the policy stays there.
+- **Evidence:** review finding 1, 2026-12-27 (read: no listener existed); measured:
+  `test_geospoof_addon_off.js` (disable, refused `setPolicy`, enable, uninstall, startup check with
+  the add-on missing and with it active).
+
+## 2026-12-27: Release builds enforce add-on signing (`MOZ_REQUIRE_SIGNING=1`)
+- **Decision:** `mozconfigs/macos-release.mozconfig` sets `MOZ_REQUIRE_SIGNING=1`, so
+  `extensions.experiments.enabled` and `xpinstall.signatures.required` are constants, as in
+  Firefox Release. Local development builds keep ESR's default (both are prefs). The trust
+  boundary is described by who can run privileged code and who can write the profile
+  (`SECURITY_AND_MAINTENANCE.md`, blueprint 4.6), not by the `callerId` check, which stays as a
+  filter on GeoSpoof's own parent script.
+- **Reason:** on ESR, `require_signing` is false (`toolkit/moz.configure` 2034), so about:config,
+  a `user.js` or an enterprise policy can turn on experiments or unsigned add-ons, and then any
+  add-on runs chrome code and can call the engine module with any caller id. Making the prefs
+  constants closes that for every user who hasn't got chrome access some other way. The cost:
+  users can't install unsigned add-ons, which is Firefox Release's behaviour; stock ESR allows it.
+  The built-in add-on is privileged by its location (`app-builtin-addons`), so it is unaffected.
+- **Evidence:** read in 153.9.0esr (`toolkit/moz.configure` 2032-2043, `AddonSettings.sys.mjs`
+  103-116, which keeps the pref live under `Cu.isInAutomation`, so Mozilla's harness still works);
+  review finding 3, 2026-12-27. **Not built yet**: the release step's first build must run the
+  leak suite against it.
+
+## 2026-12-27: Every content process holds every tab's spoofed position
+- **Decision:** keep `publishGeo()` writing the whole context-id → position map to
+  `Services.ppmm.sharedData` for now. Recorded as a known trade-off.
+- **Reason:** the `GeoSpoofGeo` child needs a synchronous read at `DOMWindowCreated`, before the
+  page's first script, and sharedData is broadcast to every content process. So a site's process
+  holds the positions of unrelated tabs, per-site locations included. They are values the user
+  chose, not the real position, but a compromised renderer could link two sites' per-site
+  identities. Keying the data per process would need a per-process channel that is still ordered
+  before the document exists; the planned E4 synced fields (blueprint 4.4) would remove the map
+  altogether, and are the better fix if this matters.
+- **Evidence:** read (`GeoSpoofEngine.sys.mjs` `publishGeo`); review finding 4, 2026-12-27.
+
+## 2026-12-27: A rejected policy isn't shown in the popup yet
+- **Decision:** blueprint 4.7 is corrected: the bridge keeps `setPolicy`'s error
+  (`getEngineBridgeState()`) and retries on the next change, but the popup doesn't show it. A
+  popup status line is follow-up work for the extension UI.
+- **Reason:** showing it changes the extension's popup, a UI decision beyond the review fix, and
+  a rejection needs a bug to happen: the bridge builds the policy with the same code the engine
+  validates against (`buildPagePayload`, the bundled resolver's `invalidSettingsField`). Until
+  then a rejection shows the new location in the popup while pages keep the old one.
+- **Evidence:** read: `getEngineBridgeState()` is used only by `bridge.test.ts`; review finding 5.
+
+## 2026-12-27: `capabilities` in `getState()` is reserved
+- **Decision:** `getState().capabilities` stays `[]`; the blueprint and `types.d.ts` say it is
+  reserved and nothing reads it.
+- **Reason:** nothing in the popup reads it, and filling it truthfully needs the build to record
+  which engine patches it applied. Add it with the popup feature that needs it.
+- **Evidence:** review finding 8, 2026-12-27.
+
+## 2026-12-27: `prepare-tree.sh --replace` refuses to delete unexported work
+- **Decision:** besides uncommitted changes, `--replace` refuses when a work-tree commit after
+  `upstream-<version>` exports differently from its file in `patches/`, when a commit has no
+  `GeoSpoof-Patch:` line and isn't an `additions:`/`branding:` commit, or when the tree's copy of
+  an `additions/` file differs from both the repo's and the copy the script made.
+- **Reason:** those commits were deleted without a warning (review finding 6).
+- **Evidence:** measured 2026-12-27 with the guard on its own: it passed on the current tree,
+  and refused a commit without the line, an edited additions file, and a changed patch file.
+
+## 2026-12-27: Two leak-matrix entries for gaps that were only in this log
+- **Decision:** `worker-other-accept-language` (a dedicated worker's `XMLHttpRequest`,
+  `importScripts`, `EventSource` and `WebSocket`, measured by `runtime-switch`) and
+  `opener-navigation-old-page` (the leaving page's `pagehide`/`unload` when a popup that keeps its
+  opener navigates cross-site, measured by `popup-about-blank`) are in `tests/leak-matrix.json`, so
+  the generated leak report lists them. The README says E7 covers `fetch()` only.
+- **Reason:** the E3 and E7 entries above named both as gaps, inferred; the report showed only what
+  the suite measured (review finding 2).
+- **Evidence:** measured 2026-12-27: all four worker requests sent the real `en-US,en;q=0.9` with a
+  `fr-FR` identity (E7's inference confirmed). In the opener case, over two full runs, the leaving page's
+  `unload` read its own zone 10 of 10 each time (the E3 entry's "old-page leak" was not seen), but its
+  `pagehide` beacon arrived only 0 and 1 times of 10, as in the `timing` test's `nostore-unload`
+  kinds, so `pagehide` is barely measured there.
+  Inferred: with the context kept, the order is set by IPC, not guaranteed by E3.
+
+## 2026-12-27: The goal is no tell inside the browser
+
+- **Decision:** the long-term bar is that a page can't tell GeoSpoof Browser set to a place from
+  stock Firefox ESR on a computer really there, network and hardware aside. It replaces the earlier
+  wording that the browser "stays detectable in principle". Public claims still follow what was
+  measured.
+- **Reason:** the maintainer's statement of why the browser exists.
+- **Evidence:** none; this is a target. Known gaps are in `docs/leak-report.md`.
+
+## 2026-12-27: GeoSpoof Browser is free
+- **Decision:** GeoSpoof Browser is free to download and use (the maintainer, 2026-12-27).
+- **Reason:** a free browser fits the company's ethos. (Reworded for publication,
+  2026-12-29.)
+- **Evidence:** none; this is a product decision.
+
+## 2026-12-28: E7 covers every worker request, not only fetch()
+- **Decision:** supersedes "E7 in FetchDriver, for fetch() only". `WorkerPrivate` keeps the
+  `Accept-Language` its language override gives (navigator.languages with Firefox's q-values),
+  under its mutex so main-thread code can read it, and every worker request with no
+  `BrowsingContext` sets it on the channel before the request's own headers: `fetch()`,
+  `XMLHttpRequest` (and each redirect), `importScripts` and module imports (a redirect sink sets it
+  on each hop, then hands the redirect to the load group's sink), `EventSource` (each connection
+  and redirect), `WebSocket` (a new `PWebSocket` `AsyncOpen` argument, set again on a redirect),
+  the script of a shared or nested worker, and a service worker's script, which the parent fetches
+  with the languages `nsIEmulationPolicy.workerOverridesFor` gives its principal (as E5 does for
+  its `navigator.languages`). A header the page sets itself still wins. With no override nothing
+  changes. Three leak-matrix entries were added for what the suite didn't measure:
+  `shared-worker-other-accept-language`, `worker-redirect-accept-language` and
+  `worker-script-accept-language`.
+- **Reason:** each of these sent the real list while the worker's `navigator.languages` said
+  otherwise, which a site's own server sees with no script at all. Rejected: setting
+  `loadInfo.associatedBrowsingContextID` on these requests so `HttpBaseChannel::Init` finds a
+  context (anti-tracking, storage-access and local-network-access code read that field, so stock
+  behaviour would change), and a new `LoadInfo` field (`nsILoadInfo.idl` and the positional
+  `LoadInfoArgs`: a near-full rebuild and a larger diff in shared code).
+- **Not covered (inferred, read):** the redirect hop of a script a service worker imports, when
+  the parent fetches it again during an update check (`ServiceWorkerScriptCache` has no redirect
+  hook; a service worker's main script can't redirect).
+- **Evidence:** measured. The patch tests failed first on the E1-E7 build: 14 failures (all four
+  request kinds and three redirects, dedicated and shared workers), then 3 (shared, nested and
+  service worker scripts) on the build before the script part; now
+  `browser_geospoof_worker_accept_language.js` 58/0 and
+  `browser_geospoof_sw_script_accept_language.js` 2/0. Leak suite 2026-12-28: all five worker
+  entries spoofed. E7 is 256 lines of code (was 55), the engine total 647.
+
+## 2026-12-28: A worker's CORS preflight sends the worker's override
+- **Decision:** adds to "E7 covers every worker request". Where E7 sets a worker's override on a
+  `fetch()` or `XMLHttpRequest` channel (`FetchDriver::SetRequestHeaders`,
+  `XMLHttpRequestMainThread::InitiateFetch`), it also records the value as a channel property
+  through `nsCORSListenerProxy::SetPreflightAcceptLanguage`. `HttpChannelChild` sends it to the
+  parent in `CorsPreflightArgs` (a new `acceptLanguage` field, also on a redirect), and
+  `nsCORSListenerProxy::StartCORSPreflight` sets it as the `OPTIONS` request's `Accept-Language`.
+  The property is copied to a redirect's channel with the rest of the property bag. A header the
+  page set is never sent on a preflight, as in stock Firefox. With no override nothing is recorded
+  and the preflight is stock's.
+- **Reason:** a preflight is a new channel built from a clone of the request's `LoadInfo`, so for a
+  worker it has no `BrowsingContext` and `HttpBaseChannel::Init` gave it the real list, while the
+  request after it sent the override. A document's preflight takes the override from its context,
+  so only GeoSpoof Browser sent two lists, and the API server saw it with no script (review
+  2026-12-28, MEDIUM 1). Rejected: copying the request's `Accept-Language` to the preflight (it may
+  be one the page set, which stock never sends there); asking `nsIEmulationPolicy` for the
+  worker's principal in the parent (a worker in a cross-site iframe takes the top page's override,
+  which the policy for its own principal doesn't give); a `LoadInfo` field (rejected above).
+- **Not covered (read, unmeasured):** WebTransport, from pages and workers alike: its session
+  channel has no `BrowsingContext` either (`docs/gaps.md`, gap 12).
+- **Evidence:** measured. Before the change, on the E1-E7 build:
+  `browser_geospoof_worker_accept_language.js` failed 6 of 115 (the dedicated and shared workers'
+  `fetch()`, `XMLHttpRequest` and author-header preflights sent `en-US,en;q=0.9` under
+  `fr-FR,fr`; the document's sent `fr-FR,fr;q=0.9`, which confirms stock's behaviour), and the leak
+  suite's new `worker-preflight-accept-language` measured real (runtime-switch 03:41:55Z: all four
+  preflights `en-US,en;q=0.9` at Paris). After, on a build from
+  `prepare-tree.sh --replace`: the patch test 115/0 (headless), the other seven patch tests
+  59/0, the engine's three xpcshell tests passed, and the full leak suite passed (04:35:47Z) with
+  `worker-preflight-accept-language` spoofed (all four `fr-FR,fr;q=0.9`). E7 is 314 lines of code
+  (256 before this), the engine total 705.
+
+## 2026-12-28: Correction: about:addons doesn't list the built-in add-on
+- **Decision:** the docs no longer name about:addons as the way to turn GeoSpoof off. The engine's
+  add-on-off handling (2026-12-27) stays: it covers privileged code that disables the add-on with
+  `allowSystemAddons`, a failed start and a build without it.
+- **Reason:** review LOW 1 (2026-12-27): `app-builtin-addons` is a hidden location.
+- **Evidence:** measured on the branded build (a one-off script of the 2026-12-27 gap audit, not
+  published): the extension view lists nothing, AddonManager reports the add-on `hidden` and
+  `isBuiltin`, and a plain `addon.disable()` throws "Cannot disable system add-on". Whether an
+  enterprise policy can block it was not tried.
+
+## 2026-12-28: A save interrupted by a disable leaves no policy file
+- **Decision:** after `setPolicy` awaits the write, it checks `addonActive` again; if the add-on
+  went off meanwhile it deletes the file and rejects.
+- **Reason:** review LOW 3: `deactivate()` deleted the file before the write landed, so the next
+  start applied the policy until `checkAddon()` ran.
+- **Evidence:** measured: the new xpcshell task failed on the old module ("no saved policy after
+  the interrupted save - false == true") and passes now (16 tasks, 141 checks, 0 failures).
+
+## 2026-12-28: After a disable, an open tab's geolocation times out (found, not fixed)
+- **Decision:** `addon-disabled-live-tab` (review LOW 4's test) is `partial` in the matrix until
+  the cause is found. Zone, language list and `Accept-Language` go back to the real values within
+  3 ms; `getCurrentPosition` in the same tab times out, and again 3 s later.
+  **Changed the same day** (review LOW 2: `partial` also absorbed a tab that stayed spoofed): the
+  zone in the page, iframe and workers, the language list and `Accept-Language` going real are
+  hard cases in `runtime-switch`, as is a position that is still GeoSpoof's. The entry covers only
+  the position and is `known-gap` while it times out (runtime-switch 03:41:55Z, 72/72 cases).
+- **Reason:** a one-tab reduction gets the real position every time, so the cause isn't known;
+  fixing it blind could break E4. Possibly the same fault as E4's intermittent
+  `test_existing_watch_follows_the_override` timeout (a watch that never gets the real position
+  after an override; 1 of 4 runs, 2026-12-28), inferred from the symptom only.
+- **Evidence:** measured: three `runtime-switch` runs, 2026-12-28; the reduction is a
+  one-off script of the 2026-12-27 gap audit (not published), 4 of 4 real positions.
+
+## 2026-12-27: The name is GeoSpoof Browser; the icon stays open; the repo goes public later
+- **Decision (the maintainer, 2026-12-27):**
+  1. The product name is **GeoSpoof Browser**. It is no longer a working name.
+  2. The icon is still open. It should be the browser's own, not the GeoSpoof app's primary logo
+     (the placeholder in `branding/assets/icon-1024.png` is that logo, so it gets replaced).
+  3. The repo is expected to become public later. Its visibility doesn't change now.
+  4. A test build may ask macOS for location access to measure CoreLocation (gap list, gaps 6 and
+     11). That measurement is for a later run.
+- **Reason:** the maintainer's product decisions.
+- **Evidence:** none; these are decisions.
+
+## 2026-12-27: Open source under MPL-2.0
+
+- **Decision:** the browser is free and open source. `LICENSE` is MPL-2.0 and covers every file
+  except `extension/` (Apache-2.0). The names and the artwork under `branding/assets/` are
+  reserved. Replaces "Licensing per file" above.
+- **Reason:** the maintainer: open source fits the company's brand and helps it. The patches are MPL
+  anyway, and users of a browser can check what it does.
+- **Evidence:** read: the legal research (2026-12-27) recommends MPL-2.0. A lawyer has not yet
+  confirmed it.
+
+## 2026-12-27: The icon is the amber pin
+
+- **Decision:** the GeoSpoof pin and shield in two ambers (`#C47825`, `#E9AB50`), as a layered
+  Icon Composer file, `branding/assets/AppIcon.icon`, with light and dark backgrounds. Green is the
+  app, indigo GPS, amber the browser.
+- **Reason:** the maintainer chose it over cobalt (too close to GPS's indigo) and graphite (faint in dark
+  mode).
+- **Evidence:** none; a design choice.
+
+## 2026-12-28: Agents merge their own green PRs
+
+- **Decision:** `.kiro/merge-policy.json` says `"merge": "agent"`. Squash merge, only when every
+  check has passed and GitHub reports the PR mergeable, never `--admin`. Replaces "No merge policy
+  file" above.
+- **Reason:** the maintainer approved it.
+- **Evidence:** none; a decision.
+
+## 2026-12-28: `.kiro/` is local, not in the repo
+- **Decision:** `.kiro/` (the agents' steering and `merge-policy.json`) is untracked and listed in
+  `.gitignore`. Tracked text no longer sends readers there: it cites `AGENTS.md`, the blueprint or
+  the decision entry that states the same rule, or calls the folder the agents' local steering.
+  The merge policy ("Agents merge their own green PRs", above) stays in force as a local file.
+  Entries above that name `.kiro/` keep their history.
+- **Reason:** the maintainer, 2026-12-28: the repo will be public, and the steering is written
+  for agents on the build Mac.
+- **Evidence:** `git ls-files .kiro` prints nothing; the six files stay on disk in each checkout.
+## 2026-12-28: The brand terms are GeoSpoof Browser and Mozilla
+- **Decision:** `-brand-product-name = GeoSpoof Browser`, `-vendor-short-name = Mozilla`,
+  `trademarkInfo = Firefox is a trademark of the Mozilla Foundation in the U.S. and other
+  countries.` Replaces the premise in "Branding is generated from `browser/branding/unofficial`"
+  that `-brand-product-name` stays `Firefox`. Strings that would now say something false are hidden:
+  by prefs in `branding/geospoof-prefs.js` where a pref exists (More from Mozilla, the mobile-app and
+  VPN promos, the private window's Focus and pin promos, CFR, about:welcome, new-tab stories and
+  their toggles, Report Broken Site), else by `product/0008-hide-mozilla-promos` (Settings > Home's
+  "Support GeoSpoof Browser" sponsored-content group, which has no pref).
+- **Reason:** the audit in `docs/mozilla-services.md` ("Strings") found most of the 152 messages use
+  the product term to name the browser the user is running ("GeoSpoof Browser blocked 5 trackers"),
+  so `Firefox` there called our build Firefox, which Mozilla's trademark guidelines don't allow
+  (legal research 2026-12-27, checklist item 4). Every message left using the vendor term names a
+  Mozilla service (AMO abuse reports, quarantined domains, Glean, about:processes), so `GeoSpoof`
+  there was false ("GeoSpoof is designed by GeoSpoof"). `feeds.system.topstories` was added to the
+  plan's list because it is the gate on the "curated by the GeoSpoof Browser family" toggles.
+- **Evidence:** read: the audit. Measured 2026-12-28: `browser_geospoof_defaults.js` 24/24 (failing
+  run before, 12 and then 1 unexpected), `browser_geospoof_no_support_firefox.js` 6/6 (4 failures
+  before), and `stock-parity` 152 fields equal stock ESR with every pref set. Mozilla's
+  `browser_homepage_firefox_home_support_firefox.js` now fails on this build (it expects the group).
+## 2026-12-28: About, about:license and about:rights describe GeoSpoof Browser (B6)
+- **Decision:** `product/0006-about-geospoof`. The About dialog's Terms and Privacy links go to
+  `https://geospoof.com/terms` and `https://geospoof.com/privacy`; the "designed by" and
+  donate/get-involved lines are replaced by one origin notice ("GeoSpoof Browser is built from the
+  open source code of Mozilla's Firefox ESR web browser. GeoSpoof Browser and GeoSpoof LLC are not
+  officially associated with Mozilla or its products."); about:rights opens
+  `https://geospoof.com/terms`; about:license says GeoSpoof LLC makes the binaries available under
+  the MPL 2.0, carries the not-associated and trademark sentences, and gives
+  `https://geospoof.com/browser/source` in place of about:buildconfig and Mozilla's build
+  instructions. The experimental-build community line (`community-exp`, shown only on a version
+  ending `aN`) goes as well, rather than staying as the plan had it, so no build of the dialog links
+  mozilla.org and the test can say so without exceptions; `aboutDialog.js` no longer hides the old
+  line on such builds.
+- **Reason:** legal research 2026-12-27, checklist items 1 and 2. `/browser/source` doesn't exist
+  yet: release blocker 8 makes it.
+- **Evidence:** measured: `browser_geospoof_about_pages.js` 13 failures before, 13/13 after
+  (2026-12-28).
+## 2026-12-28: Branding images keep official Firefox's sizes
+- **Decision:** `branding/generate.sh` writes every image a page can load from
+  `chrome://branding/content/` at the intrinsic size of Mozilla's official branding, read from
+  `browser/branding/official` at generation time: the wordmarks in its `viewBox` (`0 0 359 80`,
+  our name as text with `textLength`), `about.png` at 300x236 (the icon at 236 px, centred on a
+  transparent canvas), the rest at their own sizes. Fixes `docs/gaps.md` rank 7.
+- **Reason:** the jar.mn marks the folder `contentaccessible`, so a page can read the sizes, and
+  stock ESR's differ from what the generator wrote (wordmarks 300x42 against 300x67, `about.png`
+  300x300 against 300x236).
+- **Evidence:** measured: `stock-parity` with a `branding` field for the 15 images official's jar.mn
+  lists failed on those three before and passed with 152 fields equal after (2026-12-28).
+## 2026-12-28: The harness keeps its artifacts in the work dir
+- **Decision:** `mach_env` sets `MOZ_UPLOAD_DIR=$GSB_WORK/logs/upload`, and `GSB_MOZCONFIG`
+  overrides the mozconfig.
+- **Reason:** a timed-out mochitest's profiler dump went to `~/Downloads/profile_0_<pid>.json`
+  without `MOZ_UPLOAD_DIR` (`tools/profiler/core/platform.cpp`, 2026-12-27). FEAT-002's
+  release-mozconfig configure check needs the override.
+- **Evidence:** measured: `scripts/mach.sh python` prints both values (2026-12-28).
+## 2026-12-28: The release build keeps MOZILLA_OFFICIAL
+- **Decision:** `mozconfigs/macos-release.mozconfig` keeps `MOZILLA_OFFICIAL=1`, sets
+  `MOZ_TELEMETRY_REPORTING=` empty, and passes `--with-macos-sdk="$GSB_MACOS_SDK"` as the
+  development mozconfig does. What `MOZILLA_OFFICIAL` would do for Mozilla is neutralised by prefs
+  that apply to every build: the Safe Browsing client id and phishing list, the Terms of Use
+  prompt and preonboarding (`branding/geospoof-prefs.js`). `common.mozconfig`'s comment on
+  `MOZ_TELEMETRY_REPORTING` is corrected.
+- **Reason:** `MOZILLA_OFFICIAL` also turns on release hardening stock ESR has (devtools chrome and
+  remote debugging off, `dump()` off, Widevine host verification in `ChromiumCDMAdapter.cpp`, the
+  e10s guard in `nsAppRunner.cpp`), so dropping it would make the build differ from the oracle in
+  more ways. `MOZ_TELEMETRY_REPORTING` defaults to `MOZILLA_OFFICIAL` (`toolkit/moz.configure`), the
+  contradiction the legal research found (checklist item 3). Without the SDK line configure takes
+  Xcode's SDK 27.3, which ESR 153's lld rejects. Remaining: Glean's upload code is compiled in under
+  official (`gkrust-features.mozbuild`) and off only through
+  `datareporting.healthreport.uploadEnabled` false (inferred; check on the first release build).
+- **Evidence:** measured: release configure exits 0 with `MOZILLA_OFFICIAL` 1 and
+  `MOZ_TELEMETRY_REPORTING` unset in `config.status`; `MOZ_DATA_REPORTING`,
+  `MOZ_SERVICES_HEALTHREPORT` and `MOZ_NORMANDY` are 1, as in the development build
+  (`docs/mozilla-services.md`, "Release build"). Configure only; no release build yet.
+## 2026-12-28: Safe Browsing is off by default
+- **Decision:** `browser.safebrowsing.malware.enabled`, `.phishing.enabled`, `.downloads.enabled`
+  and `.downloads.remote.enabled` default to false; `browser.safebrowsing.id` is `GeoSpoofBrowser`
+  and `urlclassifier.phishTable` the public `googpub-phish-proto,moztest-phish-simple`, should a
+  user turn it on. Enhanced Tracking Protection stays on. An interim: the real choice is
+  the maintainer's (options A-E in `docs/mozilla-services.md`, "Safe Browsing: the options").
+- **Reason:** the build has no Google Safe Browsing key and must not use Mozilla's, so Safe
+  Browsing could protect against nothing but Mozilla's built-in test entries while Settings showed
+  it on. Off says so. Never Mozilla's client id (legal research, checklist item 7).
+- **Evidence:** measured: before, the build fetched no Google list in 120 s (no key, so
+  `SafeBrowsing.sys.mjs` skips every Google provider), while stock ESR fetched from
+  `safebrowsing.googleapis.com`; after, none either. The page-visible cost is the new leak-matrix
+  entry `safe-browsing-test-entries`: a new window on a listed itisatrap.org page loads where
+  stock blocks it (known-gap; spoofed before the change); scripts and iframes load in both, as ESR
+  classifies only top-level loads. `browser_geospoof_defaults.js` failed before and passes after.
+## 2026-12-28: A new leak-matrix entry: safe-browsing-test-entries
+- **Decision:** `safe-browsing-test-entries`, measured by `stock-parity` in two launches of its own
+  (stock ESR and GeoSpoof Browser) that clear the remote agent's Safe Browsing prefs, so each build
+  keeps its own defaults, and blank Google's list URLs, so neither fetches lists.
+  `itisatrap.org` resolves to the test server (`network.dns.localDomains`), so nothing leaves the
+  machine; a not-listed page on the same host is the control.
+- **Reason:** turning a service off must not change what a page sees without the change being
+  measured (AGENTS.md rule 3). The remote agent's recommended prefs
+  (`remote/shared/RecommendedPreferences.sys.mjs`) turn Safe Browsing off in any browser it
+  drives, so the main comparison can't see it, and a probe of scripts and iframes alone, as the
+  plan had it, would have read equal in every build.
+- **Evidence:** measured: spoofed with Safe Browsing on (both builds block both windows, the
+  control loads), known-gap with it off.
+## 2026-12-28: No search partner codes (B7)
+- **Decision:** `product/0007-search-without-partner-codes`. Every engine built from Mozilla's
+  search config, bundled or from Remote Settings, has an empty `partnerCode` and no parameter whose
+  `value` or `enterpriseValue` is `{partnerCode}`. Fixed strings that name Mozilla or Firefox stay
+  (Bing `form=MOZLBR`, Google `client=firefox`, Wikipedia `sourceid=Mozilla-search` and others,
+  listed in `docs/mozilla-services.md` for the letter to Mozilla). Mozilla's four search tests
+  that expected the codes expect none.
+- **Reason:** the codes credit Mozilla's search agreements, which don't cover this build (legal
+  research, checklist item 5). Dropping them at engine construction covers Remote Settings configs
+  as well as the bundled dump. The fixed strings select response formats or are plain strings,
+  not revenue codes. The search provider can see the change: its result page reads its own URL
+  and its server the request, which lack stock ESR's codes (`client=firefox-b-1-e` on Google). That
+  is a deliberate difference from stock that the legal requirement forces, recorded in
+  `docs/gaps.md` ("Searches carry no partner code"); other sites see nothing.
+- **Evidence:** measured: `test_geospoof_no_partner_codes.js` failed before (`pc-test-code`) and
+  passes after; `browser_geospoof_defaults.js` found codes on google, bing, ddg, ebay and
+  perplexity before and none after. Mozilla's search xpcshell directory, `--sequential`: the same
+  56 files fail with and without B7 (found, not fixed). The test's enterprise task was dropped:
+  an ESR build is always enterprise, and the harness's `enableEnterprise()` crashes xpcshell on
+  this build, in Mozilla's own `test_config_engine_params.js` as well.
+## 2026-12-28: Mozilla-account Sync and the Terms of Use prompt are off
+- **Decision:** `identity.fxaccounts.enabled` false; `termsofuse.bypassNotification` true and
+  `browser.preonboarding.enabled` false in every build.
+- **Reason:** Sync stores users' data with Mozilla under Mozilla's terms, which don't cover this
+  build, and its sign-in is Mozilla-branded; the prompt asks users to accept Mozilla's terms for
+  it (legal research, checklist items 3 and 6). Ask Mozilla before turning Sync back on.
+- **Evidence:** measured: `browser_geospoof_defaults.js` failing before, passing after;
+  `stock-parity` 152 fields equal with these prefs set.
+## 2026-12-28: Delivered positions are unrounded, with a fractional accuracy (gap ranks 2, 11)
+- **Decision:** the engine module's `install()` replaces each identity's position with one drawn
+  once per raw `(latitude, longitude, accuracy)` per session: a uniform point in a disc of radius
+  under 0.5 m, unrounded, and the accuracy plus a fraction in (0, 1) (minus it at the 100 km cap).
+  The draws live in a module-level `Map` holding only the current policy's values, so every call
+  for one raw value agrees and the extension's precision period, which changes the raw point,
+  brings a new draw. The saved policy file keeps the raw values; `buildPagePayload` is untouched.
+  `Math.random()` (parent process; no page can observe it). New matrix entry
+  `geo-coordinate-precision` (plan decision 8), measured by `geo-first-call-cross-site`.
+- **Reason:** a position with the configured 4 decimals and a whole-metre accuracy differs from
+  any real fix. Half a metre is below what a page can act on and keeps the point "the set point".
+  A per-session draw matches the extension's per-context padding. The real CoreLocation digit
+  format is unmeasured (gap 6), so this targets "unrounded and fractional", not a device's format.
+- **Evidence:** measured. `test_geospoof_engine.js` `test_natural_positions` failed on the build
+  without it (`latitude 35.6762 … 4 >= 7`) and passes with it; the leak entry measured known-gap
+  before (0/40, 4/4 decimals, accuracy 90) and spoofed after (40/40, offset 0.23 m, accuracy
+  76.07…, first and later calls agree 20/20). `runtime-switch` 72/72 and
+  `browser_geospoof_override_delivery.js` 7/7 pass with it.
+## 2026-12-28: The language list is Firefox's own (gap rank 3)
+- **Decision:** a new engine patch E9 (`engine/0009-default-accept-languages`) adds
+  `mozILocaleService.defaultAcceptLanguagesFor(locale)`, which returns the `intl.accept_languages`
+  default Firefox ships for any locale through the same `locale_service_default_accept_languages`
+  the app locale uses. E6 now takes `"<locale>|<list>"` in `languageOverride`: the part before
+  `|` is the realm locale (windows, workers, sandboxes), the part after is `navigator.languages`,
+  SVG `systemLanguage` and `Accept-Language`, and `navigator.language` is the list's first tag; a
+  single tag or a plain list behaves as before, so WebDriver BiDi is unchanged. The engine module's
+  `install()` maps an identity's first tag to a locale Mozilla ships (`SHIPPED_LOCALES` in the new
+  `FirefoxLocales.sys.mjs`: the tag, else its language subtag, else none), replaces the list with
+  that locale's default and keeps the first tag as the `Intl` locale. Japanese becomes
+  `ja-JP|ja,en-US,en`, French `fr-FR|fr,fr-FR,en-US,en`, German `de-DE|de,en-US,en`, British English
+  `en-GB,en`; `es-CO` (no Firefox build is `es-CO` or `es`) keeps the identity's own `es-CO,es`,
+  as do 118 more of the extension's 247 country locales (`en-AU`, `zh-HK`, `pt-AO`, and every
+  language Firefox isn't localized in; listed in `docs/gaps.md` rank 3). A same-language fallback
+  for them changes those places' `navigator.language` and is left open.
+  `scripts/prepare-tree.sh` fails when `SHIPPED_LOCALES` isn't the tree's
+  `browser/locales/l10n-changesets.json` keys plus `en-US`, and gained `--check-locales` to run only
+  that check (used by `docs/rebase.md`). `runtime-switch` now expects each step's Firefox list
+  (`navigator.language` the list's first tag, the `Intl` locale the custom locale, worker and
+  service-worker `Accept-Language` equal to the list's header rather than starting with the
+  locale): a changed contract, not a loosened test.
+- **Reason:** Mozilla's Japanese build reports `navigator.language` "ja" and
+  `["ja","en-US","en"]` while its `Intl` locale is `ja-JP`; the old one-list override could only
+  give `ja-JP` and `["ja-JP","ja"]`, which no Firefox build sends. A method on Firefox's own table,
+  rather than a copy of it, can't drift on a rebase; the shipped-locale list can, so it is checked.
+- **Evidence:** measured by `language-parity` against R1 (`docs/gaps.md`), `TZ=Asia/Tokyo`: before,
+  7 of 9 fields differed (known-gap); after, all 9 equal (spoofed). E9's xpcshell test, E6's
+  browser test and the engine module's xpcshell test each failed first. Other languages' `Intl`
+  locale in Mozilla's builds is unmeasured (only Japanese has a reference build). Engine budget:
+  E6 74 → 116 code lines, E9 13, total 760 of 1,500.
+## 2026-12-28: A new leak-matrix entry: language-list-firefox-default
+- **Decision:** `language-list-firefox-default`, measured by the new `language-parity` test:
+  `navigator.language`, `navigator.languages` and the `Intl` locale in a page with no `lang` and in
+  a dedicated worker, and the `Accept-Language` of the navigation and of a `fetch()` from each, at
+  Tokyo with the language "match", compared with Mozilla's Japanese ESR 153.9.0 (R1) launched with
+  `TZ=Asia/Tokyo` (the `Browser` launcher gained an `env` option for it). Browser-written strings
+  (gap rank 1, E8) are not compared.
+- **Reason:** plan decision 8; gap rank 3 had no leak test, so a regression would go unseen.
+- **Evidence:** measured: known-gap on the build without E9 (2026-12-28 06:50Z), spoofed with it.
+## 2026-12-28: Unlabelled CJK text and xsl:sort follow the language override (gap ranks 9, 10)
+- **Decision:** two engine patches. E10 (`engine/0010-unlabelled-text-font-language`): a virtual
+  `FontVisibilityProvider::GetLanguageOverrideCJKLang` (default: none) that `nsPresContext`
+  implements from its document's top browsing context's `languageOverride` (the list after `|`,
+  first CJK tag), read on the main thread outside a Servo traversal, the last answer kept for style
+  threads; `gfxFontGroup::WhichPrefFontSupportsChar` puts it first, as `intl.accept_languages`
+  would, when the text's own language isn't CJK. E11 (`engine/0011-xslt-sort-language`):
+  `txNodeSorter` gives an `xsl:sort` with no `lang` (always, since upstream never copies the
+  attribute's value; left as stock) the locale of the source document's top override, or its
+  window's for a document without a browsing context (DOMParser), when fingerprinting resistance
+  is off; no override, the app locale as before.
+- **Not covered (inferred, from reading the code):** Latin text's default font stays stock's
+  (Mozilla's Japanese build picks the `ja` group's default fonts for unlabelled text; its Latin
+  widths measured equal to English in the gaps run, but other glyphs were not compared); an
+  OffscreenCanvas in a worker (its provider has no override); a font group that already picked a
+  CJK fallback before the override changed; and for an override with no CJK language, the CJK
+  order still starts with any CJK language in the real `intl.accept_languages`.
+- **Reason:** both read the real language where a page can measure them (TorZillaPrint does).
+  The plan asked for CJK fallback only, which is what an English build with Japanese first in its
+  languages does (R3 in the gaps run), so Latin layout can't drift from stock.
+- **Evidence:** measured. `language-parity`: before, sans-serif and system-ui widths 209.67 and
+  canvas 131 against R1's 208, 208 and 130, sort `a,z,α,я,あ,漢,` against R1's `a,z,あ,漢,α,я,`
+  (stock English ESR equals the unpatched build in all four). The patch tests
+  (`browser_geospoof_cjk_fallback.js`, `browser_geospoof_xslt_sort.js`) failed on the build without
+  the patches and pass with them. Their first versions reloaded the tab after setting the
+  override by hand; the engine module's navigation policy then saw an override it hadn't applied
+  and reset it (`currentKey` reads "?"), so they set it and load a new frame instead, and the
+  failing run was repeated on a build without the two patches (2026-12-28). Engine budget: E10
+  50, E11 28, total 838 of 1,500.
+## 2026-12-28: Two leak-matrix entries: unlabelled-cjk-font and xslt-sort-language
+- **Decision:** `language-parity` also reads, on the same page, the width of unlabelled Japanese
+  text in sans-serif, system-ui and a canvas's default font (`unlabelled-cjk-font`) and the order
+  of an `xsl:sort` without `lang` through `XSLTProcessor` (`xslt-sort-language`), compared with R1.
+  It launches stock English ESR (`TZ=Asia/Tokyo`) as well: each comparison fails unless R1 differs
+  from stock there, so a Mac whose fonts or collation can't tell the languages apart fails rather
+  than passes.
+- **Reason:** plan decision 8; gap ranks 9 and 10 had no leak test.
+- **Evidence:** measured known-gap on the build without E10 and E11 (2026-12-28 07:17Z, 14/18
+  cases), spoofed with them.
+## 2026-12-28: The Safe Browsing key goes in at configure time, only when the file exists
+- **Decision:** GeoSpoof LLC's Google Safe Browsing API key lives in
+  `~/.config/geospoof-browser/safebrowsing.key` (mode 0600) on the build machine, never in the
+  repo. `mozconfigs/common.mozconfig` passes `--with-google-safebrowsing-api-keyfile=<file>` when
+  `GSB_SAFEBROWSING_KEYFILE` (default that path) names a non-empty file; set it empty to build
+  without. No file means no option: the build is round two's, with Safe Browsing off.
+  `scripts/build.sh` prints `Safe Browsing key: yes|no`, never the value.
+- **Reason:** Mozilla's own builds take their keys the same way (`build/moz.configure/keyfiles.configure`,
+  `toolkit/moz.configure` `simple_keyfile("Google Safebrowsing API")`), so the value reaches
+  `AppConstants.MOZ_GOOGLE_SAFEBROWSING_API_KEY` with no patch. A public clone without the key
+  still builds and still tells the truth in Settings.
+- **Evidence:** measured 2026-12-28: `GSB_SAFEBROWSING_KEYFILE= scripts/mach.sh configure` exited 0
+  with `checking for the Google Safebrowsing API key... no`; `scripts/mach.sh configure` exited 0
+  with `... yes`. Google answered 200 to `v4/threatLists` and `v5/hashLists` with the key
+  (the round-three run's saved responses, not published).
+## 2026-12-28: The Safe Browsing key never leaves the key file and the objdir
+- **Decision:** `scripts/check-key-absent.sh <path>…` (or `-` for piped text such as
+  `git diff main`) reads the key file and prints only how many files contain the key and their
+  names, exiting 1 when any does. It runs on `$GSB_WORK/logs`, the task's artifact directory,
+  `tests/leaks/results/` and `git diff main` before every commit after a keyed build, and on a PR
+  body before the merge. curl gets the key through `-K -` on stdin, never argv or a file. Nothing
+  from the objdir, `config.status`, `omni.ja` or the built app is copied anywhere, and
+  `browser.safebrowsing.debug` is never set (it logs the formatted update URL,
+  `SafeBrowsing.sys.mjs` `updateProviderURLs`).
+- **Reason:** the key is GeoSpoof LLC's and bound to its Google Cloud project; the repo goes
+  public. Anyone with the built app can read it (as with every browser's keys), but it must not
+  be published by us in source, logs or reports.
+- **Evidence:** the script found a planted dummy key in a test directory and through stdin
+  (exit 1), and reported 0 files for the work dir's logs and the artifact directory (measured
+  2026-12-28).
+## 2026-12-28: A new leak-matrix entry: safe-browsing-google-lists
+- **Decision:** `safe-browsing-google-lists`, measured by `stock-parity` in two launches of its own
+  (stock ESR and GeoSpoof Browser) that clear the remote agent's Safe Browsing values and keep
+  Google's list URLs, so each build fetches Google's lists with its own key. The test waits up to
+  180 s for `browser.safebrowsing.provider.google5` (or `google4`) `.lastupdatetime`, then opens
+  Google's test pages (`testsafebrowsing.appspot.com/s/malware.html`, `/s/phishing.html`,
+  `/s/unwanted.html`) and the site's front page (the control) in new windows and reads each
+  window's `documentURI` in chrome. Spoofed means equal to stock, which blocks all three. A build
+  without a key reports known-gap with "built without a Safe Browsing key". These launches turn
+  off chrome console output and never log URLs, and a case checks the run's logs for the key
+  (found / not found only).
+- **Reason:** `safe-browsing-test-entries` uses entries built into Firefox and fetches nothing, so
+  it can't show whether Google's lists arrive with GeoSpoof LLC's key.
+- **Evidence:** measured 2026-12-28 15:30Z on round two's build (no key): known-gap, stock blocked
+  all three (`malwareBlocked`, `deceptiveBlocked`, `unwantedBlocked`) after its lists updated through
+  google5 in 88 s, ours loaded all three and never fetched; the control loaded in both; 6/6 cases.
+## 2026-12-28: Safe Browsing is on exactly when the build has a key
+Supersedes "Safe Browsing is off by default" (option B in `docs/mozilla-services.md`, "Safe
+Browsing: the options").
+- **Decision:** `branding/geospoof-prefs.js` stops setting the four checks false (it isn't
+  preprocessed, so it can't test the key). `GeoSpoofEngine.sys.mjs` `startup()` (category
+  `profile-after-change`, before BrowserGlue's idle-task `SafeBrowsing.init`) writes
+  `safeBrowsingDefaults(AppConstants.MOZ_GOOGLE_SAFEBROWSING_API_KEY)` to the default branch: with
+  no key (empty or `no-google-safebrowsing-api-key`) malware, phishing, downloads and
+  downloads.remote are false, as in round two; with a key malware and phishing keep Firefox's
+  defaults (true) and only the two download checks are false. A user's own setting wins either way.
+  `browser.safebrowsing.id` stays `GeoSpoofBrowser` and `urlclassifier.phishTable` Google's public
+  `googpub-phish-proto`. `provider.google4.lists` and `google5.lists` name only
+  `googpub-phish-proto,goog-malware-proto,goog-unwanted-proto`. The phishing report and the
+  "this isn't a deceptive site" links point at Google's own forms
+  (`safebrowsing.google.com/safebrowsing/report_phish/?url=` and `/report_error/?url=`), not
+  Mozilla's redirects.
+- **Reason:** the maintainer created GeoSpoof LLC's own key (2026-12-28). Downloads stay off because the
+  key can't fetch `goog-badbinurl-proto` (v4 doesn't list `MALICIOUS_BINARY`; v5 `mwb-4b` answers
+  404), and the download-reputation endpoint (`sb-ssl.google.com/safebrowsing/clientreport/download`)
+  isn't in Google's public v4 or v5 API reference (read). Mozilla's report URLs redirect to Google
+  with `tpl=mozilla` (which says the report came from Firefox) or to stopbadware.org, which didn't
+  answer (measured). Lists the key can't fetch would only fail on every update.
+- **Evidence:** measured 2026-12-28. Google: 200 for `v4/threatLists` and `v5/hashLists`, macOS
+  lists malware, social engineering (public) and unwanted software; Google's two forms 200.
+  `test_geospoof_engine.js` `test_safe_browsing_defaults` failed before (no helper) and passes;
+  `browser_geospoof_defaults.js` failed 46/9 on round two's build and passes 55/0 on the keyed
+  build. `node tests/leaks/run.mjs stock-parity` on the keyed build (16:37:25Z, 7/7 cases):
+  `safe-browsing-google-lists` and `safe-browsing-test-entries` equal to stock (spoofed; before:
+  known-gap), GeoSpoof Browser's lists updated through google5 in 9 s, Google's malware, phishing
+  and unwanted test pages blocked, the control loaded, the key in neither log; `stock-parity`
+  152 fields equal. The keyless path, measured 2026-12-29 on an incremental build with
+  `GSB_SAFEBROWSING_KEYFILE=` (configure "... key... no", `AppConstants` holding Mozilla's
+  `no-google-safebrowsing-api-key` placeholder): `run.sh --smoke` passed,
+  `browser_geospoof_defaults.js` passed 55/0 ("This build has no Safe Browsing key", the four
+  checks false on the default branch), and `stock-parity` (02:06:38Z, 7/7 cases) measured
+  `safe-browsing-test-entries` and `safe-browsing-google-lists` known-gap: Google's three test
+  pages and the two built-in entries loaded where stock blocked them, and no list was fetched.
+  The keyed build was then rebuilt and measured again.
+## 2026-12-28: No promotion in the built-in popup (X4)
+- **Decision:** extension patch X4 (`extension/patches/X4-popup-no-promotions.patch`, edits
+  `src/popup/index.ts` only, under `__GEOSPOOF_BROWSER__`) removes from the built-in add-on's popup
+  `#iosPromoLink` (App Store link to GeoSpoof's paid iOS app), `#vpnPromoLink` (the Proton VPN
+  affiliate slot, hidden but present), `#coffeeRow` (donation), `#reviewLink` with the separator
+  before it and `#reviewDialog` (a review request for a store listing the built-in add-on doesn't
+  come from), and the `.ecosystem-link` row once it is empty. Their handlers find nothing and do
+  nothing. The Need help and Verify links stay: they are help, not promotion. Chrome, Safari and
+  Firefox builds of the extension are unchanged (the define is false there and in Vitest).
+- **Reason:** GeoSpoof Browser is free and built for non-commercial use ("GeoSpoof Browser is
+  free"), which is also what Google's Safe Browsing terms ask of a key's use.
+- **Looked through the rest of the browser (read 2026-12-28):** the popup's onboarding dialog has
+  no links; the Pro notes are Safari-only (`proLocked = __SAFARI__ && …`); the About pages (B6)
+  link only to `geospoof.com/`, `/browser/source`, `/privacy` and `/terms`. The new tab's default
+  top sites are Mozilla's (`DefaultSites.sys.mjs`: Wikipedia, YouTube, Reddit, a regional news
+  site, and addons.mozilla.org in some regions) with sponsored tiles off, and the default
+  bookmarks are Mozilla's (`default-bookmarks.html`: support.mozilla.org and mozilla.org pages);
+  both are as in stock ESR, nothing paid and nothing of GeoSpoof's, so they stay.
+- **Not changed (the maintainer's call):** the Need help and Verify links go to geospoof.com, whose
+  pages also sell GeoSpoof's iOS app.
+- **Evidence:** `browser_geospoof_popup.js` (new) failed on round two's build (measured
+  2026-12-28: the App Store link rendered and all five ids were present, 6/8) and passes with X4
+  (below).
+## 2026-12-28: Stock ESR's position can time out in stock-parity (found, not fixed)
+- **Decision:** none yet; recorded so the next failure isn't read as a GeoSpoof regression.
+- **What happened:** `node tests/leaks/run.mjs stock-parity` at 17:39:07Z failed 6/7: in the stock
+  ESR launch the probe's `getCurrentPosition` (`timeout: 8000`) reported "3 Position acquisition
+  timed out" and the watch reported nothing, while GeoSpoof Browser's got the test server's
+  position. The same run three minutes later (17:42:39Z, same build, 1-minute load 10) passed
+  7/7. The browser log shows stock's network provider answered the first request and then served
+  later ones from its cache ("Use request cache:true"), so the timeout is the oracle's, not the
+  build's. One earlier occurrence in this work dir's logs, also stock-side. Not investigated
+  further in this step (inferred: the provider's Wi-Fi scan timeout plus load can exceed the 8 s
+  budget).
+## 2026-12-28: Mozilla's ESR builds as references: scripts/fetch-references.sh
+- **Decision:** the reference builds the leak suite compares with come from one script,
+  `scripts/fetch-references.sh [locale…]` (default `en-US ja-JP-mac fr en-GB es-MX es-ES pt-PT zh-TW
+  sv-SE nb-NO`). For each app not yet in `$GSB_WORK/reference/` it downloads
+  `mac/<locale>/Firefox 153.9.0esr.dmg` from archive.mozilla.org, checks its SHA-512 against that
+  file's line in the `SHA512SUMS` `scripts/fetch-source.sh` verified with Mozilla's GPG key, mounts
+  it read-only at `/tmp/gsb-ref-<locale>` with `-nobrowse`, copies the app out with `ditto`, detaches
+  and deletes the dmg. Nothing is installed or put in `~/Downloads`. `en-US` stays `Firefox ESR.app`
+  and `ja-JP-mac` `Firefox ESR ja.app`; others are `Firefox ESR <locale>.app`.
+  `tests/leaks/lib/session.mjs` exports them as `REFERENCES` (locale → binary). The `Browser`
+  launcher gained an `args` option (command-line arguments before the start URL), for
+  `-AppleLanguages` and `-AppleLocale`.
+- **Reason:** round three's plan; round two fetched two references by hand, and round three needs eight more.
+- **Evidence:** measured 2026-12-28: the script exited 0, every app's `CFBundleShortVersionString` is
+  153.9.0, no `/tmp/gsb-ref-*` mount remained, `~/Downloads` unchanged; 5.0 GB for ten apps.
+## 2026-12-28: Regional tags use a Mozilla build in the same language (gap rank 3)
+- **Decision (the maintainer's, round two's recommendation):** `firefoxLocaleFor(tag)` in the engine module
+  returns the tag if Mozilla ships it, else its bare language if shipped, else the build
+  `REGIONAL_FALLBACK` (`FirefoxLocales.sys.mjs`) names: `en-*` → `en-GB`; `es-*` → `es-MX` when the
+  region is in `AMERICAS` (`AR BO CL CO CR CU DO EC GT HN MX NI PA PE PR PY SV US UY VE 419`), else
+  `es-ES`; `pt-*` → `pt-PT`; `zh-HK`, `zh-MO` → `zh-TW`; `sv-AX` → `sv-SE`; `nb-SJ` → `nb-NO`. The
+  language-wide entries apply only to a tag with a subtag (a bare `en`, `es` or `pt` keeps its own
+  list, as before). Anything else keeps the identity's own list: the 37 country locales in languages
+  Firefox isn't localized in, and other unshipped tags such as `zh-SG`, are not decided. The `Intl`
+  locale stays the identity's first tag (`en-AU|en-GB,en`).
+- **Reason:** a list such as `["en-AU","en"]` is one no Firefox build sends. Someone in Sydney or
+  Luanda most likely runs the British English or Portuguese (Portugal) build (inferred). The `Intl`
+  locale is the place's because Firefox gives a page the Mac's region when the region's language is
+  the build's (`LocaleService::GetRegionalPrefsLocales`, read).
+- **Evidence:** the extension's 247 country locales: 128 covered before, 82 mapped now, 37
+  unchanged (counted 2026-12-28; `docs/gaps.md` rank 3). The engine module's xpcshell test gained
+  `en-AU`, `es-CO`, `es-PE`, `es-GQ`, `pt-AO`, `zh-HK`, `zh-MO`, `sv-AX`, `nb-SJ` (each with
+  `defaultAcceptLanguagesFor(<mapped>)`) and `sw-KE`, `zh-SG` unchanged; it failed first (`en-AU`:
+  `en-AU,en` where `en-GB,en` was expected) and passes with the change. `regional-language-parity`
+  before: all 7 list fields differed in all 7 places (known-gap, 21/70 cases, 17:59Z); after: all
+  equal (spoofed, 70/70, 18:15:44Z). **`Intl` differs from the references in every place, measured, and is left as
+  decided:** the reference pages report their build's own locale (`es-MX`, `zh-Hant-TW`, …) or
+  `en-US` for en-GB, because `-AppleLocale` reaches only the parent process and the content process
+  reads the real Mac's region (`en_US`). The parent of the same launches reports `en-AU` (en-GB
+  build, `en_AU`) and `es-CO` (es-MX build, `es_CO`), and `en-US` with no region argument, which
+  supports the place's tag for a Mac really set to that region (inferred for pages, not measured).
+## 2026-12-28: A new leak-matrix entry: language-list-regional-fallback
+- **Decision:** `language-list-regional-fallback`, measured by the new `regional-language-parity`
+  test: at Sydney (`en-AU`), Bogotá (`es-CO`), Malabo (`es-GQ`), Luanda (`pt-AO`), Hong Kong
+  (`zh-HK`), Mariehamn (`sv-AX`) and Longyearbyen (`nb-SJ`) with the language "match", language-parity's
+  list fields (`navigator.language` and `navigator.languages` in the page and a worker, and the
+  navigation's, the page's and the worker's `Accept-Language`) compared with Mozilla's ESR in the
+  same language (`en-GB`, `es-MX`, `es-ES`, `pt-PT`, `zh-TW`, `sv-SE`, `nb-NO`), launched with the
+  place's `TZ`, `-AppleLanguages '(<tag>)'` and `-AppleLocale <ll_RR>`. The `Intl` fields are
+  compared and written into the value and a note, and don't decide the surface (previous entry).
+- **Reason:** plan decision 10; the mapping needs a test against Mozilla's own builds, or a
+  regression would go unseen.
+- **Evidence:** measured: known-gap on the build without the mapping (2026-12-28 17:59Z, 21/70
+  cases); spoofed with the mapping (18:11:49Z and 18:15:44Z, 70/70 cases; `language-parity` 18/18 and
+  `runtime-switch` 77/77 in the same runs).
+## 2026-12-28: Three leak-matrix entries for the strings browsers write into pages (gap rank 1)
+- **Decision:** `language-parity` gains three surfaces, each read by the probe page's new
+  `window.browserStrings()` (`tests/leaks/server.mjs`) and compared at Tokyo with Mozilla's
+  Japanese ESR (R1, `TZ=Asia/Tokyo`) and at Paris with its French ESR (`TZ=Europe/Paris`,
+  `-AppleLanguages '(fr-FR)' -AppleLocale fr_FR`), GeoSpoof Browser set to each place with the
+  language "match". A surface is spoofed only when every field equals the reference's in both
+  places and each reference differs from stock English ESR (the meaningfulness check
+  `unlabelled-cjk-font` uses). The French build's language list and `Intl` locale go in the values.
+  - `browser-strings-properties` (Mozilla's `.properties` files): eight `validationMessage`s
+    (valueMissing on a text input, a checkbox and a select; typeMismatch email and url;
+    patternMismatch; rangeUnderflow; stepMismatch), the widths of `<input type=submit>`, `reset`,
+    `file` and a closed `<details>` (their labels aren't readable, their widths are), an image
+    document's title and an invalid image's alt text in same-origin frames, a `DOMParser` parse
+    error's text, and the messages of the deprecation reports a `ReportingObserver` gets.
+  - `ua-widget-locale`: the widths of `<input type=time>` and `<input type=datetime-local>`.
+  - `browser-strings-fluent` (Fluent files): the error document of an XML file whose
+    `xml-stylesheet` has an empty `href`, and the height of an unstyled XML file's pretty-print
+    view in a 20 px frame.
+  `stock-parity`'s probe also loads `resource://gre/res/page-l10n/ja-JP-mac/dom/dom.properties`
+  with `fetch()`, an image and a stylesheet (the app's own `res/locale/dom/dom.properties` as the
+  control), and a case requires all three to fail exactly as in stock ESR, which has no such file.
+- **Reason:** plan decision 10 and item 10. The fields are what TorZillaPrint reads, so the
+  suite measures what a real fingerprinting page sees. Read (not run) in arkenfox/TZP at commit
+  `c237ce7d7f6b`, `js/region.js`: `get_l10n_validation_messages` (validationMessage of 13 inputs),
+  `get_l10n_media_messages` (frames `tzpInvalidImage` and `tzpScaledImage` on
+  `images/InvalidImage.png` and `images/ScaledImage.png`: the img's `alt` and the document's
+  `title`, MediaDocument.properties), `get_l10n_reporting_messages` (a buffered
+  `ReportingObserver` for `deprecation`, up to ten `body.message`s; they come from
+  `dom.properties` through `nsContentUtils::GetMaybeLocalizedString` with the document,
+  `dom/bindings/BindingUtils.cpp` `ReportDeprecation`, read), `get_l10n_xml_messages`
+  (`js/generic.js` `get_isXML`: 13 `DOMParser` parse errors' text), `get_l10n_xslt_messages`
+  (`xml/xslterror.xml`, an `xml-stylesheet` with `href=""`, read as `children[0].textContent`) and
+  `get_l10n_xml_prettyprint` (`xml/xmlunstyled.xml` in a 20 px frame, the root's height). The
+  probe reproduces each with fewer inputs; TorZillaPrint's own page is not run (fingerprint pages
+  stay opt-in and out of the repo).
+- **Evidence:** measured 2026-12-28 18:44:55Z on round three's build before B9, E8 and E12
+  (`$ART/evidence/strings-before.txt`): all three known-gap; 26/44 language-parity cases (every
+  string and width differs from R1 and from the French ESR, e.g. `validationMessage` "Please fill
+  out this field." where R1 has "このフィールドは入力必須です。" and the French ESR "Veuillez
+  compléter ce champ."; `<input type=time>` 90 px against 60 in both references); stock-parity
+  8/8, the packaged-strings check passing because the files don't exist yet (fetch `NetworkError`,
+  image and stylesheet `error` in both builds).
+## 2026-12-28: Mozilla's page-visible strings come from its signed macOS langpacks (B9)
+- **Decision:** `scripts/fetch-source.sh` downloads every `mac/xpi/<locale>.xpi` the GPG-verified
+  `SHA512SUMS` lists (103 for 153.9.0esr, en-US included) into `$GSB_DOWNLOADS/xpi/` and checks each
+  against its line; a mismatch deletes the file and is an error, a complete earlier download is
+  kept and checked again. `scripts/prepare-tree.sh` extracts from each, after the additions commit
+  and before branding, `global/dom/dom.properties`, `global/layout/{HtmlForm,MediaDocument,xmlparser}.properties`
+  and `localization/<locale>/dom/{xslt,XMLPrettyPrint}.ftl` into
+  `$GSB_TREE/dom/locales/page-l10n/<locale>/{dom,layout}/`, writes `locales.properties` (the locale index E8 reads) and `page-l10n.mozbuild`
+  (`RESOURCE_FILES["page-l10n"][<locale>][<dir>]`), and commits it as `page-l10n: Mozilla's
+  localizations of page-visible strings` (no `GeoSpoof-Patch:` line, never exported; the
+  `--replace` check accepts it like `branding:`). **en-US is left out**: its strings are the app's
+  own (`chrome://global/locale/`), so a document with no strings part, or an en-US identity, needs
+  no copy. The locale set must be `SHIPPED_LOCALES` minus `en-US` and `ja` (on macOS Mozilla's
+  Japanese build is `ja-JP-mac`, also in the list), 102 locales, or the script stops; so must every
+  file. Product patch B9 (`product/0009-package-page-strings`, 7 lines) includes the generated file
+  from `dom/locales/moz.build` and adds `@RESPATH@/res/page-l10n/*` to
+  `browser/installer/package-manifest.in`. Mozilla's files keep their MPL-2.0 headers; nothing is
+  committed to the repo.
+- **Reason:** plan decision 7. The strings are Mozilla's own translations for the same version, from
+  files Mozilla signs; a page then reads exactly what that language's build writes. Langpacks are
+  half a megabyte each (`ja-JP-mac` 553,455 bytes), the full builds 140 MB.
+- **Evidence:** measured 2026-12-28: `fetch-source.sh` verified 103 langpacks; every one of the 102
+  has all six files (counted); `sco` and `szl` ship empty `.ftl` files (Mozilla's, nothing
+  translated: Fluent falls back to en-US). The packaged app's `omni.ja` lists 612 files under
+  `res/page-l10n/` in 102 locale directories (613 with the index, from the second build). `test_geospoof_page_l10n.js` (additions xpcshell)
+  passes: one directory per shipped locale but en-US and ja, each `.properties` loads through
+  `Services.strings` with content, every file opens, the Japanese `FormValidationValueMissing` is
+  "このフィールドは入力必須です。", and a web page's principal may not load the files
+  (`NS_ERROR_DOM_BAD_URI`); stock-parity's case finds `fetch()`, an image and a stylesheet of
+  `resource://gre/res/page-l10n/ja-JP-mac/dom/dom.properties` failing exactly as in stock ESR.
+## 2026-12-28: The strings locale is a third part of languageOverride (E8)
+- **Decision:** `languageOverride` may be `"<Intl locale>|<list>|<strings locale>"`
+  (`"ja-JP|ja,en-US,en|ja-JP-mac"`). E6's `LanguageOverrideList` stops at the second `|`; the new
+  `LanguageOverrideStrings` returns the third part when it matches
+  `[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}`, else nothing. Every other reader of the field goes
+  through `LanguageOverrideLocale`/`LanguageOverrideList` or copies it whole (checked: `BrowsingContext.cpp`,
+  `Navigator.cpp`, `nsGlobalWindowInner.cpp`, `nsGlobalWindowOuter.cpp`, `SVGTests.cpp`,
+  `RuntimeService.cpp`, `WorkerPrivate.cpp`, `Sandbox.cpp`, `nsPresContext.cpp`, `txNodeSorter.cpp`,
+  `nsHttpHandler.cpp`; `HttpBaseChannel.cpp` and `CanonicalBrowsingContext.cpp` pass the raw value
+  on). Engine patch E8 (`engine/0008-browser-strings-language`, the reserved number) adds
+  `nsContentUtils::GetPageStringsBundle(document, path)`: the bundle of
+  `resource://gre/res/page-l10n/<strings locale>/<path>` for the document's browsing context's top
+  (or its scope window's, for a `DOMParser` document), kept in a main-thread map by URL with a
+  failed load kept as null and cleared at shutdown; null under Resist Fingerprinting's `JSLocale`. It loads only a locale listed in `page-l10n/locales.properties`, which `prepare-tree.sh` generates beside the files: a missing `resource:` file is a deliberate crash under automation (`CheckForBrokenChromeURL`, `netwerk/base/nsNetUtil.cpp`; measured: the first build's patch test crashed its content process on `zz-ZZ`).
+  `Get/FormatMaybeLocalizedString` use it for `HtmlForm.properties` and `dom.properties` (form
+  labels, `<details>`, `validationMessage`, the file input's text, and the deprecation reports'
+  messages, which already pass the document), `MediaDocument::FormatStringFromName` for
+  `MediaDocument.properties` (image and media titles, the invalid-image text), and
+  `nsExpatDriver::HandleError` for `xmlparser.properties`. A key the localized copy lacks falls back
+  to the app's string. The engine module's `languageOverrideOf` writes the third part when the
+  identity's Firefox build (`firefoxLocaleFor`, gap rank 3) isn't en-US, naming the packaged locale
+  (`ja` → `ja-JP-mac`), and then always writes the locale part. One tag or two parts (WebDriver
+  BiDi, older policies), a malformed part (`../x`) and an unpackaged one (`zz-ZZ`, `ja`) keep the
+  app's strings, as stock does.
+- **Reason:** plan decisions 8 and 9. A separate part keeps the strings language explicit and
+  validated where the C++ reads it, and keeps engine patches free of GeoSpoof's settings: the
+  module chooses which build's strings an identity gets, as it chooses the list.
+- **Evidence:** measured 2026-12-28. `browser_geospoof_page_strings.js` before E8 (build with B9):
+  10 of 20 checks failed (every string English, and `navigator.languages` read
+  `["ja","en-US","en|ja-JP-mac"]`); after: 21 of 21 (Japanese `validationMessage`, summary, submit value and label, reset label, file input text and button, image title, `DOMParser` error, equal to the packaged strings; English for two parts, one tag, `../x`, `zz-ZZ`, `ja`, and under Resist Fingerprinting with `privacy.spoof_english` 2, which `JSLocale` needs). E6's, E7's (both files), E9's and E10's patch tests and the engine module's xpcshell directory still pass (`$ART/evidence/strings-patch-tests-after.txt`). `language-parity` 2026-12-28 21:56:00Z: `browser-strings-properties` spoofed at Tokyo and Paris; `runtime-switch` 77/77 with `browser-strings` spoofed ("Veuillez compléter ce champ."). E8 is 192 code lines, 123 test lines.
+## 2026-12-28: The date and time widgets follow the override's locale (E12)
+- **Decision:** engine patch E12 (`engine/0012-ua-widget-locale`, 11 code lines):
+  `nsGlobalWindowInner::GetWebExposedLocales` returns the override's `Intl` locale
+  (`LanguageOverrideLocale`) for a window whose tab has a language override, unless Resist
+  Fingerprinting's `JSLocale` applies (the same context-free check `LocaleService` makes, so it then
+  answers as today with its spoofed locale; the window's own check missed a pref change made after
+  the document was created, measured in the patch test). Only UA widgets and chrome call it (`[Func="IsChromeOrUAWidget"]`); the date and
+  time inputs lay out their fields from it (`datetimebox.js` `this.mLocales`).
+- **Reason:** plan decision 9. The widgets' widths showed the app's 12-hour layout (90 px) where
+  Mozilla's Japanese and French builds give 60. The ja and fr placeholders equal en-US's, so the
+  locale alone fixes the layout (read in the langpacks' `datetimebox.ftl`).
+- **Evidence:** measured 2026-12-28. `browser_geospoof_widget_locale.js` before E12: 4 of 9 checks
+  failed (`getWebExposedLocales()` `["en-US"]` and three fields under `ja-JP|…` and `fr-FR,fr`);
+  after: 9 of 9 (`["ja-JP"]`, two fields, 60 px against 90; `["en-US"]` under RFP with
+  `privacy.spoof_english` 2). `language-parity` 21:56:00Z: `ua-widget-locale` spoofed, `time` 60 and
+  `datetime-local` 187 px in both places, as both references.
+## 2026-12-28: The browser-strings fields decide their surfaces, not cases of their own
+- **Decision:** in `language-parity`, the fields of `browser-strings-properties`, `ua-widget-locale`
+  and `browser-strings-fluent` set each surface's measured status and are logged when they differ;
+  they are not separate cases. The meaningfulness checks (each reference differs from stock English)
+  stay cases. The matrix holds each surface to `expected` in both directions, so a regression in
+  any field still fails the run.
+- **Reason:** with per-field cases, `browser-strings-fluent`, a gap the matrix records as known
+  until E13, failed the run four more times (measured 21:56:00Z), so no run could pass while a
+  recorded gap is open. Unlabelled-CJK and `xsl:sort` keep their per-field cases (both spoofed).
+- **Evidence:** `node tests/leaks/run.mjs language-parity runtime-switch` 2026-12-28 22:02:47Z:
+  passed, 26/26 and 77/77, every surface equal to `expected`.
+## 2026-12-28: The Fluent strings pages read come from a registry of their own (E13)
+- **Decision:** engine patch E13 (`engine/0013-fluent-page-strings`, 262 code lines by the count in blueprint 4.4; first recorded as 274). The XSLT
+  processor's error text (`dom/xslt.ftl`) and the XML pretty-print header (`dom/XMLPrettyPrint.ftl`)
+  use the document's strings locale (E8's third `languageOverride` part) when it is packaged,
+  through `L10nRegistry::GetPageStrings`: a private `L10nRegistry` per process, created lazily on
+  the main thread, holding one source per strings locale asked for
+  (`resource://gre/res/page-l10n/<locale>/`, the locale's own directory because the source maps
+  `ja-JP-mac` to `ja-JP-macos`) and the app's own strings (`resource://gre/localization/{locale}/`)
+  in its default locale; the locale chain is the canonical strings locale, then that default
+  locale. It is never the global registry, whose `register_sources` alone broadcasts available
+  locales (`broadcast_settings_if_parent`, `l10nregistry-ffi/src/registry.rs`, read), so
+  `Services.locale.availableLocales` and the app locale don't change. `Localization::Create`,
+  `DOMLocalization` and `DocumentL10n::Create` take an optional registry. A `DOMLocalization` made
+  with one gives its roots that locale's `lang` and `dir` (`SetRootInfo`) instead of the app's.
+  Which locales are packaged comes from B9's `locales.properties`, read by E8's lookup, now
+  `nsContentUtils::GetPageStringsLocale`; `prepare-tree.sh` writes nothing new. Resist
+  Fingerprinting's en-US still wins.
+- **Reason:** plan decision 9 (the smallest route that leaves the global registry alone:
+  `localization_new_with_locales` already takes a registry, `l10nregistry_new` makes one; no Rust
+  change). The header's `lang` was found during the work: with the Japanese strings in place the
+  Tokyo pretty-print height was 807 against R1's 954, because `SetRootInfo` marked the header with
+  the app locale (`en-US`, R1 `ja`) and `XMLPrettyPrint.css` sets it in `monospace`, 13 px for
+  `x-western` and 16 px for `ja` (`font.size.monospace.ja`, `all.js`, read). Page-level monospace
+  text measured the same in R1 and here (one-off probe, 13 px; 16 px with `lang=ja` in both).
+- **Evidence:** measured 2026-12-28. `browser_geospoof_fluent_strings.js` before E13: 3 checks
+  failed (the XSLT error, its message, the header English); after the registry alone, the header's
+  `lang` check failed (`en-US`); after E13: 15 passed, 0 unexpected (Japanese text and `lang`
+  `ja-JP-macos`; two parts, one tag and RFP keep English; parent `availableLocales` `en-US` and app
+  locale `en-US` unchanged before and after, content app and regional locales unchanged). E8's test
+  21 passed and E12's 9, the engine xpcshell directory 4 of 4. `node tests/leaks/run.mjs
+  language-parity stock-parity` 23:23:53Z: `browser-strings-fluent` spoofed (Tokyo Japanese error,
+  954; Paris French error, 375; stock English 407), stock-parity 8/8; 23:27:42Z with the matrix
+  updated: passed, 26/26 and 8/8.
+## 2026-12-28: The icon is copied from GeoSpoof's brand masters
+- **Decision:** `branding/assets/AppIcon.icon` is a copy of the browser's Icon Composer master in
+  GeoSpoof's brand repository (not published), and `branding/assets/icon-1024.png` a copy of its
+  iOS Default rendition at 1024 px. The pin is a flat SVG layer in the same two ambers; the
+  background is Apple's system fill (`"fill": "automatic"`: white in light, the system dark in
+  dark) instead of the white-to-cream and near-black gradients, with no custom shadow or
+  translucency. Change the icon in the brand repository and copy both files again; its drift check
+  reports any copy here that differs. Amends "The icon is the amber pin" above. The colours and
+  fill were changed again later the same day, below. (Reworded for publication, 2026-12-29.)
+- **Reason:** the maintainer, 2026-12-28: one home for the masters of all three products, drawn the way
+  Icon Composer expects (flat vector layers, Apple's standard fills), with no gradients sampled from
+  the AI-made image. The about-logo and `default*.png` images keep official Firefox's sizes, since
+  `branding/generate.sh` still derives them from `icon-1024.png`.
+- **Evidence:** read: the brand repository's decision record (item 7, the light fill). Measured: the build
+  and renders in this change's PR.
+## 2026-12-28: The icon is a two-tone green pin on dark
+- **Decision:** the pin is in two greens (`#4CAF50`, `#81C784`): the left half is GeoSpoof's brand
+  green, the right half a lighter green, replacing the two ambers. The background is Apple's system
+  dark fill (`"fill": "system-dark"`) in light and dark mode, instead of `automatic`; glass and
+  lighting stay Apple's defaults, including the small bright spot at the pin's tip. Both files under
+  `branding/assets/` are copied again from the brand repository (its decision record, same date), so
+  `icon-1024.png`, and the about-logo and `default*.png` images `branding/generate.sh` derives from
+  it, now show the dark tile. Replaces the colours of "The icon is the amber pin" and the light fill
+  of "The icon is copied from GeoSpoof's brand masters" above.
+- **Reason:** the maintainer chose it (option "3, two-tone brighter") after comparing options against other
+  browsers' icons: a white tile looked empty beside them, a dark tile in both modes sets the browser
+  apart from the GeoSpoof app (green on white), and the green keeps it in the GeoSpoof family.
+- **Evidence:** read: the brand repository's decision record. Measured: the brand repository's
+  drift check with this branch's copies enforced, in this change's PR. (Reworded for
+  publication, 2026-12-29.)
+## 2026-12-28: The browser asks for location by default; turned off, Geolocation answers spoofed tabs (E14)
+
+- **Decision:** "Preserve location prompts" is on by default in the browser (extension patch X5), so
+  it asks as stock Firefox does. Turned off, the tab's position carries `withoutPrompt`, the
+  `GeoSpoofGeo` actor passes it as the second argument of
+  `BrowsingContext.setGeolocationServiceOverride(position, withoutPrompt)`, and engine patch E14
+  (`engine/0014-geolocation-without-prompt`) decides in `Geolocation`, with one function
+  (`Geolocation::AnswersWithoutPrompt`) for both the request and `permissions.query`: a request is
+  answered with no prompt, and the query says `granted`, only while the document's tab has an
+  override set with the flag **and** the user has stored no decision for the site or the tab
+  (`PermissionDelegateHandler::GetPermissionForPermissionsAPI` is `UNKNOWN`, which includes the
+  tab's temporary permissions and, for frames, the top-level page's). Nothing is written to the
+  permission store, so nothing can outlive the override, be wider than the tab, or come back after
+  the user clears it; the site panel shows no location permission for such a tab, and a user who
+  wants to be asked turns the switch on or chooses Block (review finding 5). When the override is cleared (GeoSpoof off, the site excluded, the add-on
+  disabled), every request it answered without a prompt ends with no callback, before the tab's
+  locators move back to the real service, and a request decided but not yet allowed is sent to
+  Firefox's prompt instead. When the flag's effective value changes, the tab's `PermissionStatus`
+  objects re-read their state through the notification Firefox sends when a tab's temporary
+  permissions are cleared (`browser-perm-changed`, `cleared`, the tab's browser id). A stored or
+  tab-scoped Allow or Block, and `permissions.default.geo`, take Firefox's normal path. A request the
+  user allowed in Firefox's prompt keeps Firefox's model (blueprint 4.8): its watch follows the
+  real position once spoofing stops for the tab, as in Firefox. With macOS location access denied
+  for the app, Firefox's own "turn on location in System Settings" dialog still appears, but with
+  the switch off it appears with no site prompt before it, where stock Firefox shows it only after
+  the user's Allow (`geo.prompt.open_system_prefs` is true, so it also opens System Settings). It
+  is kept: skipping it to answer at once would be page-visible behaviour stock Firefox on that Mac
+  never shows (review, 2026-12-29) (read: `GeolocationSystemMac.mm` and
+  `nsGeolocationRequest::Allow`; not measured, tests never reach it).
+  E14 is its own patch, not an amended E4: E4 is delivery and E14 is consent (one concern per
+  patch), and amending E4 means an autosquash rebase under nine later engine commits.
+  Replaces PR #6's session permission written by the engine module, which was never merged.
+- **Reason:** the switch did nothing (the maintainer's test, 2026-12-28). PR #6 gave each spoofed origin
+  a session permission; its review (2026-12-28, not published) found the failure
+  blueprint 4.6 predicts for a stored permission: it outlived the override and was wider than it
+  (findings 1, 3, 5, 6), and the docs didn't say why the invariant was dropped (finding 4).
+  Deciding in `Geolocation` is the design 4.6 asks for, and every finding's test passes with it.
+  A shared or service worker's `permissions.query` has no tab, so it reads the stored permission
+  (`prompt`) while the tab reads `granted`; stock Firefox does the same after a not-remembered
+  Allow, which is also tab-scoped (read: `PermissionStatusSink::ComputeStateOnMainThread`; not
+  measured).
+- **Evidence:** measured 2026-12-29. Each test was written first and run on the PR #6 build (its engine
+  module and main's E4) before any fix. `browser_geospoof_prompt.js` (engine module and E14 together):
+  33 passed, 21 failed before (the store held a `geo` entry; all three watch variants received
+  `36,37,37,37`, the real latitude, and started the device; the path-split origin read `prompt` on
+  the covered page in one tab order and `granted` with the real position on the excluded page in
+  the other; a tab-scoped Block read `granted` and got the spoofed point); 58 passed, 0 failed after.
+  `browser_geospoof_without_prompt.js` (E14's own test): 17 passed, 5 failed before (no `granted`, no
+  answer without a prompt, the watch waited for a prompt, the cross-origin frame was asked); 22
+  passed, 0 failed after. Its race task (20 requests cleared one task later) passes before and
+  after and can't be timed to fail first. Its requests most likely reach the decision after the
+  clear (the decision waits on `SendGetSystemGeolocationPermissionBehavior`), so they go to
+  Firefox's prompt; the guard it is meant to cover, the `mAllowedWithoutPrompt && !isOverride`
+  branch in `nsGeolocationRequest::Allow` that re-queues a request decided with the override and
+  allowed after it is cleared, is verified by reading only (review LOW, 2026-12-29). The leak test `geo-prompt`: before, on the PR #6 build
+  (04:44Z), `geo-watch-after-spoofing-off` real; after (05:36Z), 10/10 cases, all three surfaces
+  spoofed, with `runtime-switch` 77/77 and `geo-first-call-cross-site` 2/2 on the same build.
+  E14 is 99 code lines (blueprint 4.4's count), total 1,402 of 1,500. On a build from a freshly prepared tree (`prepare-tree.sh --replace`,
+  the export round trip unchanged, `build-extension.sh` 6171/6171, `mach clobber objdir`,
+  `build.sh`): every patch's test and the three geospoof browser tests passed with 0 failures (E14's
+  22, the prompt test 58), the three xpcshell tests 4, 10 and 5 of the same, and the full leak suite
+  (2026-12-29 07:01Z) passed, 239/239 cases, `geo-prompt` 10/10.
+
+## 2026-12-28: A replaced context carries the tab's position (review finding 2)
+
+- **Decision:** when Firefox replaces a tab's top `BrowsingContext` for a navigation that keeps
+  the identity (a link from a page that can enter the back/forward cache, `ProcessIsolation.cpp`
+  886-910), the engine module's `onAttached` copies the old context's position to the new one and
+  publishes it, as it already did for the zone and language. `identityDiffers` also reports a
+  difference when the context's published position isn't the identity's, so E3 applies it whatever
+  the order of `browsing-context-attached` and the process-switch callback.
+- **Reason:** the new document's actor found no position for the new context id and cleared the
+  override, so the page got the real service. This was in main before PR #6: with prompts on, a
+  user who clicked Allow and then followed a same-site link gave that site the real position.
+  Nothing measured it: every navigation in `geo-first-call-cross-site` and `runtime-switch` changes
+  identity.
+- **Evidence:** measured 2026-12-29. `browser_geospoof_prompt.js`'s `same_identity_link_navigation`, before:
+  the link replaced the context and the page got latitude 37 (the harness's real provider) and
+  started the device, prompts off and with Firefox's prompt answered Allow; after the engine module
+  change alone, the Allow case passed. Leak test `geo-prompt`, before (PR #6 build, whose
+  `onAttached` is main's, 04:44Z): prompts on, after clicking Allow, context 17 -> 18 and the page
+  got 40.7128,-74.006 from `/real-geo`; after (05:36Z): the spoofed point in both modes.
+
+## 2026-12-28: Two leak-matrix entries: geo-same-identity-navigation and geo-watch-after-spoofing-off
+
+- **Decision:** new test `geo-prompt` (`tests/leaks/tests/geo-prompt.mjs`), the first leak test
+  that runs with the real default, `permissions.default.geo` 0 (the rest of the suite allows every
+  request), and reads prompts and clicks Allow in the chrome scope. It measures `geo-prompt`, which
+  moves from `runtime-switch` (which never measured it), and two new entries:
+  `geo-same-identity-navigation` (finding 2) and `geo-watch-after-spoofing-off` (finding 1). Each
+  phase uses its own tab, because a not-remembered Allow is for that tab only.
+- **Reason:** the review's findings had no product-level test, and `runtime-switch` notes that it
+  can't measure the prompt.
+- **Evidence:** `node tests/leaks/run.mjs geo-prompt runtime-switch geo-first-call-cross-site`, 2026-12-29
+  05:36Z: passed; before values in the entries' evidence. A first version of the test reused one
+  tab: the tab's not-remembered Allow then answered the later phases (measured 04:43Z).
+
+## 2026-12-29: The look is WaveFox's attached tabs with Lepton's icons, built in
+- **Decision:** the browser ships the look the maintainer approved on 2026-12-28: a subset of WaveFox
+  v1.99.153 (commit cdb4d9c, MIT) with attached tabs (shape 1), roundings 3, tab separators, drag
+  space, the softer shadow (11% light, 45% dark; upstream 25% and 100%) and Lepton's icons
+  (Firefox-UI-Fix as bundled in that commit, MPL-2.0), with native macOS right-click menus and no
+  see-through window frame. The files are in `additions/browser/components/geospoof/look/`, only
+  what is used (`node tests/look/check-assets.mjs`: 9 stylesheets, 163 icons), each change listed in
+  `look/geospoof-look.css`'s header, attribution in `NOTICE`.
+  - **How it loads:** `GeoSpoofLook.sys.mjs` (a `profile-after-change` component) adds
+    `look/geospoof-look.css` to each browser window as a **user sheet** on
+    `browser-window-before-show`, through `nsIStyleSheetService.preloadSheet` and
+    `windowUtils.addSheet`. User origin is the origin a profile's `userChrome.css` has, so the
+    approved stylesheet's `!important` and `@layer` order cascade as they did there; a per-window
+    sheet styles that chrome document only, never a page; before-show means no restyle after the
+    first paint. Nothing goes in the user's profile folder.
+  - **Its own chrome package:** `chrome://geospoof-look/content/`, registered in `jar.mn` without
+    `contentaccessible`. The plan put it under `chrome://browser/content/`, but that package is
+    content-accessible (`browser/base/jar.mn` line 5, `contentaccessible=yes`, read), so a page
+    could have loaded the file and told this browser from stock ESR. stock-parity now checks that a
+    page's `fetch()`, image and stylesheet loads of it fail exactly as in stock ESR, which has no
+    such package (measured 2026-12-29 09:01Z: equal, 9/9 cases).
+  - **When it applies:** `geospoof.look.enabled` (default true) is on, `sidebar.verticalTabs` is
+    off, and `extensions.activeThemeID` is one of the three themes WaveFox's stylesheet tests for
+    (`default-theme@mozilla.org`, `firefox-compact-light@mozilla.org`,
+    `firefox-compact-dark@mozilla.org`; unset counts as the default theme). Any other theme or
+    vertical tabs gets Firefox's own look, so a user's theme never meets a half-styled window. The
+    module adds and removes the sheet live when any of those prefs changes. WaveFox's vertical-tab
+    modules aren't shipped.
+  - **Settings are default prefs** in `branding/geospoof-prefs.js`, read only by `-moz-pref()` in the
+    stylesheet, which pages can't use. `svg.context-properties.content.enabled` is **not** set,
+    unlike the approved profile copy: it changes how pages' SVG images render, and chrome:// icons
+    get context paint without it (`SVGContextPaint::IsAllowedForImageFromURI`, read).
+  - **Two changes from the approved copy, so a page gets the same size:** WaveFox's per-density tab
+    heights (36, 32, 40px) are removed so Firefox's (36, 29, 41px) apply: with them, compact gave the
+    page 3px less and touch 1px more. The drag space is
+    `WaveFox.HorizontalTabs.AttachedTabs.DragSpace` 3 instead of 2, so it applies in full screen
+    too: with 2, a full-screen window with its toolbars shown (macOS's default,
+    `browser.fullscreen.autohide` false) gave the page 8px more height (the full-screen CSS state set
+    by hand, 963.5 against 955.5 CSS px). Normal and maximized windows look the same either way.
+- **Reason:** the maintainer approved the look (2026-12-28) and asked for it built in. The size
+  rule is the maintainer's hard requirement and AGENTS.md rule 3: a page-visible
+  difference from stock ESR that isn't location, time or language is a bug.
+- **Evidence:** measured, 2026-12-29, the full leak suite (09:01:52Z, 251/251 cases) on this
+  branch's build: `look-size` 11/11; `window-inner-size` spoofed (first launch inner 1280x956, outer
+  1280x1040, equal to stock ESR). `browser_geospoof_look.js` failed before the fix (compact 1366x693
+  against 1366x696, touch 1366x675 against 1366x674, full screen 1366x691 against 1366x683) and
+  passes after (33/33). Not measured: native macOS full screen, because the Mac's screen was locked
+  and the window never entered full screen (sizemode stayed `normal` for `window.fullScreen`, the
+  View > Enter Full Screen command, and Firefox's own non-native full screen); the hand-set CSS state
+  stands in for it. The open main menu wasn't captured on screen either (`screencapture -l` refused
+  with the screen locked); the window's toolbars were drawn with `drawWindow` beside stock ESR
+  running the approved `chrome/` folder, light and dark, and match.
+
+## 2026-12-29: The 28px-short first run was the Bookmarks Toolbar on about:home
+- **Decision:** none needed; the look isn't the cause. Recorded so nobody chases it again.
+- **Reason:** the approved look's notes record one first run 28px short of 1280x956. look-size's real
+  first run (the suite's quiet-startup prefs and the remote agent's recommended prefs left out)
+  shows why: GeoSpoof Browser's first page is `about:home` (our prefs turn `about:welcome` off), and
+  with Firefox's default `browser.toolbars.bookmarks.visibility` "newtab" the Bookmarks Toolbar
+  (`PersonalToolbar`, 28px) shows on it, so the first page is 1280x927.5 CSS px, with the look on
+  and off alike. A web page loaded in that tab hides the toolbar and gets 1280x956. Stock ESR's
+  first page is `about:welcome`, which shows no Bookmarks Toolbar (1280x955.5). The remote agent's
+  recommended prefs set the toolbar to "never", which is why runs under automation never showed it.
+- **Evidence:** measured, look-size, 2026-12-29 08:28Z and 09:01Z: real first run, look on and off,
+  `about:home` 1280x927.5 with toolbars TabsToolbar 44, nav-bar 40, PersonalToolbar 28, then
+  `size.html` 1280x956; stock ESR real first run `about:welcome` 1280x955.5, TabsToolbar 44 and
+  nav-bar 40. Inferred: the earlier 28px run read the first page (or a new tab) on a real first run.
+
+## 2026-12-29: 0.1 is built, signed and notarized on the build Mac by scripts/release.sh
+- **Decision:** the 0.1 beta for macOS on Apple silicon is built, signed with the Developer ID
+  Application identity of team 9445Q654K8 from the login keychain, notarized through `asc` (the
+  team's App Store Connect key in the system keychain) and packaged on the build Mac by
+  `scripts/release.sh`, from a clean commit. No CI and no GitHub Actions workflow for 0.1. The
+  script never uploads, tags or pushes; it writes `publish-steps.md`, and publishing is the maintainer's
+  go-ahead. `docs/release.md` is the checklist. The self-hosted runner and the `release` environment
+  (blueprint section 9) stay the later design.
+- **Reason:** the maintainer's decision for 0.1 (2026-12-28), and the approval to use the signing
+  and notarization setup GeoSpoof GPS's releases already use on the build Mac.
+- **Evidence:** measured while planning (2026-12-29): `codesign --timestamp` with the identity ran
+  without a prompt, and `asc notarization submit --wait` returned Accepted for a probe.
+## 2026-12-29: The update channel is `esr`, the MAR channel `geospoof-browser-esr`
+- **Decision:** release builds use `--enable-update-channel=esr` (was `release` in the unbuilt
+  mozconfig) and `MAR_CHANNEL_ID` = `ACCEPTED_MAR_CHANNEL_IDS` = `geospoof-browser-esr`, both from
+  `config/product.toml`. Development builds keep `--disable-updater`.
+- **Reason:** Mozilla's ESR builds use the `esr` channel (`taskcluster/kinds/build/kind.yml`, read)
+  and stock ESR is the oracle; `app.update.channel` and the channel-dependent prefs then match it.
+  The esr channel also makes the updater trust `release_primary.der` and `release_secondary.der`
+  (`toolkit/mozapps/update/updater/moz.build`), which B4 replaces. A MAR channel id of our own
+  means the updater refuses a Mozilla MAR even if one were offered.
+- **Evidence:** read; configure measured (`config.status`: `MOZ_UPDATE_CHANNEL` esr, `MAR_CHANNEL_ID`
+  geospoof-browser-esr).
+## 2026-12-29: The update URL comes from the build configuration (B10)
+- **Decision:** product patch B10 adds a `MOZ_APPUPDATE_URL` configure option and writes it to
+  application.ini's `[AppUpdate] URL`; `scripts/lib.sh` sets it from `config/product.toml`
+  (`https://cdn.geospoof.com/browser/update/%CHANNEL%/%BUILD_TARGET%/%BUILD_ID%/update.xml`). Unset,
+  the URL is Mozilla's, as before.
+- **Reason:** the URL was always Mozilla's balrog server (`build/application.ini.in`, the host fixed
+  to `aus5.mozilla.org` in `build/moz.build`, no configure option), which would have sent Mozilla our
+  build id and locale and could never answer. The `AppUpdateURL` enterprise policy can override it,
+  but a policy shows "Your browser is being managed by your organization", which a page can't see but
+  every user would.
+- **Evidence:** read in 153.9.0esr. Its test is `tests/release/check-app.mjs`, not Mozilla's harness:
+  only builds with the updater have the section, and the release build has no tests.
+## 2026-12-29: The update feed is static, keyed by build id
+- **Decision:** the feed is one `update.xml` per build id at
+  `browser/update/<channel>/<build target>/<build id>/update.xml`, written by
+  `scripts/update-feed.sh`: every earlier shipped build id (tracked in `config/releases.json`,
+  appended only when the maintainer publishes) gets a file offering the new complete MAR, and the new build
+  id gets an empty `<updates/>`.
+- **Reason:** no server logic on the CDN, and a feed that lags can't offer a downgrade. The updater
+  offers an update unless its version is older, or equal with the same build id
+  (`updateIsAtLeastAsOldAs`, `UpdateService.sys.mjs`, read), so a feed keyed only by version could
+  offer an older respin of the same Firefox version. The CDN's default behaviour already serves
+  every key in its bucket (the extension repository's `cdk/lib/constructs/geo-tz-cdn.ts`, read), so no CDK change.
+- **Evidence:** read; the update test (below) exercised a feed written this way.
+## 2026-12-29: MAR keys: two RSA-4096 pairs in NSS databases outside the repo
+- **Decision:** `scripts/mar-keys.sh` made two self-signed RSA-4096 SHA-384 key pairs (primary
+  signs, secondary is the spare) in passwordless NSS databases under
+  `~/.config/geospoof-browser/mar/` (folder 0700, files 0600); their certificates replace Mozilla's
+  in the updater (B4). The maintainer backs both up offline and then removes the secondary from the Mac
+  (`docs/release.md`, "The MAR keys").
+- **Reason:** `signmar` signs through NSS and asks for a database password on the terminal, which an
+  unattended release can't answer; the same file protection as the Safe Browsing key. The updater
+  uses only the certificate's public key: on macOS `MacVerifyCrypto.cpp` takes it with
+  `SecCertificateCopyPublicKey` and checks an RSA SHA-384 signature, with no chain and no validity
+  dates (read), so a self-signed certificate is enough.
+- **Evidence:** read in `modules/libmar/verify/`; measured: the keys exist with those modes, and
+  `signmar -v` verified the release MAR against the tree's certificate.
+## 2026-12-29: Signed without the restricted entitlements
+- **Decision:** `mach macos-sign -e production-without-restricted -c release`: Mozilla's
+  hardened-runtime production entitlements without `com.apple.application-identifier` and
+  `com.apple.developer.web-browser.public-key-credential`.
+- **Reason:** both need a provisioning profile Apple grants to the team; without one a build signed
+  with them doesn't launch. The cost is passkeys through macOS's platform authenticator (`docs/gaps.md`).
+- **Evidence:** read in `tools/signing/macos/mach_commands.py` and
+  `security/mac/hardenedruntime/production/firefox.browser.xml`; measured: the release app is signed
+  with neither (`scripts/release.sh` checks).
+## 2026-12-29: Releases are labelled "0.1 beta"; Firefox's version stays Mozilla's
+- **Decision:** `config/product.toml` `[release]` has `version = "0.1"`, `label = "0.1 beta"` and
+  `number = 1`. `branding/generate.sh` writes `geospoof.release.label`; About shows
+  "0.1 beta · 153.9.0esr (aarch64)" (B6); the update's `displayVersion` is the label. Firefox's own
+  version (`153.9.0esr`, app version 153.9.0) is unchanged.
+- **Reason:** the user agent and add-on compatibility must match stock ESR, and the version is part
+  of both. The label is not web-visible.
+- **Evidence:** measured: `browser_geospoof_about_pages.js` failed without the label (2 of 15) and
+  passed with it (15 of 15) on the development build.
+## 2026-12-29: A release build's temporary files and key path stay under /tmp/gsb-*
+- **Decision:** `scripts/build.sh --release` sets `TMPDIR` to a `/tmp/gsb-release-build-*` folder for
+  the build, removed at the end, and passes configure a link there to the Safe Browsing key file.
+- **Reason:** the PGO profile run starts the instrumented browser with a Python `TemporaryDirectory`
+  profile (`build/pgo/profileserver.py`), which then lands in a `/tmp/gsb-*` throwaway, and
+  about:buildconfig shows the key file's path from configure's arguments. That profile sets
+  `geo.provider.testing`, which replaces the CoreLocation provider before it starts
+  (`dom/geolocation/Geolocation.cpp`, read), so the profile run never asks macOS for location. Other
+  build-machine paths (the compilers, the source and objdir) still show in about:buildconfig, which
+  pages can't load (no `MAKE_LINKABLE` in `nsAboutRedirector.cpp`, read).
+- **Evidence:** read; measured: check-app counted no key-file home path in about:buildconfig.
+## 2026-12-29: A new leak-matrix entry: webauthn-platform-authenticator
+- **Decision:** stock-parity also reads what a page learns about the macOS platform authenticator
+  (`isUserVerifyingPlatformAuthenticatorAvailable()`, `isConditionalMediationAvailable()` and two
+  `getClientCapabilities()` fields) in both builds and reports it as its own surface, expected
+  `known-gap`, outside the whole-output comparison.
+- **Reason:** the plan asked whether a page can see the missing passkey entitlement; it can, in one
+  call (`docs/gaps.md`, "Passkeys"). Kept out of the probe's whole output because it depends on the
+  signature, so it would turn `stock-parity` into a known gap and hide every other field's changes.
+- **Evidence:** measured: stock ESR true, GeoSpoof Browser false (development build, two launches
+  each, and the release build in the full suite on it).
+## 2026-12-29: In the release build the v5 phishing list is named goog-phish-proto
+- **Decision:** in an official build (`AppConstants.MOZILLA_OFFICIAL`) the engine module's
+  `safeBrowsingDefaults()` sets `urlclassifier.phishTable` to `goog-phish-proto,moztest-phish-simple`
+  and `browser.safebrowsing.provider.google5.lists` to
+  `goog-phish-proto,goog-malware-proto,goog-unwanted-proto` on the default branch. Development
+  builds keep `branding/geospoof-prefs.js`'s `googpub-phish-proto`. This refines "Safe Browsing is on
+  exactly when the build has a key" (2026-12-28) for the release build; nothing else changes.
+- **Reason:** Safe Browsing v5 has one social-engineering list, `se-4b`, and Firefox maps it to the
+  local name `goog-phish-proto` in an official build and `googpub-phish-proto` otherwise
+  (`nsUrlClassifierUtils.cpp`, `THREAT_NAME_CONV_TABLE_V5`, read). With the development builds' name
+  the release build never fetched a phishing list, and Google's phishing test page loaded where stock
+  ESR blocks it. The name is local: the list is what GeoSpoof LLC's key fetches, the same `se-4b`
+  the development builds fetch. The branding prefs file isn't preprocessed (only official branding's
+  is, `branding-common.mozbuild`), and one work tree serves both kinds of build, so the switch is at
+  runtime.
+- **Evidence:** measured: the full leak suite on release build A (2026-12-29 13:06Z) passed 251 of
+  251 cases but `safe-browsing-google-lists` was known-gap: phishing loaded, malware and unwanted
+  blocked, lists updated by google5 after 44 s. `test_geospoof_engine.js` failed with the new cases
+  before the change and the xpcshell directory passed after (5 of 5). Release build A2, with the
+  change (20261229083905, 2026-12-29 15:08:40Z full suite): `safe-browsing-google-lists` equal to
+  stock ESR, all three of Google's test pages blocked, lists updated by google5 after 9 s.
+## 2026-12-29: The release build: PGO, thin LTO, Mozilla's CPU flags
+- **Decision:** `mozconfigs/macos-release.mozconfig` builds with `MOZ_PGO=1` (instrumented build,
+  Mozilla's profile run, final build), `--enable-lto=thin` and `-mcpu=apple-m1`, Mozilla's aarch64
+  flags. Not cross-language: Mozilla builds with `--enable-lto=cross` and `--enable-profile-use=cross`
+  (`build/mozconfig.common`), which need rustc's LLVM to match clang's, and here rustup's rustc 1.97
+  is on LLVM 22 while Mozilla's clang is 21.1.8. `scripts/build.sh --pgo-profile` reuses an earlier
+  build's profile (for test builds); a shipped release runs the full PGO. Every release build gets one
+  `MOZ_BUILD_DATE`.
+- **Reason:** docs/gaps.md rank 8 (recursion depth) was inferred to come from building without
+  Mozilla's release optimisation. Pinning a rustc on LLVM 21 would mean another toolchain in the
+  user's rustup; Rust's PGO and cross-language inlining aren't what decides JavaScript recursion
+  depth (inferred).
+- **Evidence:** measured, release build A (2026-12-29): instrumented build and package 64 min,
+  profile run 9 min, final build 69 min, 142 min in all at a 1-minute load of 70-100; objdir 39 GB
+  (the instrumented objdir inside it), work folder 78 GB. Without `MOZ_BUILD_DATE` the binaries
+  kept the final pass's build id (20261229062604) while application.ini had the packaging time's
+  (20261229073501), which check-app caught. Recursion depth: docs/gaps.md rank 8.
+## 2026-12-29: The update test points the updater at the local feed from inside the browser
+- **Decision:** `tests/update/run.sh` launches the older release app untouched and sets the
+  `AppUpdateURL` policy in the running browser (`tests/update/stage.mjs`, WebDriver BiDi's chrome
+  scope: the policy service returns it), then starts a background check. The second launch, which
+  applies the staged update, has no WebDriver session.
+- **Reason:** Mozilla's recipe for a local update server puts `policies.json` in the app's
+  `Contents/Resources/distribution/`. In a signed, notarized bundle that breaks the seal, and macOS's
+  Gatekeeper stopped the launch at `_dyld_start` with a prompt on screen ("Prompt shown, waiting for
+  response", syspolicyd, measured 2026-12-29 10:03). A test must never put a dialog in front of the
+  user. Setting the URL in the running process is the one thing that differs from an installed copy;
+  the check, the download, the MAR signature and channel checks, staging and applying are the
+  updater's own code.
+- **Evidence:** measured 2026-12-29 10:07: release build 20261229083905 (test-A2) fetched
+  `update.xml` and the complete MAR of 20261229092314 (test-B) from the local feed, staged it
+  (`update.status` applied), applied it on the next start (`application.ini` BuildID 20261229092314),
+  and the updated app passed `codesign --verify --deep --strict` and `spctl -a -t exec`
+  (Notarized Developer ID). No Gatekeeper prompt during the run (syspolicyd log).
+## 2026-12-29: Tracked text loses private paths and names for publication
+- **Decision:** before the repository is published, every file git would publish passes
+  `scripts/check-public.sh`: no absolute home paths, no pointers into agents' run notes, no IP
+  address outside loopback and the documentation ranges, no e-mail address outside the allowed
+  domains, no gitleaks finding, and none of the maintainer's private words (a personal name,
+  unpublished repositories and folders), which are regexes in a file outside the repo
+  (`~/.config/geospoof-browser/public-words.txt`) so that the check doesn't publish them. Reviewed
+  exceptions are in `config/public-allowlist.txt`, each with a reason. What the check found was
+  reworded, not deleted: a personal name became "the maintainer" or "the user", "this Mac" "the
+  build Mac", a private path or run note a description of the measurement and its date, the
+  prototype "the prototype (not published)", and private repositories "GeoSpoof's other
+  repositories" or the product's name. The "free" decision keeps its decision with a neutral reason,
+  blueprint section 14 is "Open items for the maintainer", and `SECURITY_AND_MAINTENANCE.md` keeps
+  its controls without the GitHub plan note. In `tests/leak-matrix.json` only `evidence` strings
+  changed (four of them); no `expected` changed, so AGENTS.md rule 2 isn't touched. The repo is
+  published with fresh history (one commit), so the old history's text isn't published.
+- **Reason:** the repo was written as a private working repo and is to be published (the
+  maintainer, 2026-12-27, "The name is GeoSpoof Browser; the icon stays open; the repo goes public
+  later"). The private words are kept out of the repo for the same reason the check exists.
+- **Evidence:** measured 2026-12-29: on the tree before the change, the check's first version
+  listed 130 hits in 31 files, of which 4 were SVG path data read as IP addresses (now skipped) and
+  7 its own patterns (now in the private-words file); 119 hits in 26 files were real. After the
+  change: 0 hits, 4 allowlist entries used, gitleaks clean. `git diff --stat main` lists only text
+  files.
+
+## 2026-12-29: The popup shows no "Refresh this page to apply protection" warning (X3)
+- **Decision:** extension patch X3 also returns early from the popup's `checkInjectionStatus()`
+  (`src/popup/settings.ts`) under `__GEOSPOOF_BROWSER__`, so `#injectionWarning` never shows.
+- **Reason:** the warning asks the background (`CHECK_TAB_INJECTION`) whether the extension's
+  content script is in the active tab. The browser applies the settings in the engine and has no
+  content script, so with protection on the popup told the user to refresh every normal page,
+  and refreshing changed nothing. Found by the launching session from a screenshot of the
+  development build.
+- **Evidence:** measured 2026-12-29, `browser_geospoof_popup.js`
+  `no_refresh_warning_on_a_normal_page` (active tab https://example.com/, protection on): before,
+  the warning was shown (`display: block`) and the test failed; after, `display: none`, passing.
+## 2026-12-29: The new tab's weather box is off by default
+- **Decision:** `browser.newtabpage.activity-stream.showWeather` and
+  `browser.newtabpage.activity-stream.widgets.weather.enabled` (the Nova widget) default to
+  false. The Weather toggle stays in the new tab's customize panel, so a user can turn it on.
+- **Reason:** the box ("Get your local weather forecast", "Use location") is a partner feature:
+  AccuWeather's forecasts through Mozilla's Merino service, for a city the user picks or one
+  Merino guesses from the IP address (`WeatherFeed.sys.mjs`, read). It is Mozilla's service on
+  the user's behalf, like the sponsored content already off, and it shows the weather of the real
+  network location beside a spoofed one. Decided by the launching session under the maintainer's
+  delegation (2026-12-29). The rest of the new tab was checked for sponsored content: sponsored
+  shortcuts, sponsored stories and stories are off (`showSponsored`, `showSponsoredTopSites`,
+  `feeds.section.topstories`, `feeds.system.topstories`), and the default shortcuts
+  (`DefaultSites.sys.mjs`, read) are plain sites, none sponsored.
+- **Evidence:** measured 2026-12-29: `browser_geospoof_defaults.js` failed on both prefs
+  (default true) before the change and passes after, read on the default branch once Activity
+  Stream has started (it sets its own defaults only where none exists).
+## 2026-12-29: Report Broken Site is hidden (B11)
+- **Decision:** product patch B11 (`product/0011-report-broken-site-hidden`) hides Report Broken
+  Site's menu items while `ui.new-webcompat-reporter.enabled` is false, our default, as the
+  DisableFeedbackCommands policy does. True brings Mozilla's reporter back.
+- **Reason:** a report goes to Mozilla's webcompat.com about a browser Mozilla didn't make. The
+  pref was meant to remove it, but upstream it only swaps Mozilla's form for a webcompat.com tab
+  (`ReportBrokenSite.sys.mjs` `#onReportBrokenSiteHandler`, read); the ☰ menu still showed "Report
+  Broken Site" (the launching session's screenshot). No pref hides it, and a policy would show in
+  about:policies, so a small patch (6 lines).
+- **Evidence:** measured 2026-12-29: `browser_geospoof_defaults.js`
+  `report_broken_site_hidden` on https://example.com/: before, the command, the Help menu item
+  and the ☰ menu's button were shown and the test failed; after, all hidden, and shown again with
+  the pref true.
+## 2026-12-29: Popup panels get 22px corners and a thin border
+- **Decision:** while the look applies, `panel[type="arrow"]` (the ☰ menu, extension popups and
+  the other toolbar panels) gets `--panel-border-radius: 22px` and a border of
+  `color-mix(in srgb, light-dark(black, white) 45%, transparent)`, in the look's stylesheet, so
+  `geospoof.look.enabled` false removes both. Right-click menus are menupopups and stay native. A
+  theme that sets `popup_border` keeps its colour (the rule skips a root whose inline style sets
+  `--panel-border-color`, which is where LightweightThemeConsumer writes it); today any such theme
+  also turns the look off.
+- **Reason:** approved by the maintainer from a mock-up (2026-12-29, relayed by the launching
+  session). `!important` because the look is a user sheet, which loses to the browser's own
+  author rules otherwise.
+- **Evidence:** measured 2026-12-29, `browser_geospoof_look.js` (headless, dark): before, the ☰
+  menu had 6px corners and border `rgb(82, 82, 94)` and the test failed; after, 22px, 1px, the
+  approved colour, Firefox's again with the look off, and a test theme's `popup_border`
+  (`rgb(255, 0, 0)`) kept. The page-size test in the same file still passes.
+## Open (the maintainer's)
+
+- Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,
+  "based on Firefox" wording), Widevine, Mozilla services a fork uses by default.

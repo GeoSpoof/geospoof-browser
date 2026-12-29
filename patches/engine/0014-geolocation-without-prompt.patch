@@ -1,0 +1,662 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Tue, 29 Dec 2026 00:35:31 -0500
+Subject: [PATCH] [engine] Geolocation answered by an override can skip the
+ permission prompt
+
+GeoSpoof-Patch: engine/0014-geolocation-without-prompt
+Why: with "Preserve location prompts" off a spoofed tab must not be asked,
+ and permissions.query must agree, without a stored permission: PR #6 stored
+ one, and its review found it outlived the override (a running watch moved to
+ the real device when spoofing stopped), was wider than it (every page of the
+ origin, including ones a path filter excludes, in any order of tabs) and
+ overrode a Block the user gave the tab (findings 1, 3, 5, 6).
+ BrowsingContext.setGeolocationServiceOverride takes an optional withoutPrompt;
+ Geolocation::AnswersWithoutPrompt decides for both the request and
+ permissions.query: the document's tab has an override with the flag and the
+ user stored no decision for the site or the tab. Requests answered that way
+ end, with no callback, when the override is cleared, and one decided but not
+ yet allowed goes to Firefox's prompt. A change of the flag re-reads the tab's
+ PermissionStatus objects (browser-perm-changed, "cleared").
+Upstream: none
+Tests: dom/geolocation/test/browser/browser_geospoof_without_prompt.js
+Leak-matrix: geo-prompt, geo-watch-after-spoofing-off
+---
+ docshell/base/BrowsingContext.cpp             |  21 +-
+ docshell/base/BrowsingContext.h               |   3 +-
+ dom/chrome-webidl/BrowsingContext.webidl      |   6 +-
+ dom/geolocation/Geolocation.cpp               |  54 +++
+ dom/geolocation/Geolocation.h                 |  10 +
+ dom/geolocation/test/browser/browser.toml     |   3 +
+ .../browser_geospoof_without_prompt.js        | 344 ++++++++++++++++++
+ dom/permission/PermissionStatusSink.cpp       |   5 +
+ 8 files changed, 443 insertions(+), 3 deletions(-)
+ create mode 100644 dom/geolocation/test/browser/browser_geospoof_without_prompt.js
+
+diff --git a/docshell/base/BrowsingContext.cpp b/docshell/base/BrowsingContext.cpp
+index 7e4284e..369a77b 100644
+--- a/docshell/base/BrowsingContext.cpp
++++ b/docshell/base/BrowsingContext.cpp
+@@ -87,6 +87,7 @@
+ #include "PresShell.h"
+ #include "nsIObserverService.h"
+ #include "nsISHistory.h"
++#include "nsISupportsPrimitives.h"
+ #include "nsJSUtils.h"
+ #include "nsContentUtils.h"
+ #include "nsPIDOMWindowInlines.h"
+@@ -3828,10 +3829,14 @@ RefPtr<nsGeolocationService> BrowsingContext::GetGeolocationServiceOverride() {
+ }
+ 
+ void BrowsingContext::SetGeolocationServiceOverride(
+-    const Optional<nsIDOMGeoPosition*>& aGeolocationOverride) {
++    const Optional<nsIDOMGeoPosition*>& aGeolocationOverride,
++    bool aWithoutPrompt) {
+   MOZ_ASSERT(
+       IsTop(),
+       "Should only set GeolocationServiceOverride in the top browsing context");
++  const bool answeredWithoutPrompt =
++      mGeolocationServiceOverride &&
++      mGeolocationServiceOverride->AnswersWithoutPrompt();
+   if (aGeolocationOverride.WasPassed()) {
+     if (!mGeolocationServiceOverride) {
+       mGeolocationServiceOverride = MakeRefPtr<nsGeolocationService>();
+@@ -3843,6 +3848,7 @@ void BrowsingContext::SetGeolocationServiceOverride(
+             this, mGeolocationServiceOverride);
+       }
+     }
++    mGeolocationServiceOverride->SetAnswersWithoutPrompt(aWithoutPrompt);
+     mGeolocationServiceOverride->Update(aGeolocationOverride.Value());
+   } else if (RefPtr<nsGeolocationService> serviceOverride =
+                  mGeolocationServiceOverride.forget()) {
+@@ -3854,6 +3860,19 @@ void BrowsingContext::SetGeolocationServiceOverride(
+       (void)MOZ_KnownLive(service)->StartDevice();
+     }
+   }
++  // The tab's permissions.query states follow, as when its temporary
++  // permissions are cleared.
++  nsCOMPtr<nsIObserverService> obs = services::GetObserverService();
++  if (obs && answeredWithoutPrompt != (mGeolocationServiceOverride &&
++                                       mGeolocationServiceOverride
++                                           ->AnswersWithoutPrompt())) {
++    nsCOMPtr<nsISupportsPRUint64> browserId =
++        do_CreateInstance(NS_SUPPORTS_PRUINT64_CONTRACTID);
++    if (browserId) {
++      browserId->SetData(BrowserId());
++      obs->NotifyObservers(browserId, "browser-perm-changed", u"cleared");
++    }
++  }
+ }
+ 
+ void BrowsingContext::DidSet(FieldIndex<IDX_TimezoneOverride>,
+diff --git a/docshell/base/BrowsingContext.h b/docshell/base/BrowsingContext.h
+index 57d221e..d70642d 100644
+--- a/docshell/base/BrowsingContext.h
++++ b/docshell/base/BrowsingContext.h
+@@ -722,7 +722,8 @@ class BrowsingContext : public nsILoadContext,
+   void SetWatchedByDevTools(bool aWatchedByDevTools, ErrorResult& aRv);
+ 
+   void SetGeolocationServiceOverride(
+-      const Optional<nsIDOMGeoPosition*>& aGeolocationOverride);
++      const Optional<nsIDOMGeoPosition*>& aGeolocationOverride,
++      bool aWithoutPrompt);
+ 
+   dom::TouchEventsOverride TouchEventsOverride() const;
+   bool TargetTopLevelLinkClicksToBlank() const;
+diff --git a/dom/chrome-webidl/BrowsingContext.webidl b/dom/chrome-webidl/BrowsingContext.webidl
+index d0508a8..4655f59 100644
+--- a/dom/chrome-webidl/BrowsingContext.webidl
++++ b/dom/chrome-webidl/BrowsingContext.webidl
+@@ -228,7 +228,11 @@ interface BrowsingContext {
+   // Geolocation emulation for WebDriver BiDi and DevTools.
+   // Note: in case of watchPosition emulation, the override has to be set
+   // before the watcher is started.
+-  undefined setGeolocationServiceOverride(optional nsIDOMGeoPosition position);
++  // withoutPrompt: the tab's location requests are answered with no permission
++  // prompt while this override is set, unless the user decided for the site.
++  undefined setGeolocationServiceOverride(
++      optional nsIDOMGeoPosition position,
++      optional boolean withoutPrompt = false);
+ 
+   // The watchedByDevTools flag indicates whether or not DevTools are currently
+   // debugging this browsing context.
+diff --git a/dom/geolocation/Geolocation.cpp b/dom/geolocation/Geolocation.cpp
+index 38caa4d..e1c2859 100644
+--- a/dom/geolocation/Geolocation.cpp
++++ b/dom/geolocation/Geolocation.cpp
+@@ -9,6 +9,7 @@
+ #include "mozilla/ClearOnShutdown.h"
+ #include "mozilla/CycleCollectedJSContext.h"  // for nsAutoMicroTask
+ #include "mozilla/EventStateManager.h"
++#include "mozilla/PermissionDelegateHandler.h"
+ #include "mozilla/Preferences.h"
+ #include "mozilla/Services.h"
+ #include "mozilla/StaticPrefs_geo.h"
+@@ -29,6 +30,7 @@
+ #include "nsGlobalWindowInner.h"
+ #include "nsINamed.h"
+ #include "nsIObserverService.h"
++#include "nsIPermissionManager.h"
+ #include "nsIPromptService.h"
+ #include "nsIScriptError.h"
+ #include "nsPIDOMWindow.h"
+@@ -112,6 +114,16 @@ class nsGeolocationRequest final : public ContentPermissionRequestBase,
+ 
+   bool IsWatch() { return mIsWatchPositionRequest; }
+   int32_t WatchId() { return mWatchId; }
++  bool AnswersWithoutPrompt() {
++    return mWindow &&
++           Geolocation::AnswersWithoutPrompt(mWindow->GetExtantDoc());
++  }
++  bool AllowedWithoutPrompt() { return mAllowedWithoutPrompt; }
++  void SetAllowedWithoutPrompt(bool aValue) { mAllowedWithoutPrompt = aValue; }
++  void Stop() {
++    mShutdown = true;
++    StopTimeoutTimer();
++  }
+ 
+   void SetPromptBehavior(
+       geolocation::SystemGeolocationPermissionBehavior aBehavior) {
+@@ -161,6 +173,7 @@ class nsGeolocationRequest final : public ContentPermissionRequestBase,
+   int32_t mWatchId;
+   bool mShutdown;
+   bool mSeenAnySignal = false;
++  bool mAllowedWithoutPrompt = false;
+   nsCOMPtr<nsIEventTarget> mMainThreadSerialEventTarget;
+ 
+   SystemGeolocationPermissionBehavior mBehavior;
+@@ -458,6 +471,13 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+   // Enforce using cache in case the geolocation override server is set,
+   // since this server can return only cached values.
+   const bool isOverride = gs != nsGeolocationService::sService.get();
++  // The override that answered without a prompt is gone: Firefox asks.
++  if (mAllowedWithoutPrompt && !isOverride) {
++    mAllowedWithoutPrompt = false;
++    RequestDelayedTask(GetMainThreadSerialEventTarget(),
++                       DelayedTaskType::Request);
++    return NS_OK;
++  }
+   if (!canUseCache && isOverride) {
+     canUseCache = true;
+   }
+@@ -1046,6 +1066,8 @@ void nsGeolocationService::RemoveLocator(Geolocation* aLocator) {
+ bool nsGeolocationService::MoveLocators(nsGeolocationService* aService) {
+   bool watching = false;
+   for (Geolocation* loc : mGeolocators) {
++    // No one allowed those to get a real position.
++    loc->StopRequestsAllowedWithoutPrompt();
+     aService->AddLocator(loc);
+     loc->SetService(aService);
+     watching = watching || loc->HasActiveCallbacks();
+@@ -1197,6 +1219,32 @@ bool Geolocation::HighAccuracyRequested() {
+   return false;
+ }
+ 
++void Geolocation::StopRequestsAllowedWithoutPrompt() {
++  for (auto* requests : {&mPendingCallbacks, &mWatchingCallbacks}) {
++    for (uint32_t i = requests->Length(); i > 0; i--) {
++      if ((*requests)[i - 1]->AllowedWithoutPrompt()) {
++        (*requests)[i - 1]->Stop();
++        requests->RemoveElementAt(i - 1);
++      }
++    }
++  }
++}
++
++/* static */ bool Geolocation::AnswersWithoutPrompt(Document* aDocument) {
++  BrowsingContext* bc = aDocument ? aDocument->GetBrowsingContext() : nullptr;
++  RefPtr<nsGeolocationService> gs =
++      bc ? bc->GetGeolocationServiceOverride() : nullptr;
++  PermissionDelegateHandler* handler =
++      gs && gs->AnswersWithoutPrompt()
++          ? aDocument->GetPermissionDelegateHandler()
++          : nullptr;
++  uint32_t action = nsIPermissionManager::DENY_ACTION;
++  return handler &&
++         NS_SUCCEEDED(
++             handler->GetPermissionForPermissionsAPI("geo"_ns, &action)) &&
++         action == nsIPermissionManager::UNKNOWN_ACTION;
++}
++
+ void Geolocation::RemoveRequest(nsGeolocationRequest* aRequest) {
+   bool requestWasKnown = (mPendingCallbacks.RemoveElement(aRequest) !=
+                           mWatchingCallbacks.RemoveElement(aRequest));
+@@ -1533,6 +1581,12 @@ void Geolocation::NotifyAllowedRequest(nsGeolocationRequest* aRequest) {
+                                 nsGeolocationRequest::DelayedTaskType::Deny);
+     return true;
+   }
++  if (request->AnswersWithoutPrompt()) {
++    request->SetAllowedWithoutPrompt(true);
++    request->RequestDelayedTask(target,
++                                nsGeolocationRequest::DelayedTaskType::Allow);
++    return true;
++  }
+ 
+   request->RequestDelayedTask(target,
+                               nsGeolocationRequest::DelayedTaskType::Request);
+diff --git a/dom/geolocation/Geolocation.h b/dom/geolocation/Geolocation.h
+index 2e3ecea..e9c0a8a 100644
+--- a/dom/geolocation/Geolocation.h
++++ b/dom/geolocation/Geolocation.h
+@@ -32,6 +32,7 @@ class nsGeolocationService;
+ class nsGeolocationRequest;
+ 
+ namespace mozilla::dom {
++class Document;
+ class Geolocation;
+ using GeoPositionCallback =
+     CallbackObjectHolder<PositionCallback, nsIDOMGeoPositionCallback>;
+@@ -75,6 +76,9 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+   // Move the locators of the tab whose top context is aTop to aService.
+   void MoveLocatorsOf(mozilla::dom::BrowsingContext* aTop,
+                       nsGeolocationService* aService);
++  // An override that answers its tab's requests with no permission prompt.
++  void SetAnswersWithoutPrompt(bool aValue) { mAnswersWithoutPrompt = aValue; }
++  bool AnswersWithoutPrompt() const { return mAnswersWithoutPrompt; }
+ 
+   void SetCachedPosition(nsIDOMGeoPosition* aPosition);
+   CachedPositionAndAccuracy GetCachedPosition();
+@@ -118,6 +122,7 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+   // Nothing() if not being started, or a boolean reflecting the requested
+   // accuracy.
+   mozilla::Maybe<bool> mStarting;
++  bool mAnswersWithoutPrompt = false;
+ };
+ 
+ namespace mozilla::dom {
+@@ -178,6 +183,11 @@ class Geolocation final : public nsIGeolocationUpdate,
+ 
+   // Shutting down.
+   void Shutdown();
++  // True when aDocument's tab has an override that answers without a prompt
++  // and the user has made no decision for the site or the tab.
++  static bool AnswersWithoutPrompt(Document* aDocument);
++  // End, without a callback, the requests answered without a prompt.
++  void StopRequestsAllowedWithoutPrompt();
+ 
+   // Getter for the browsing context that this Geolocation was loaded for
+   mozilla::dom::BrowsingContext* GetBrowsingContext() {
+diff --git a/dom/geolocation/test/browser/browser.toml b/dom/geolocation/test/browser/browser.toml
+index 8cb022e..a9d0ccb 100644
+--- a/dom/geolocation/test/browser/browser.toml
++++ b/dom/geolocation/test/browser/browser.toml
+@@ -16,3 +16,6 @@ support-files = ["!/dom/tests/browser/file_empty.html"]
+ 
+ ["browser_geospoof_override_delivery.js"]
+ support-files = ["!/dom/tests/browser/file_empty.html"]
++
++["browser_geospoof_without_prompt.js"]
++support-files = ["!/dom/tests/browser/file_empty.html"]
+diff --git a/dom/geolocation/test/browser/browser_geospoof_without_prompt.js b/dom/geolocation/test/browser/browser_geospoof_without_prompt.js
+new file mode 100644
+index 0000000..1d4a1be
+--- /dev/null
++++ b/dom/geolocation/test/browser/browser_geospoof_without_prompt.js
+@@ -0,0 +1,344 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// BrowsingContext.setGeolocationServiceOverride(position, true): the tab's
++// override answers location requests with no permission prompt, and
++// permissions.query says "granted", for exactly as long as the override is set
++// with the flag, unless the user stored a decision (for the site or the tab).
++// Nothing is written to the permission store, and a request answered that way
++// never gets a position from the real service: its watch ends with the
++// override, and the next request goes through Firefox's prompt.
++
++requestLongerTimeout(2);
++
++const { SitePermissions } = ChromeUtils.importESModule(
++  "resource:///modules/SitePermissions.sys.mjs"
++);
++
++const GEO_URL =
++  "http://mochi.test:8888/tests/dom/geolocation/test/mochitest/network_geolocation.sjs";
++const PAGE_URL = "https://example.com/browser/dom/tests/browser/file_empty.html";
++const FRAME_URL = "https://example.org/browser/dom/tests/browser/file_empty.html";
++// network_geolocation.sjs answers this latitude; the override's is 10.
++const REAL_LATITUDE = 37.41857;
++
++function override(lat, lon) {
++  return {
++    coords: {
++      latitude: lat,
++      longitude: lon,
++      accuracy: 20,
++      altitude: NaN,
++      altitudeAccuracy: NaN,
++      heading: NaN,
++      speed: NaN,
++    },
++    timestamp: Date.now(),
++  };
++}
++
++const promptOf = browser =>
++  PopupNotifications.getNotification("geolocation", browser);
++
++async function expectPrompt(browser, what) {
++  await TestUtils.waitForCondition(
++    () => promptOf(browser),
++    `Firefox's location prompt: ${what}`
++  );
++  ok(promptOf(browser), `Firefox asks: ${what}`);
++  promptOf(browser).remove();
++}
++
++async function withGeoTab(fn) {
++  await SpecialPowers.pushPrefEnv({
++    set: [
++      ["geo.provider.network.url", GEO_URL],
++      ["geo.timeout", 100],
++      ["permissions.default.geo", 0],
++    ],
++  });
++  await BrowserTestUtils.withNewTab(PAGE_URL, fn);
++}
++
++/** In content: the latitude, "error <code>" or "no answer" within `ms`. */
++function contentAnswer(browsingContext, ms = 3000) {
++  return SpecialPowers.spawn(browsingContext, [ms], wait =>
++    new content.Promise(resolve => {
++      content.setTimeout(() => resolve("no answer"), wait);
++      content.navigator.geolocation.getCurrentPosition(
++        p => resolve(p.coords.latitude),
++        e => resolve(`error ${e.code}`)
++      );
++    })
++  );
++}
++
++function contentQuery(browsingContext) {
++  return SpecialPowers.spawn(
++    browsingContext,
++    [],
++    async () =>
++      (await content.navigator.permissions.query({ name: "geolocation" }))
++        .state
++  );
++}
++
++function setOverride(browsingContext, position, withoutPrompt) {
++  return SpecialPowers.spawn(
++    browsingContext,
++    [position, withoutPrompt],
++    (o, flag) => {
++      const top = content.browsingContext.top;
++      if (o) {
++        top.setGeolocationServiceOverride(o, flag);
++      } else {
++        top.setGeolocationServiceOverride();
++      }
++    }
++  );
++}
++
++async function deviceStarts(fn) {
++  let starts = 0;
++  const observer = (subject, topic, data) => {
++    if (data === "starting") {
++      starts++;
++    }
++  };
++  Services.obs.addObserver(observer, "geolocation-device-events");
++  try {
++    await fn();
++  } finally {
++    Services.obs.removeObserver(observer, "geolocation-device-events");
++  }
++  return starts;
++}
++
++add_task(async function answered_without_a_prompt() {
++  await withGeoTab(async browser => {
++    const states = await SpecialPowers.spawn(
++      browser,
++      [override(10, 20)],
++      async o => {
++        const seen = [];
++        const status = await content.navigator.permissions.query({
++          name: "geolocation",
++        });
++        seen.push(status.state);
++        let changed;
++        status.onchange = () => {
++          seen.push(status.state);
++          changed?.();
++        };
++        const next = () => new Promise(r => (changed = r));
++        let waiting = next();
++        content.browsingContext.setGeolocationServiceOverride(o, true);
++        await Promise.race([
++          waiting,
++          new Promise(r => content.setTimeout(r, 3000)),
++        ]);
++        const p = await new Promise(resolve => {
++          content.setTimeout(() => resolve(null), 3000);
++          content.navigator.geolocation.getCurrentPosition(resolve, () =>
++            resolve(null)
++          );
++        });
++        seen.push(p ? p.coords.latitude : "no answer");
++        waiting = next();
++        content.browsingContext.setGeolocationServiceOverride(o, false);
++        await Promise.race([
++          waiting,
++          new Promise(r => content.setTimeout(r, 3000)),
++        ]);
++        return seen;
++      }
++    );
++    Assert.deepEqual(
++      states,
++      ["prompt", "granted", 10, "prompt"],
++      "prompt, then granted and the override's position with no prompt, then prompt again"
++    );
++    // Any prompt left over from a request that wasn't answered.
++    promptOf(browser)?.remove();
++    is(
++      await contentAnswer(browser, 1000),
++      "no answer",
++      "without the flag a request waits for the user"
++    );
++    await expectPrompt(browser, "the flag turned off");
++    await setOverride(browser, null);
++  });
++});
++
++add_task(async function a_watch_ends_with_the_override() {
++  await withGeoTab(async browser => {
++    let seen;
++    const starts = await deviceStarts(async () => {
++      seen = await SpecialPowers.spawn(browser, [override(10, 20)], async o => {
++        const got = [];
++        content.browsingContext.setGeolocationServiceOverride(o, true);
++        let wake;
++        content.navigator.geolocation.watchPosition(
++          p => {
++            got.push(p.coords.latitude);
++            wake?.();
++          },
++          e => got.push(`error ${e.code}`)
++        );
++        await Promise.race([
++          new Promise(r => (wake = r)),
++          new Promise(r => content.setTimeout(r, 3000)),
++        ]);
++        content.browsingContext.setGeolocationServiceOverride();
++        await new Promise(r => content.setTimeout(r, 6000));
++        return got;
++      });
++    });
++    Assert.deepEqual(seen, [10], "the override's position, then nothing");
++    is(starts, 0, "the real device never started");
++    is(
++      await contentAnswer(browser, 1000),
++      "no answer",
++      "the next request waits for the user"
++    );
++    await expectPrompt(browser, "after the override");
++  });
++});
++
++add_task(async function the_users_decision_wins() {
++  const principal =
++    Services.scriptSecurityManager.createContentPrincipalFromOrigin(
++      "https://example.com"
++    );
++  await withGeoTab(async browser => {
++    await setOverride(browser, override(10, 20), true);
++
++    Services.perms.addFromPrincipal(
++      principal,
++      "geo",
++      Services.perms.DENY_ACTION
++    );
++    is(await contentQuery(browser), "denied", "stored Block: denied");
++    is(await contentAnswer(browser), "error 1", "stored Block: request denied");
++    ok(!promptOf(browser), "stored Block: no prompt");
++    Services.perms.removeFromPrincipal(principal, "geo");
++
++    SitePermissions.setForPrincipal(
++      principal,
++      "geo",
++      SitePermissions.BLOCK,
++      SitePermissions.SCOPE_TEMPORARY,
++      browser
++    );
++    is(await contentQuery(browser), "denied", "the tab's Block: denied");
++    is(
++      await contentAnswer(browser),
++      "error 1",
++      "the tab's Block: request denied"
++    );
++    ok(!promptOf(browser), "the tab's Block: no prompt");
++    SitePermissions.removeFromPrincipal(principal, "geo", browser);
++
++    Services.perms.addFromPrincipal(
++      principal,
++      "geo",
++      Services.perms.ALLOW_ACTION
++    );
++    is(await contentQuery(browser), "granted", "stored Allow: granted");
++    is(await contentAnswer(browser), 10, "stored Allow: the override");
++    Services.perms.removeFromPrincipal(principal, "geo");
++
++    is(
++      Services.perms
++        .getAllForPrincipal(principal)
++        .filter(p => p.type === "geo").length,
++      0,
++      "nothing of ours in the store"
++    );
++    await setOverride(browser, null);
++  });
++});
++
++add_task(async function a_cross_origin_frame_follows_the_top() {
++  await withGeoTab(async browser => {
++    const frame = await SpecialPowers.spawn(browser, [FRAME_URL], async url => {
++      const iframe = content.document.createElement("iframe");
++      iframe.allow = "geolocation";
++      iframe.src = url;
++      const loaded = new Promise(r => (iframe.onload = r));
++      content.document.body.appendChild(iframe);
++      await loaded;
++      return iframe.browsingContext;
++    });
++    await setOverride(browser, override(10, 20), true);
++    await setOverride(frame, override(10, 20), true);
++    is(await contentQuery(frame), "granted", "the frame's query: granted");
++    is(await contentAnswer(frame), 10, "the frame gets the override");
++    ok(!promptOf(browser), "no prompt for the frame");
++    await setOverride(frame, null);
++    await setOverride(browser, null);
++  });
++});
++
++// The decision and Allow are separate tasks; clearing the override between
++// them must not give the real position. This can't be timed to fail first.
++add_task(async function a_race_with_clearing() {
++  await withGeoTab(async browser => {
++    const results = [];
++    for (let i = 0; i < 20; i++) {
++      results.push(
++        await SpecialPowers.spawn(browser, [override(10, 20)], async o => {
++          const answer = new Promise(resolve => {
++            content.setTimeout(() => resolve("no answer"), 500);
++            content.navigator.geolocation.getCurrentPosition(
++              p => resolve(p.coords.latitude),
++              e => resolve(`error ${e.code}`)
++            );
++          });
++          content.browsingContext.setGeolocationServiceOverride(o, true);
++          await new Promise(r => content.setTimeout(r, 0));
++          content.browsingContext.setGeolocationServiceOverride();
++          return answer;
++        })
++      );
++      promptOf(browser)?.remove();
++    }
++    ok(
++      !results.includes(REAL_LATITUDE),
++      `no request got the real position (${results})`
++    );
++  });
++});
++
++// A request the user allowed keeps Firefox's model: its watch follows the
++// override off to the real service (engine patch E4, unchanged).
++add_task(async function an_allowed_watch_follows_firefox() {
++  await withGeoTab(async browser => {
++    await SpecialPowers.spawn(browser, [override(10, 20)], async o => {
++      await SpecialPowers.pushPermissions([
++        {
++          type: "geo",
++          allow: SpecialPowers.Services.perms.ALLOW_ACTION,
++          context: content.document,
++        },
++      ]);
++      content.browsingContext.setGeolocationServiceOverride(o, true);
++      const seen = [];
++      let wake;
++      const id = content.navigator.geolocation.watchPosition(p => {
++        seen.push(p.coords.latitude);
++        wake?.();
++      });
++      const next = () => new Promise(r => (wake = r));
++      await next();
++      is(seen[0], 10, "the override first");
++      const waiting = next();
++      content.browsingContext.setGeolocationServiceOverride();
++      await waiting;
++      is(seen.at(-1), 37.41857, "then the real position, as the user allowed");
++      content.navigator.geolocation.clearWatch(id);
++    });
++  });
++});
+diff --git a/dom/permission/PermissionStatusSink.cpp b/dom/permission/PermissionStatusSink.cpp
+index 64f138a..c194fc0 100644
+--- a/dom/permission/PermissionStatusSink.cpp
++++ b/dom/permission/PermissionStatusSink.cpp
+@@ -12,6 +12,7 @@
+ #include "mozilla/StaticPrefs_dom.h"
+ #include "mozilla/dom/BrowsingContext.h"
+ #include "mozilla/dom/ContentChild.h"
++#include "mozilla/dom/Geolocation.h"
+ #include "mozilla/dom/WorkerPrivate.h"
+ #include "mozilla/dom/WorkerRef.h"
+ #include "nsGlobalWindowInner.h"
+@@ -357,6 +358,10 @@ PermissionStatusSink::ComputeStateOnMainThreadInternal(
+   if (NS_WARN_IF(NS_FAILED(rv))) {
+     return PermissionStatePromise::CreateAndReject(rv, __func__);
+   }
++  if (mPermissionName == PermissionName::Geolocation &&
++      Geolocation::AnswersWithoutPrompt(document)) {
++    action = nsIPermissionManager::ALLOW_ACTION;
++  }
+ 
+   return PermissionStatePromise::CreateAndResolve(action, __func__);
+ }

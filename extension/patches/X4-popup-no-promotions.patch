@@ -1,0 +1,32 @@
+GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
+GeoSpoof Browser's built-in add-on.
+X4: under __GEOSPOOF_BROWSER__ the popup shows no promotion: no App Store cross-link to
+GeoSpoof's iOS app, no Proton VPN affiliate slot, no donation link and no store-review prompt
+(the browser is free and the add-on doesn't come from a store). Need help and Verify stay.
+Applied by scripts/build-extension.sh (blueprint 4.5).
+diff --git a/src/popup/index.ts b/src/popup/index.ts
+index 841f1c0..76da19d 100644
+--- a/src/popup/index.ts
++++ b/src/popup/index.ts
+@@ -497,6 +497,21 @@ document.getElementById("closeOnboarding")?.addEventListener("click", () => {
+ // containment, Escape and returning focus to the footer button. The CTA is a
+ // normal target="_blank" anchor (href set per-platform in init), so clicking
+ // it opens the store in a new tab; we close the dialog too.
++// GeoSpoof Browser change (X4): the built-in add-on shows no promotion. The browser is free and
++// the add-on doesn't come from a store, so the App Store cross-link, the Proton VPN affiliate
++// slot, the donation link and the "Love GeoSpoof?" store-review prompt (its footer button and the
++// separator before it) are removed before any handler looks them up, which skips their handlers.
++// Need help and Verify stay. Runs at module evaluation, after the DOM is parsed (type=module).
++if (__GEOSPOOF_BROWSER__) {
++  const separator = document.getElementById("reviewLink")?.previousElementSibling;
++  if (separator?.classList.contains("test-links-separator")) separator.remove();
++  for (const id of ["reviewLink", "reviewDialog", "iosPromoLink", "vpnPromoLink", "coffeeRow"]) {
++    document.getElementById(id)?.remove();
++  }
++  for (const row of document.querySelectorAll(".ecosystem-link")) {
++    if (!row.querySelector("a, button")) row.remove();
++  }
++}
+ const reviewDialog = document.getElementById("reviewDialog") as HTMLDialogElement | null;
+ document.getElementById("reviewLink")?.addEventListener("click", () => {
+   if (reviewDialog && !reviewDialog.open) reviewDialog.showModal();

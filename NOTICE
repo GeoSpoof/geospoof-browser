@@ -1,0 +1,47 @@
+GeoSpoof Browser
+Copyright (c) 2026 GeoSpoof LLC
+
+This product is built from Mozilla Firefox ESR source code (https://www.mozilla.org/firefox/),
+which is licensed chiefly under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/).
+GeoSpoof's changes to Mozilla's files are licensed under the MPL 2.0 and their source is made
+available with each release.
+
+GeoSpoof Browser is built from the open source code of Mozilla's Firefox ESR web browser.
+GeoSpoof Browser and GeoSpoof LLC are not officially associated with Mozilla or its products.
+Firefox is a trademark of the Mozilla Foundation in the U.S. and other countries.
+
+This product includes the GeoSpoof browser extension (https://github.com/GeoSpoof/geospoof),
+Copyright GeoSpoof LLC, licensed under the Apache License 2.0, with modifications made at build
+time by the files under extension/ in this repository.
+
+Licensing
+
+GeoSpoof Browser is open source. Its files are licensed under the Mozilla Public License, v. 2.0
+(see LICENSE), including patches/, additions/, scripts/, tests/, config and documentation, with
+these exceptions:
+
+- extension/ modifies or adds to the GeoSpoof extension and is licensed under the Apache License,
+  Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+- additions/browser/components/geospoof/look/ holds the browser's look, from two third-party
+  projects (see "Third-party code" below): WaveFox's stylesheets stay under the MIT License, and
+  Lepton's icons and stylesheet under the MPL 2.0.
+- The GeoSpoof and GeoSpoof Browser names and the artwork under branding/assets/ are not licensed
+  for reuse. All rights in them are reserved by GeoSpoof LLC. A fork must use its own name and
+  icon.
+
+Mozilla's Firefox source code is not part of this repository. It is downloaded at build time and
+remains under its own licenses, chiefly the MPL 2.0.
+
+Third-party code
+
+The look (additions/browser/components/geospoof/look/, shipped inside the browser at
+chrome://geospoof-look/content/) contains a subset of:
+- WaveFox v1.99.153 (commit cdb4d9c), https://github.com/QNetITQ/WaveFox
+  Copyright (c) 2021 QNetITQ. MIT License, in look/LICENSE-WaveFox. Changed by GeoSpoof LLC:
+  only the modules the browser uses are kept, the tab shadow is lighter, the tab height per
+  density is Firefox's, and the browser loads it itself (look/geospoof-look.css lists the
+  changes).
+- Lepton (Firefox-UI-Fix) icons and their stylesheet, https://github.com/black7375/Firefox-UI-Fix,
+  as bundled in that WaveFox commit. Mozilla Public License 2.0, in
+  look/modules/general_styles/Firefox-UI-Fix/icons/LICENSE. Unchanged; only the icons the
+  stylesheet names are kept.

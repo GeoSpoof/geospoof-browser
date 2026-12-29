@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 15:45:08 -0500
+Subject: [PATCH] [engine] Keep a restored page's own overrides on back/forward
+
+GeoSpoof-Patch: engine/0001-keep-overrides-on-restore
+Why: CanonicalBrowsingContext::ReplacedBy copied the leaving page's language
+ and time-zone overrides onto a context restored from the back/forward cache,
+ so the restored page read the wrong zone (10/10 back navigations per build,
+ docs/timing.md); setting it right from outside leaked the destination zone to
+ the leaving page's pagehide (20/20).
+Upstream: none
+Tests: docshell/test/browser/browser_geospoof_restore_overrides.js
+Leak-matrix: pagehide-back-forward, restored-page-zone
+---
+ docshell/base/CanonicalBrowsingContext.cpp    |  7 +-
+ docshell/test/browser/browser.toml            |  2 +
+ .../browser_geospoof_restore_overrides.js     | 74 +++++++++++++++++++
+ 3 files changed, 81 insertions(+), 2 deletions(-)
+ create mode 100644 docshell/test/browser/browser_geospoof_restore_overrides.js
+
+diff --git a/docshell/base/CanonicalBrowsingContext.cpp b/docshell/base/CanonicalBrowsingContext.cpp
+index b998e33..ada3209 100644
+--- a/docshell/base/CanonicalBrowsingContext.cpp
++++ b/docshell/base/CanonicalBrowsingContext.cpp
+@@ -319,11 +319,14 @@ void CanonicalBrowsingContext::ReplacedBy(
+   txn.SetIPAddressSpace(GetIPAddressSpace());
+   txn.SetParentalControlsEnabled(GetParentalControlsEnabled());
+ 
+-  if (!GetLanguageOverride().IsEmpty()) {
++  // A context restored from the back/forward cache keeps the overrides its own
++  // document was given; copying the leaving page's would show it the wrong
++  // language and zone.
++  if (!aNewContext->EverAttached() && !GetLanguageOverride().IsEmpty()) {
+     // Reapply language override to update the corresponding realm.
+     txn.SetLanguageOverride(GetLanguageOverride());
+   }
+-  if (!GetTimezoneOverride().IsEmpty()) {
++  if (!aNewContext->EverAttached() && !GetTimezoneOverride().IsEmpty()) {
+     // Reapply timezone override to update the corresponding realm.
+     txn.SetTimezoneOverride(GetTimezoneOverride());
+   }
+diff --git a/docshell/test/browser/browser.toml b/docshell/test/browser/browser.toml
+index af656fe..7ea72e0 100644
+--- a/docshell/test/browser/browser.toml
++++ b/docshell/test/browser/browser.toml
+@@ -414,3 +414,5 @@ support-files = ["redirect_to_example.sjs"]
+ 
+ ["browser_viewsource_multipart.js"]
+ support-files = ["file_basic_multipart.sjs"]
++
++["browser_geospoof_restore_overrides.js"]
+diff --git a/docshell/test/browser/browser_geospoof_restore_overrides.js b/docshell/test/browser/browser_geospoof_restore_overrides.js
+new file mode 100644
+index 0000000..501aeb4
+--- /dev/null
++++ b/docshell/test/browser/browser_geospoof_restore_overrides.js
+@@ -0,0 +1,74 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// A page restored from the back/forward cache keeps the time zone and language
++// overrides its own context had. Firefox used to copy the leaving page's onto
++// it in CanonicalBrowsingContext::ReplacedBy, so the restored page read the
++// wrong zone, and setting it right from outside showed the leaving page the
++// restored page's zone.
++
++const A = "https://example.com/browser/docshell/test/browser/dummy_page.html";
++const B = "https://example.org/browser/docshell/test/browser/dummy_page.html";
++
++function readZone(browser) {
++  return SpecialPowers.spawn(browser, [], () => ({
++    tz: content.wrappedJSObject.Intl.DateTimeFormat().resolvedOptions()
++      .timeZone,
++    lang: content.navigator.language,
++    hideZone: content.document.documentElement.dataset.hideZone ?? null,
++    persisted: content.document.documentElement.dataset.persisted ?? null,
++  }));
++}
++
++function recordPageEvents(browser) {
++  return SpecialPowers.spawn(browser, [], () => {
++    const root = content.document.documentElement;
++    content.addEventListener("pagehide", () => {
++      root.dataset.hideZone = content.wrappedJSObject.Intl.DateTimeFormat()
++        .resolvedOptions().timeZone;
++    });
++    content.addEventListener("pageshow", e => {
++      root.dataset.persisted = String(e.persisted);
++    });
++  });
++}
++
++add_task(async function test_restored_page_keeps_its_own_overrides() {
++  await BrowserTestUtils.withNewTab(A, async browser => {
++    const bcA = browser.browsingContext;
++    bcA.timezoneOverride = "Asia/Tokyo";
++    bcA.languageOverride = "ja-JP";
++    await recordPageEvents(browser);
++
++    let loaded = BrowserTestUtils.browserLoaded(browser, false, B);
++    BrowserTestUtils.startLoadingURIString(browser, B);
++    await loaded;
++    const bcB = browser.browsingContext;
++    isnot(bcA, bcB, "a cross-site navigation replaced the context");
++    bcB.timezoneOverride = "America/Los_Angeles";
++    bcB.languageOverride = "en-US";
++    await recordPageEvents(browser);
++    is((await readZone(browser)).tz, "America/Los_Angeles", "B reads its zone");
++
++    let shown = BrowserTestUtils.waitForContentEvent(browser, "pageshow");
++    browser.goBack();
++    await shown;
++    is(browser.browsingContext, bcA, "A's context was restored");
++    const a = await readZone(browser);
++    is(a.persisted, "true", "A came from the back/forward cache");
++    is(a.tz, "Asia/Tokyo", "the restored page reads its own zone");
++    is(a.lang, "ja-JP", "the restored page reads its own language");
++    is(bcA.timezoneOverride, "Asia/Tokyo", "A's context kept its zone");
++
++    shown = BrowserTestUtils.waitForContentEvent(browser, "pageshow");
++    browser.goForward();
++    await shown;
++    is(browser.browsingContext, bcB, "B's context was restored");
++    const b = await readZone(browser);
++    is(b.tz, "America/Los_Angeles", "B reads its own zone again");
++    is(b.lang, "en-US", "B reads its own language again");
++    is(b.hideZone, "America/Los_Angeles", "B's pagehide read B's own zone");
++  });
++});

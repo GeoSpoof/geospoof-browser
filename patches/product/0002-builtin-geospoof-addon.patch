@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sun, 27 Dec 2026 13:52:05 -0500
+Subject: [PATCH] [product] Build the GeoSpoof built-in add-on
+
+GeoSpoof-Patch: product/0002-builtin-geospoof-addon
+Why: packages browser/extensions/geospoof (the GeoSpoof extension, built by
+ scripts/build-extension.sh) into browser.jar's builtin-addons, so it is listed in
+ built_in_addons.json and runs privileged.
+Upstream: none
+Tests: tests/leaks runtime-switch
+Leak-matrix: none
+---
+ browser/extensions/moz.build | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/browser/extensions/moz.build b/browser/extensions/moz.build
+index 780cf23..f3987c7 100644
+--- a/browser/extensions/moz.build
++++ b/browser/extensions/moz.build
+@@ -4,6 +4,7 @@
+ 
+ DIRS += [
+     "formautofill",
++    "geospoof",
+     "ipp-activator",
+     "webcompat",
+     "pictureinpicture",

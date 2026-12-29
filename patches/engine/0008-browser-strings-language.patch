@@ -1,0 +1,505 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Mon, 28 Dec 2026 13:57:48 -0500
+Subject: [PATCH] [engine] Page-visible strings follow the language override's
+ strings locale
+
+GeoSpoof-Patch: engine/0008-browser-strings-language
+Why: strings the browser writes into pages (validationMessage, <details>'s default summary, input
+ button and file input labels, image document titles, XML parse errors, deprecation report
+ messages) came from the app's language whatever the tab's language override said; Mozilla's
+ Japanese and French builds write them in their language (measured: language-parity,
+ 2026-12-28). languageOverride may now have a third part, "<locale>|<list>|<strings locale>"
+ ("ja-JP|ja,en-US,en|ja-JP-mac"): a language tag naming a locale packaged at
+ resource://gre/res/page-l10n/ (product patch B9). Those strings then come from its copy of
+ dom.properties, HtmlForm.properties, MediaDocument.properties and xmlparser.properties, the
+ app's string standing in for a key the copy lacks. One tag, two parts, a malformed or
+ unpackaged strings part and Resist Fingerprinting keep today's behaviour.
+Upstream: none
+Tests: dom/base/test/browser_geospoof_page_strings.js
+Leak-matrix: browser-strings-properties, browser-strings
+---
+ dom/base/LanguageOverride.h                   |  54 +++++++-
+ dom/base/nsContentUtils.cpp                   |  81 ++++++++++-
+ dom/base/nsContentUtils.h                     |  13 ++
+ dom/base/test/browser.toml                    |   2 +
+ .../test/browser_geospoof_page_strings.js     | 129 ++++++++++++++++++
+ dom/html/MediaDocument.cpp                    |   6 +
+ parser/htmlparser/nsExpatDriver.cpp           |  38 ++++--
+ 7 files changed, 303 insertions(+), 20 deletions(-)
+ create mode 100644 dom/base/test/browser_geospoof_page_strings.js
+
+diff --git a/dom/base/LanguageOverride.h b/dom/base/LanguageOverride.h
+index 2d8f293..4d43087 100644
+--- a/dom/base/LanguageOverride.h
++++ b/dom/base/LanguageOverride.h
+@@ -7,6 +7,7 @@
+ #ifndef mozilla_dom_LanguageOverride_h
+ #define mozilla_dom_LanguageOverride_h
+ 
++#include "mozilla/TextUtils.h"
+ #include "nsString.h"
+ 
+ namespace mozilla::dom {
+@@ -14,10 +15,11 @@ namespace mozilla::dom {
+ /**
+  * BrowsingContext.languageOverride is one language tag, a comma-separated
+  * list of them ("fr-FR,fr"), or a locale and a list separated by '|'
+- * ("ja-JP|ja,en-US,en"). The list is what navigator.languages and the
+- * Accept-Language header report; its first tag is navigator.language. The
+- * locale of the realm (Intl, Date) is the part before '|', or else the list's
+- * first tag. This returns that locale.
++ * ("ja-JP|ja,en-US,en"), optionally followed by a strings locale after a
++ * second '|' ("ja-JP|ja,en-US,en|ja-JP-mac"). The list is what
++ * navigator.languages and the Accept-Language header report; its first tag is
++ * navigator.language. The locale of the realm (Intl, Date) is the part before
++ * '|', or else the list's first tag. This returns that locale.
+  */
+ inline nsAutoCString LanguageOverrideLocale(const nsACString& aOverride) {
+   int32_t bar = aOverride.FindChar('|');
+@@ -34,17 +36,57 @@ inline nsAutoCString LanguageOverrideLocale(const nsACString& aOverride) {
+   return locale;
+ }
+ 
+-/** The list in a language override: the part after '|', or else all of it. */
++/**
++ * The list in a language override: the part between the first '|' and a
++ * second one or the end, or else all of it.
++ */
+ inline nsAutoCString LanguageOverrideList(const nsACString& aOverride) {
+   int32_t bar = aOverride.FindChar('|');
+   nsAutoCString list;
+   if (bar >= 0) {
+-    list.Assign(Substring(aOverride, bar + 1));
++    int32_t end = aOverride.FindChar('|', bar + 1);
++    list.Assign(Substring(aOverride, bar + 1,
++                          (end >= 0 ? end : int32_t(aOverride.Length())) -
++                              bar - 1));
+   } else {
+     list.Assign(aOverride);
+   }
+   return list;
+ }
++
++/**
++ * The strings locale in a language override: the part after a second '|',
++ * when it is a language tag of the form [A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}
++ * ("ja-JP-mac"), else empty. Page-visible strings then come from the copy of
++ * that locale packaged at resource://gre/res/page-l10n/<locale>/ when there is
++ * one (nsContentUtils::GetPageStringsBundle).
++ */
++inline nsAutoCString LanguageOverrideStrings(const nsACString& aOverride) {
++  nsAutoCString strings;
++  int32_t bar = aOverride.FindChar('|');
++  int32_t second = bar >= 0 ? aOverride.FindChar('|', bar + 1) : -1;
++  if (second < 0) {
++    return strings;
++  }
++  const nsDependentCSubstring tag = Substring(aOverride, second + 1);
++  uint32_t i = 0;
++  while (i < tag.Length() && IsAsciiAlpha(tag[i])) {
++    i++;
++  }
++  bool valid = i >= 2 && i <= 3;
++  for (uint32_t subtags = 0; valid && i < tag.Length(); subtags++) {
++    uint32_t start = ++i;
++    while (i < tag.Length() && IsAsciiAlphanumeric(tag[i])) {
++      i++;
++    }
++    valid = tag[start - 1] == '-' && subtags < 3 && i - start >= 2 &&
++            i - start <= 8;
++  }
++  if (valid) {
++    strings.Assign(tag);
++  }
++  return strings;
++}
+ }  // namespace mozilla::dom
+ 
+ #endif  // mozilla_dom_LanguageOverride_h
+diff --git a/dom/base/nsContentUtils.cpp b/dom/base/nsContentUtils.cpp
+index 0d7dece..0c2de77 100644
+--- a/dom/base/nsContentUtils.cpp
++++ b/dom/base/nsContentUtils.cpp
+@@ -187,6 +187,7 @@
+ #include "mozilla/dom/HTMLTextAreaElement.h"
+ #include "mozilla/dom/IPCBlob.h"
+ #include "mozilla/dom/IPCBlobUtils.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/MessageBroadcaster.h"
+ #include "mozilla/dom/MessageListenerManager.h"
+ #include "mozilla/dom/MessagePort.h"
+@@ -452,6 +453,9 @@ static constexpr size_t kPropertiesFileCount =
+     static_cast<size_t>(PropertiesFile::COUNT);
+ 
+ static StaticRefPtr<nsIStringBundle> sStringBundles[kPropertiesFileCount];
++// GetPageStringsBundle's bundles by URL; null for one that didn't load.
++static StaticAutoPtr<nsTHashMap<nsCStringHashKey, nsCOMPtr<nsIStringBundle>>>
++    sPageStringBundles;
+ 
+ nsIContentPolicy* nsContentUtils::sContentPolicyService;
+ bool nsContentUtils::sTriedToGetContentPolicy = false;
+@@ -2216,6 +2220,7 @@ void nsContentUtils::Shutdown() {
+   for (StaticRefPtr<nsIStringBundle>& bundle : sStringBundles) {
+     bundle = nullptr;
+   }
++  sPageStringBundles = nullptr;
+ 
+   NS_IF_RELEASE(sStringBundleService);
+   NS_IF_RELEASE(sConsoleService);
+@@ -5328,8 +5333,67 @@ nsresult nsContentUtils::GetMaybeLocalizedString(PropertiesFile aFile,
+                                                  const char* aKey,
+                                                  Document* aDocument,
+                                                  nsAString& aResult) {
+-  return GetLocalizedString(
+-      GetMaybeSpoofedPropertiesFile(aFile, aKey, aDocument), aKey, aResult);
++  return FormatMaybeLocalizedString(aFile, aKey, aDocument, {}, aResult);
++}
++
++/* static */
++nsIStringBundle* nsContentUtils::GetPageStringsBundle(Document* aDocument,
++                                                      const char* aPath) {
++  if (!aDocument || !NS_IsMainThread() ||
++      ShouldResistFingerprinting(aDocument, RFPTarget::JSLocale)) {
++    return nullptr;
++  }
++  BrowsingContext* bc = aDocument->GetBrowsingContext();
++  if (!bc) {
++    nsCOMPtr<nsPIDOMWindowInner> window =
++        do_QueryInterface(aDocument->GetScopeObject());
++    bc = window ? window->GetBrowsingContext() : nullptr;
++  }
++  if (!bc) {
++    return nullptr;
++  }
++  const nsAutoCString locale =
++      LanguageOverrideStrings(bc->Top()->GetLanguageOverride());
++  if (locale.IsEmpty()) {
++    return nullptr;
++  }
++  if (!sPageStringBundles) {
++    sPageStringBundles =
++        new nsTHashMap<nsCStringHashKey, nsCOMPtr<nsIStringBundle>>();
++  }
++  auto load = [](const nsACString& aURL) -> nsIStringBundle* {
++    return sPageStringBundles
++        ->LookupOrInsertWith(aURL,
++                             [&]() -> nsCOMPtr<nsIStringBundle> {
++                               nsCOMPtr<nsIStringBundleService> service =
++                                   components::StringBundle::Service();
++                               nsCOMPtr<nsIStringBundle> bundle;
++                               nsCOMPtr<nsISimpleEnumerator> strings;
++                               if (!service ||
++                                   NS_FAILED(service->CreateBundle(
++                                       PromiseFlatCString(aURL).get(),
++                                       getter_AddRefs(bundle))) ||
++                                   NS_FAILED(bundle->GetSimpleEnumeration(
++                                       getter_AddRefs(strings)))) {
++                                 return nullptr;
++                               }
++                               return bundle;
++                             })
++        .get();
++  };
++  // Only a packaged locale is loaded: locales.properties lists them, because
++  // a missing resource: file is a crash in automation (CheckForBrokenChromeURL).
++  nsIStringBundle* index =
++      load("resource://gre/res/page-l10n/locales.properties"_ns);
++  nsAutoString packaged;
++  if (!index || NS_FAILED(index->GetStringFromName(locale.get(), packaged))) {
++    return nullptr;
++  }
++  nsAutoCString url("resource://gre/res/page-l10n/"_ns);
++  url.Append(locale);
++  url.Append('/');
++  url.Append(aPath);
++  return load(url);
+ }
+ 
+ /* static */
+@@ -5343,6 +5407,19 @@ nsresult nsContentUtils::GetLocalizedString(PropertiesFile aFile,
+ nsresult nsContentUtils::FormatMaybeLocalizedString(
+     PropertiesFile aFile, const char* aKey, Document* aDocument,
+     const nsTArray<nsString>& aParams, nsAString& aResult) {
++  const char* path =
++      aFile == PropertiesFile::FORMS_PROPERTIES ? "layout/HtmlForm.properties"
++      : aFile == PropertiesFile::DOM_PROPERTIES ? "dom/dom.properties"
++                                                : nullptr;
++  if (nsIStringBundle* bundle =
++          path ? GetPageStringsBundle(aDocument, path) : nullptr) {
++    if (NS_SUCCEEDED(aParams.IsEmpty()
++                         ? bundle->GetStringFromName(aKey, aResult)
++                         : bundle->FormatStringFromName(aKey, aParams,
++                                                        aResult))) {
++      return NS_OK;
++    }
++  }
+   return FormatLocalizedString(
+       GetMaybeSpoofedPropertiesFile(aFile, aKey, aDocument), aKey, aParams,
+       aResult);
+diff --git a/dom/base/nsContentUtils.h b/dom/base/nsContentUtils.h
+index 670ecab..21a9880 100644
+--- a/dom/base/nsContentUtils.h
++++ b/dom/base/nsContentUtils.h
+@@ -1521,6 +1521,19 @@ class nsContentUtils {
+       PropertiesFile aFile, const char* aKey, Document* aDocument,
+       const nsTArray<nsString>& aParamArray, nsAString& aResult);
+ 
++  /**
++   * The bundle of a page-visible properties file (aPath, such as
++   * "dom/dom.properties") in the strings locale of aDocument's language
++   * override (LanguageOverrideStrings of its browsing context's top, or of its
++   * scope window's for a document with none), from the copy packaged at
++   * resource://gre/res/page-l10n/<locale>/<aPath>. Null when there is none,
++   * when Resist Fingerprinting spoofs the locale, when that locale isn't
++   * packaged, and off the main thread. Callers fall back to the app's string
++   * for a key the bundle lacks.
++   */
++  static nsIStringBundle* GetPageStringsBundle(Document* aDocument,
++                                               const char* aPath);
++
+   /**
+    * Returns true if aDocument is a chrome document
+    */
+diff --git a/dom/base/test/browser.toml b/dom/base/test/browser.toml
+index 5a87716..5c9217e 100644
+--- a/dom/base/test/browser.toml
++++ b/dom/base/test/browser.toml
+@@ -310,3 +310,5 @@ skip-if = [
+ 
+ ["browser_geospoof_language_list.js"]
+ support-files = ["file_geospoof_echo_headers.sjs"]
++
++["browser_geospoof_page_strings.js"]
+diff --git a/dom/base/test/browser_geospoof_page_strings.js b/dom/base/test/browser_geospoof_page_strings.js
+new file mode 100644
+index 0000000..696cc73
+--- /dev/null
++++ b/dom/base/test/browser_geospoof_page_strings.js
+@@ -0,0 +1,129 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// BrowsingContext.languageOverride can name a strings locale as a third part
++// ("ja-JP|ja,en-US,en|ja-JP-mac"): the .properties strings a page can read
++// (validationMessage, the default <details> summary, input button and file
++// input labels, an image document's title, an XML parse error) then come from
++// that locale's copy under resource://gre/res/page-l10n/<locale>/, as Mozilla's
++// build in that language writes them. One tag, two parts, a malformed or
++// unpackaged strings part, and Resist Fingerprinting keep the app's strings.
++
++const PAGE = "https://example.com/browser/dom/base/test/dummy.html";
++const IMAGE = "https://example.com/browser/dom/base/test/green.png";
++const STRINGS = "resource://gre/res/page-l10n/ja-JP-mac/";
++
++function read(browser) {
++  return SpecialPowers.spawn(browser, [IMAGE], async image => {
++    const doc = content.document;
++    const anonText = node =>
++      InspectorUtils.getChildrenForNode(node, true, false)
++        .map(n => (n.nodeType === n.TEXT_NODE ? n.data : anonText(n)))
++        .join("");
++    doc.body.innerHTML =
++      '<form><input id="required" required><input type="submit" id="submit" name="s">' +
++      '<input type="reset" id="reset"><input type="file" id="file"></form>' +
++      '<details id="details"></details>';
++    const form = doc.querySelector("form");
++    const submit = doc.getElementById("submit");
++    const frame = doc.createElement("iframe");
++    frame.width = 400;
++    frame.height = 300;
++    const loaded = new Promise(resolve => (frame.onload = resolve));
++    frame.src = image;
++    doc.body.append(frame);
++    await loaded;
++    const parseError = new content.DOMParser().parseFromString("<a>", "application/xml");
++    const result = {
++      validationMessage: doc.getElementById("required").validationMessage,
++      summary: doc.getElementById("details").openOrClosedShadowRoot.textContent,
++      submitValue: new content.FormData(form, submit).get("s"),
++      submitLabel: anonText(submit),
++      resetLabel: anonText(doc.getElementById("reset")),
++      fileText: anonText(doc.getElementById("file")),
++      imageTitle: frame.contentDocument.title,
++      parseError: parseError.documentElement.firstChild.data,
++      languages: [...content.navigator.languages],
++    };
++    frame.remove();
++    return result;
++  });
++}
++
++add_task(async function test_page_strings_follow_the_strings_locale() {
++  const dom = Services.strings.createBundle(`${STRINGS}dom/dom.properties`);
++  const forms = Services.strings.createBundle(`${STRINGS}layout/HtmlForm.properties`);
++  const media = Services.strings.createBundle(`${STRINGS}layout/MediaDocument.properties`);
++  const xml = Services.strings.createBundle(`${STRINGS}layout/xmlparser.properties`);
++  const ja = {
++    validationMessage: dom.GetStringFromName("FormValidationValueMissing"),
++    summary: forms.GetStringFromName("DefaultSummary"),
++    submit: forms.GetStringFromName("Submit"),
++    reset: forms.GetStringFromName("Reset"),
++    noFile: forms.GetStringFromName("NoFileSelected"),
++    browse: forms.GetStringFromName("Browse"),
++    imageTitle: media.formatStringFromName("ImageTitleWithDimensions2AndFile", [
++      "green.png",
++      "PNG",
++      "100",
++      "100",
++    ]),
++    parseError: xml
++      .GetStringFromName("XMLParsingError")
++      .replace("%1$S", xml.GetStringFromID(3))
++      .split("\n")[0],
++  };
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const bc = browser.browsingContext;
++    const { languages: _, ...english } = await read(browser);
++    isnot(english.validationMessage, ja.validationMessage, "the app's strings aren't Japanese");
++
++    bc.languageOverride = "ja-JP|ja,en-US,en|ja-JP-mac";
++    const r = await read(browser);
++    is(r.validationMessage, ja.validationMessage, "validationMessage is the packaged Japanese string");
++    is(r.summary, ja.summary, "<details>'s default summary is Japanese");
++    is(r.submitValue, ja.submit, "an <input type=submit>'s submitted default value is Japanese");
++    is(r.submitLabel, ja.submit, "an <input type=submit>'s label is Japanese");
++    is(r.resetLabel, ja.reset, "an <input type=reset>'s label is Japanese");
++    ok(r.fileText.includes(ja.noFile), `the file input says ${ja.noFile}: ${r.fileText}`);
++    ok(r.fileText.includes(ja.browse), `the file input's button says ${ja.browse}: ${r.fileText}`);
++    is(r.imageTitle, ja.imageTitle, "a framed image document's title is Japanese");
++    is(r.parseError.split("\n")[0], ja.parseError, "a DOMParser error's text is Japanese");
++    Assert.deepEqual(r.languages, ["ja", "en-US", "en"], "navigator.languages is the list part");
++
++    for (const override of [
++      "ja-JP|ja,en-US,en",
++      "ja-JP",
++      "ja-JP|ja,en-US,en|../x",
++      "ja-JP|ja,en-US,en|zz-ZZ",
++      "ja-JP|ja,en-US,en|ja",
++    ]) {
++      bc.languageOverride = override;
++      const { languages: __, ...strings } = await read(browser);
++      Assert.deepEqual(strings, english, `${override}: the app's strings`);
++    }
++
++    // Resist Fingerprinting spoofs the locale only with privacy.spoof_english = 2
++    // (nsRFPService::HandleExceptionalRFPTargets), and a document decides it when it
++    // is created: load a new one, which may get a new browsing context.
++    await SpecialPowers.pushPrefEnv({
++      set: [
++        ["privacy.resistFingerprinting", true],
++        ["privacy.spoof_english", 2],
++      ],
++    });
++    BrowserTestUtils.startLoadingURIString(browser, PAGE);
++    await BrowserTestUtils.browserLoaded(browser);
++    browser.browsingContext.languageOverride = "ja-JP|ja,en-US,en|ja-JP-mac";
++    const rfp = await read(browser);
++    Assert.deepEqual(rfp.languages, ["ja", "en-US", "en"], "the override is on the new page");
++    is(rfp.validationMessage, english.validationMessage, "Resist Fingerprinting keeps English");
++    is(rfp.summary, english.summary, "Resist Fingerprinting keeps English summaries");
++    is(rfp.imageTitle, english.imageTitle, "Resist Fingerprinting keeps English image titles");
++    is(rfp.parseError, english.parseError, "Resist Fingerprinting keeps English parse errors");
++    await SpecialPowers.popPrefEnv();
++    browser.browsingContext.languageOverride = "";
++  });
++});
+diff --git a/dom/html/MediaDocument.cpp b/dom/html/MediaDocument.cpp
+index 5e29d68..2410dc8 100644
+--- a/dom/html/MediaDocument.cpp
++++ b/dom/html/MediaDocument.cpp
+@@ -329,6 +329,12 @@ nsresult MediaDocument::LinkScript(const nsAString& aScript) {
+ void MediaDocument::FormatStringFromName(const char* aName,
+                                          const nsTArray<nsString>& aParams,
+                                          nsAString& aResult) {
++  if (nsIStringBundle* bundle = nsContentUtils::GetPageStringsBundle(
++          this, "layout/MediaDocument.properties")) {
++    if (NS_SUCCEEDED(bundle->FormatStringFromName(aName, aParams, aResult))) {
++      return;
++    }
++  }
+   if (!ShouldResistFingerprinting(RFPTarget::JSLocale)) {
+     if (!mStringBundle) {
+       nsCOMPtr<nsIStringBundleService> stringService =
+diff --git a/parser/htmlparser/nsExpatDriver.cpp b/parser/htmlparser/nsExpatDriver.cpp
+index 2e1253d..303ccf7 100644
+--- a/parser/htmlparser/nsExpatDriver.cpp
++++ b/parser/htmlparser/nsExpatDriver.cpp
+@@ -10,6 +10,7 @@
+ #include "nsIContentSink.h"
+ #include "nsIDocShell.h"
+ #include "nsParserMsgUtils.h"
++#include "nsIStringBundle.h"
+ #include "nsIURL.h"
+ #include "nsIUnicharInputStream.h"
+ #include "nsIProtocolHandler.h"
+@@ -950,14 +951,18 @@ static nsresult CreateErrorText(const char16_t* aDescription,
+                                 const char16_t* aSourceURL,
+                                 tainted_expat<XML_Size> aLineNumber,
+                                 tainted_expat<XML_Size> aColNumber,
+-                                nsString& aErrorString, bool spoofEnglish) {
++                                nsString& aErrorString, bool spoofEnglish,
++                                nsIStringBundle* aPageStrings) {
+   aErrorString.Truncate();
+ 
+   nsAutoString msg;
+-  nsresult rv = nsParserMsgUtils::GetLocalizedStringByName(
+-      spoofEnglish ? XMLPARSER_PROPERTIES_en_US : XMLPARSER_PROPERTIES,
+-      "XMLParsingError", msg);
+-  NS_ENSURE_SUCCESS(rv, rv);
++  if (!aPageStrings ||
++      NS_FAILED(aPageStrings->GetStringFromName("XMLParsingError", msg))) {
++    nsresult rv = nsParserMsgUtils::GetLocalizedStringByName(
++        spoofEnglish ? XMLPARSER_PROPERTIES_en_US : XMLPARSER_PROPERTIES,
++        "XMLParsingError", msg);
++    NS_ENSURE_SUCCESS(rv, rv);
++  }
+ 
+   // XML Parsing Error: %1$S\nLocation: %2$S\nLine Number %3$u, Column %4$u:
+   nsTextFormatter::ssprintf(
+@@ -1018,9 +1023,15 @@ nsresult nsExpatDriver::HandleError() {
+ 
+   bool spoofEnglish = nsContentUtils::ShouldResistFingerprinting(
+       doc, mozilla::RFPTarget::JSLocale);
+-  nsParserMsgUtils::GetLocalizedStringByID(
+-      spoofEnglish ? XMLPARSER_PROPERTIES_en_US : XMLPARSER_PROPERTIES, code,
+-      description);
++  // The document's strings locale, when its language override names one.
++  nsCOMPtr<nsIStringBundle> pageStrings = nsContentUtils::GetPageStringsBundle(
++      doc, "layout/xmlparser.properties");
++  if (!pageStrings ||
++      NS_FAILED(pageStrings->GetStringFromID(code, description))) {
++    nsParserMsgUtils::GetLocalizedStringByID(
++        spoofEnglish ? XMLPARSER_PROPERTIES_en_US : XMLPARSER_PROPERTIES, code,
++        description);
++  }
+ 
+   if (code == XML_ERROR_TAG_MISMATCH) {
+     /**
+@@ -1059,9 +1070,12 @@ nsresult nsExpatDriver::HandleError() {
+     tagName.Append(nameStart, (nameEnd ? nameEnd : pos) - nameStart);
+ 
+     nsAutoString msg;
+-    nsParserMsgUtils::GetLocalizedStringByName(
+-        spoofEnglish ? XMLPARSER_PROPERTIES_en_US : XMLPARSER_PROPERTIES,
+-        "Expected", msg);
++    if (!pageStrings ||
++        NS_FAILED(pageStrings->GetStringFromName("Expected", msg))) {
++      nsParserMsgUtils::GetLocalizedStringByName(
++          spoofEnglish ? XMLPARSER_PROPERTIES_en_US : XMLPARSER_PROPERTIES,
++          "Expected", msg);
++    }
+ 
+     // . Expected: </%S>.
+     nsAutoString message;
+@@ -1093,7 +1107,7 @@ nsresult nsExpatDriver::HandleError() {
+   }
+   nsAutoString errorText;
+   CreateErrorText(description.get(), uri.get(), lineNumber, colNumber,
+-                  errorText, spoofEnglish);
++                  errorText, spoofEnglish, pageStrings);
+ 
+   nsAutoString sourceText(mLastLine);
+   AppendErrorPointer(colNumber, mLastLine.get(), mLastLine.Length(),

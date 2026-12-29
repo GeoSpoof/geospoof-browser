@@ -1,0 +1,12 @@
+# Patches applied, in order, to the copy of the GeoSpoof extension at config/upstream.toml's
+# extension.commit, by scripts/build-extension.sh with `git apply --3way`. A conflict fails the
+# build and names the patch. One path per line, relative to extension/; '#' starts a comment.
+#
+# These patch Apache-2.0 files and carry a change notice (LICENSE, NOTICE).
+#
+
+patches/X1-geospoof-browser-target.patch
+patches/X2-background-engine-bridge.patch
+patches/X3-popup-hide-reload-hints.patch
+patches/X4-popup-no-promotions.patch
+patches/X5-browser-preserves-location-prompt.patch
