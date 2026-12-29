@@ -1605,6 +1605,18 @@ Browsing: the options").
   menu had 6px corners and border `rgb(82, 82, 94)` and the test failed; after, 22px, 1px, the
   approved colour, Firefox's again with the look off, and a test theme's `popup_border`
   (`rgb(255, 0, 0)`) kept. The page-size test in the same file still passes.
+## 2026-12-29: CI on GitHub-hosted runners for pull requests
+
+- **Decision:** `.github/workflows/ci.yml` runs on every pull request and on `main`: the
+  public-content gate, gitleaks, shellcheck, zizmor and syntax checks on Linux; and on macOS, when
+  a build input changed, the patches applied to the verified Firefox source, their round-trip
+  through `export-patches.sh`, and the add-on's build and tests. The required check is `CI`.
+  Releases, engine tests and the leak suite stay on the build Mac, and no signing key is on GitHub.
+- **Reason:** the repo is public, so standard runners are free. A standard macOS runner has 3
+  cores, 7 GB of memory and 14 GB of disk (GitHub's runner reference, read 2026-12-29), and a plain
+  build used 24 GB here, so a full build doesn't fit there. Whether it fits cross-compiled on a
+  Linux runner (4 cores, 16 GB, 14 GB) is untried.
+
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

@@ -63,6 +63,7 @@ if [ "$foreground" -eq 0 ]; then
   exit 0
 fi
 
+# shellcheck disable=SC2046 # empty must mean no argument
 mach_env $( [ "$plain" -eq 1 ] && echo --plain )
 if [ "$release" -eq 1 ]; then
   # Everything a release build writes to a temporary directory goes to a /tmp/gsb-* folder of its
@@ -105,6 +106,7 @@ fi
 # Presence only, never the value: mozconfigs/common.mozconfig passes the key file to configure when
 # this is yes.
 if [ -s "${GSB_SAFEBROWSING_KEYFILE-$HOME/.config/geospoof-browser/safebrowsing.key}" ]; then sb_key=yes; else sb_key=no; fi
+# shellcheck disable=SC2154 # mach_env (lib.sh) sets mach_python
 say "build: $FF_VERSION, $( [ "$plain" -eq 1 ] && echo plain ESR || echo GeoSpoof Browser )$( [ "$release" -eq 1 ] && printf ', release build, PGO %s' "$( [ -n "$pgo_profile" ] && echo "profile reused" || echo "full" )" )$( [ "$release" -eq 1 ] && echo ", build id $MOZ_BUILD_DATE" ), Safe Browsing key: $sb_key, SDK $(basename "$GSB_MACOS_SDK"), Python $("$mach_python" -V | cut -d' ' -f2), objdir $GSB_OBJ"
 
 mach build || die "build: mach build failed; the first error is the first 'error:' line in $GSB_LOG"

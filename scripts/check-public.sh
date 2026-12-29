@@ -18,9 +18,9 @@
 # allows one kind of text on that file's lines and nothing else on them.
 . "$(dirname "$0")/lib.sh"
 command -v gitleaks >/dev/null 2>&1 || die "check-public: gitleaks not installed (brew install gitleaks)"
-cd "$GSB_REPO"
-files=$(mktemp -t gsb-public-files) || die "check-public: mktemp failed"
-copy=$(mktemp -d -t gsb-public-copy) || die "check-public: mktemp failed"
+cd "$GSB_REPO" || die "check-public: no $GSB_REPO"
+files=$(mktemp "${TMPDIR:-/tmp}/gsb-public-files.XXXXXX") || die "check-public: mktemp failed"
+copy=$(mktemp -d "${TMPDIR:-/tmp}/gsb-public-copy.XXXXXX") || die "check-public: mktemp failed"
 trap 'rm -rf "$files" "$copy"' EXIT
 # Files deleted in the working tree but still in the index are not published by the next commit.
 git ls-files -z --cached --others --exclude-standard | python3 -c '
