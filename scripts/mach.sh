@@ -12,4 +12,5 @@ plain=
 if [ "${1:-}" = --plain ]; then plain=--plain; shift; fi
 [ $# -gt 0 ] || die "mach: no mach command given"
 mach_env $plain
+# shellcheck disable=SC2154 # mach_env (lib.sh) sets mach_python
 exec "$mach_python" ./mach --no-interactive "$@"

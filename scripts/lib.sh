@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared setup for scripts/*.sh. Source it; don't run it.
 #
 # Sets GSB_REPO (this checkout), GSB_WORK (the work dir, outside the repo), GSB_LOG (this script's

@@ -4,23 +4,24 @@ How this repo is protected, how the browser stays current with Mozilla's securit
 needs a human. The release and update design is in `docs/blueprint.md` sections 9 and 10; the
 runbooks are `docs/security-releases.md` and `docs/rebase.md`.
 
-Secrets are kept out by gitleaks before each commit (below); GitHub's own secret scanning is not
-relied on.
+Secrets are kept out by gitleaks before each commit and again in CI, and by GitHub's secret
+scanning with push protection.
 
-## What protects this repo (2026-12-27)
+## What protects this repo (2026-12-29)
 
 | Control | Where | Notes |
 | --- | --- | --- |
-| `main` ruleset | Repo ruleset "Protect main" | No force-push, no deletion, signed commits required; no bypass. Same rules as GeoSpoof's other repositories. Direct pushes are allowed. |
-| Local secret check | `.githooks/pre-commit` (gitleaks) | `brew install gitleaks && git config core.hooksPath .githooks`. Refuses to commit without gitleaks, because there is no CI behind it. Allowlist in `.gitleaks.toml`, matched to exact lines. |
-| CI | none | No GitHub Actions workflows and no Dependabot config until the release automation step. So there is no CI secret scan, no zizmor and no required status check yet. |
-| Merging | a local `.kiro/merge-policy.json` (not in the repo) | Agents squash-merge their own green PRs, never `--admin` (`docs/decisions.md`, 2026-12-28). |
-| Repo settings | GitHub defaults | Only the ruleset above was changed when the repo was created. Squash-only merges, Actions SHA pinning, the read-only default token and Dependabot alerts (set on GeoSpoof's other repositories) are not set here yet; each needs the maintainer's go-ahead. |
+| `main` | Ruleset "Protect main" | No force-push or deletion, signed commits, and the `CI` check must pass, so changes arrive by pull request. No bypass. |
+| Branches and tags | Rulesets "Signed commits on every branch", "Protect release tags", "Restrict release tag creation" | Only an admin can create a `browser-v*` tag, and nobody can move or delete one. |
+| CI | `.github/workflows/ci.yml` | Public-content gate, gitleaks, shellcheck, zizmor, syntax; the patches apply to the verified Firefox source and round-trip; the built-in add-on builds and passes its tests. No full build, engine tests or leak suite yet. |
+| Actions | Repo settings | Only GitHub's own actions and `zizmorcore/zizmor-action`, pinned by commit; read-only default token; outside contributors' workflows wait for approval; no secrets. |
+| Dependencies | `.github/dependabot.yml`, Dependabot alerts | Action updates weekly, after a 7-day cooldown. |
+| Local secret check | `.githooks/pre-commit` (gitleaks) | `brew install gitleaks && git config core.hooksPath .githooks`. Refuses to commit without gitleaks. Allowlist in `.gitleaks.toml`, matched to exact lines. |
+| Private words | `scripts/check-public.sh` on the maintainer's Mac | CI runs the same script without the private list, which isn't in the repo. |
+| Merging | Squash only; merged branches are deleted | Agents squash-merge their own green PRs, never `--admin` (`docs/decisions.md`, 2026-12-28). |
 
-Not here yet, planned with the release step and each needing the maintainer's go-ahead: "Protect release
-tags" and "Restrict release tag creation" for `browser-v*`, "Signed commits on every branch", a
-`release` environment for the signing secrets (limited to `main` and `browser-v*` tags), and CI
-with gitleaks and zizmor.
+Not here yet: a `release` environment for signing secrets. Releases are built and signed on the
+maintainer's Mac.
 
 ## Who can change a user's location (the trust boundary)
 The engine module in the parent process applies whatever policy it accepts, so the question is

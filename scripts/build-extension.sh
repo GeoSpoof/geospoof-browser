@@ -63,7 +63,7 @@ done <"$GSB_REPO/extension/series"
 say "extension: $added additions copied, $applied patches applied"
 
 # 3. Build and test.
-cd "$ext"
+cd "$ext" || die "extension: no $ext"
 want_node=$(cat .nvmrc 2>/dev/null || true)
 have_node=$(node --version 2>/dev/null | sed 's/^v//') || die "extension node: node not installed"
 if [ -n "$want_node" ] && [ "$(printf '%s\n%s\n' "$want_node" "$have_node" | sort -V | head -1)" != "$want_node" ]; then
