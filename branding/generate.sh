@@ -13,7 +13,7 @@
 # unofficial's: macOS is the only target so far (docs/decisions.md).
 # A page can load every image under chrome://branding/content/ (the jar.mn says contentaccessible)
 # and read its intrinsic size, so each image we replace keeps official Firefox's size, read from
-# browser/branding/official so a rebase picks up Mozilla's changes (docs/gaps.md, rank 7).
+# browser/branding/official so a rebase picks up Mozilla's changes (docs/gap-audit.md, rank 7).
 . "$(dirname "$0")/../scripts/lib.sh"
 
 tree=${1:?usage: branding/generate.sh <firefox tree>}

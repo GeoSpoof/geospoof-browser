@@ -522,7 +522,7 @@ publication, 2026-12-29.)".
   worker's principal in the parent (a worker in a cross-site iframe takes the top page's override,
   which the policy for its own principal doesn't give); a `LoadInfo` field (rejected above).
 - **Not covered (read, unmeasured):** WebTransport, from pages and workers alike: its session
-  channel has no `BrowsingContext` either (`docs/gaps.md`, gap 12).
+  channel has no `BrowsingContext` either (`docs/gap-audit.md`, gap 12).
 - **Evidence:** measured. Before the change, on the E1-E7 build:
   `browser_geospoof_worker_accept_language.js` failed 6 of 115 (the dedicated and shared workers'
   `fetch()`, `XMLHttpRequest` and author-header preflights sent `en-US,en;q=0.9` under
@@ -656,7 +656,7 @@ publication, 2026-12-29.)".
   `chrome://branding/content/` at the intrinsic size of Mozilla's official branding, read from
   `browser/branding/official` at generation time: the wordmarks in its `viewBox` (`0 0 359 80`,
   our name as text with `textLength`), `about.png` at 300x236 (the icon at 236 px, centred on a
-  transparent canvas), the rest at their own sizes. Fixes `docs/gaps.md` rank 7.
+  transparent canvas), the rest at their own sizes. Fixes `docs/gap-audit.md` rank 7.
 - **Reason:** the jar.mn marks the folder `contentaccessible`, so a page can read the sizes, and
   stock ESR's differ from what the generator wrote (wordmarks 300x42 against 300x67, `about.png`
   300x300 against 300x236).
@@ -776,7 +776,7 @@ publication, 2026-12-29.)".
   `ja-JP|ja,en-US,en`, French `fr-FR|fr,fr-FR,en-US,en`, German `de-DE|de,en-US,en`, British English
   `en-GB,en`; `es-CO` (no Firefox build is `es-CO` or `es`) keeps the identity's own `es-CO,es`,
   as do 118 more of the extension's 247 country locales (`en-AU`, `zh-HK`, `pt-AO`, and every
-  language Firefox isn't localized in; listed in `docs/gaps.md` rank 3). A same-language fallback
+  language Firefox isn't localized in; listed in `docs/gap-audit.md` rank 3). A same-language fallback
   for them changes those places' `navigator.language` and is left open.
   `scripts/prepare-tree.sh` fails when `SHIPPED_LOCALES` isn't the tree's
   `browser/locales/l10n-changesets.json` keys plus `en-US`, and gained `--check-locales` to run only
@@ -788,7 +788,7 @@ publication, 2026-12-29.)".
   `["ja","en-US","en"]` while its `Intl` locale is `ja-JP`; the old one-list override could only
   give `ja-JP` and `["ja-JP","ja"]`, which no Firefox build sends. A method on Firefox's own table,
   rather than a copy of it, can't drift on a rebase; the shipped-locale list can, so it is checked.
-- **Evidence:** measured by `language-parity` against R1 (`docs/gaps.md`), `TZ=Asia/Tokyo`: before,
+- **Evidence:** measured by `language-parity` against R1 (`docs/gap-audit.md`), `TZ=Asia/Tokyo`: before,
   7 of 9 fields differed (known-gap); after, all 9 equal (spoofed). E9's xpcshell test, E6's
   browser test and the engine module's xpcshell test each failed first. Other languages' `Intl`
   locale in Mozilla's builds is unmeasured (only Japanese has a reference build). Engine budget:
@@ -989,7 +989,7 @@ Browsing: the options").
   locale is the place's because Firefox gives a page the Mac's region when the region's language is
   the build's (`LocaleService::GetRegionalPrefsLocales`, read).
 - **Evidence:** the extension's 247 country locales: 128 covered before, 82 mapped now, 37
-  unchanged (counted 2026-12-28; `docs/gaps.md` rank 3). The engine module's xpcshell test gained
+  unchanged (counted 2026-12-28; `docs/gap-audit.md` rank 3). The engine module's xpcshell test gained
   `en-AU`, `es-CO`, `es-PE`, `es-GQ`, `pt-AO`, `zh-HK`, `zh-MO`, `sv-AX`, `nb-SJ` (each with
   `defaultAcceptLanguagesFor(<mapped>)`) and `sw-KE`, `zh-SG` unchanged; it failed first (`en-AU`:
   `en-AU,en` where `en-GB,en` was expected) and passes with the change. `regional-language-parity`
@@ -1499,7 +1499,7 @@ Browsing: the options").
   is on LLVM 22 while Mozilla's clang is 21.1.8. `scripts/build.sh --pgo-profile` reuses an earlier
   build's profile (for test builds); a shipped release runs the full PGO. Every release build gets one
   `MOZ_BUILD_DATE`.
-- **Reason:** docs/gaps.md rank 8 (recursion depth) was inferred to come from building without
+- **Reason:** docs/gap-audit.md rank 8 (recursion depth) was inferred to come from building without
   Mozilla's release optimisation. Pinning a rustc on LLVM 21 would mean another toolchain in the
   user's rustup; Rust's PGO and cross-language inlining aren't what decides JavaScript recursion
   depth (inferred).
@@ -1507,7 +1507,7 @@ Browsing: the options").
   profile run 9 min, final build 69 min, 142 min in all at a 1-minute load of 70-100; objdir 39 GB
   (the instrumented objdir inside it), work folder 78 GB. Without `MOZ_BUILD_DATE` the binaries
   kept the final pass's build id (20261229062604) while application.ini had the packaging time's
-  (20261229073501), which check-app caught. Recursion depth: docs/gaps.md rank 8.
+  (20261229073501), which check-app caught. Recursion depth: docs/gap-audit.md rank 8.
 ## 2026-12-29: The update test points the updater at the local feed from inside the browser
 - **Decision:** `tests/update/run.sh` launches the older release app untouched and sets the
   `AppUpdateURL` policy in the running browser (`tests/update/stage.mjs`, WebDriver BiDi's chrome
@@ -1616,6 +1616,24 @@ Browsing: the options").
   cores, 7 GB of memory and 14 GB of disk (GitHub's runner reference, read 2026-12-29), and a plain
   build used 24 GB here, so a full build doesn't fit there. Whether it fits cross-compiled on a
   Linux runner (4 cores, 16 GB, 14 GB) is untried.
+
+## 2026-12-30: docs/gaps.md lists only open gaps, for customers; the audit moves to docs/gap-audit.md
+- **Decision:** `docs/gaps.md` is the customer-facing list of what a website can still notice in
+  the current release, and what is untested: a direct answer first, a table, then one short section
+  per open gap (what differs, when it matters, what to do, how we know). Fixed gaps leave it. The
+  2026-12-27 audit with its rounds of fixes, its rank numbers and its references (R1, G1 and the
+  rest) moves unchanged to `docs/gap-audit.md`. References that meant a rank ("docs/gaps.md rank
+  N") now name `docs/gap-audit.md`; the leak matrix's evidence strings and older text that still say
+  `docs/gaps.md rank N` resolve through the pointer at the end of `docs/gaps.md`. The old Passkeys
+  anchor is kept, because issue #2 links to it.
+- **Reason:** the maintainer asked (2026-12-30) that the page geospoof.com links as "See what still
+  differs" list only outstanding gaps, stated up front and easy to scan, with links. The audit still
+  has value as the record of how each gap was found and fixed.
+- **Evidence:** each open item checked against `main` (the leak matrix, these decisions, the patches
+  and additions) and the full leak suite on the 0.1 release app from its DMG (2026-12-30 14:33Z, 253
+  of 253 cases, `docs/leak-report.md`). Removed as fixed: ranks 1, 2, 3 (except the 37 locales), 4,
+  7, 9, 10 and 11 (each measured, `docs/gap-audit.md`), and the private-phishing-list difference in
+  release builds (the 2026-12-29 entry above).
 
 ## Open (the maintainer's)
 

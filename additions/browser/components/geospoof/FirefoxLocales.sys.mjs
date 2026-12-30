@@ -7,7 +7,7 @@
  * Firefox ESR 153.9.0 (103 localizations), plus en-US. scripts/prepare-tree.sh fails when
  * this list and the tree's file differ, so a rebase onto a new ESR brings it up to date
  * (docs/rebase.md). The engine module uses it to pick the Firefox build whose default language
- * list a spoofed language gets (docs/gaps.md rank 3).
+ * list a spoofed language gets (docs/gap-audit.md rank 3).
  */
 export const SHIPPED_LOCALES = Object.freeze([
   "ach", "af", "an", "ar", "ast", "az", "be", "bg", "bn", "br", "bs", "ca", "ca-valencia", "cak",
@@ -30,7 +30,7 @@ export const AMERICAS = new Set([
 /**
  * The Mozilla build a regional tag Mozilla doesn't ship gets, by tag (`zh-HK`) or by its language
  * (`en`); `es` is resolved by AMERICAS. The maintainer's decision of 2026-12-28 (docs/decisions.md,
- * "Regional tags use a Mozilla build in the same language"; docs/gaps.md rank 3): someone in
+ * "Regional tags use a Mozilla build in the same language"; docs/gap-audit.md rank 3): someone in
  * Sydney or Luanda would run the English (British) or Portuguese (Portugal) build. Tags in other
  * languages Firefox isn't localized in, and other unshipped regional tags (zh-SG), are not decided.
  */

@@ -400,7 +400,7 @@ window.languages = async () => {
   return JSON.stringify({ page, worker, cjkFont: cjkWidths(), xsltSort: xsltSort() });
 };
 // language-parity: unlabelled Japanese text's width (its CJK fallback font) in sans-serif,
-// system-ui and a canvas's default font (docs/gaps.md rank 9), and the order an xsl:sort without
+// system-ui and a canvas's default font (docs/gap-audit.md rank 9), and the order an xsl:sort without
 // lang gives a list whose English and Japanese collations differ (rank 10).
 const CJK_TEXT = "あいうえお漢字テスト日本語";
 function cjkWidths() {
@@ -425,7 +425,7 @@ function xsltSort() {
   p.importStylesheet(xsl);
   return p.transformToFragment(xml, document).textContent;
 }
-// language-parity (docs/gaps.md rank 1): strings the browser writes into pages, and what they do
+// language-parity (docs/gap-audit.md rank 1): strings the browser writes into pages, and what they do
 // to layout. Mozilla's .properties files: eight validationMessages, the widths of the submit,
 // reset and file inputs and a closed <details> (their labels), an image document's title and an
 // invalid image's alt text in same-origin frames (TorZillaPrint's "media" messages), a DOMParser

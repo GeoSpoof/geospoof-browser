@@ -15,7 +15,7 @@ export const PLACES = {
   tokyo: { lat: 35.6762, lon: 139.6503, tz: "Asia/Tokyo", name: { city: "Tokyo", country: "Japan", displayName: "Tokyo, Japan" } },
   losAngeles: { lat: 34.0522, lon: -118.2437, tz: "America/Los_Angeles" },
   // regional-language-parity: places whose country's language Mozilla ships Firefox in, but not
-  // for that region (docs/gaps.md rank 3). The zone decides the country, and so the locale.
+  // for that region (docs/gap-audit.md rank 3). The zone decides the country, and so the locale.
   sydney: { lat: -33.8688, lon: 151.2093, tz: "Australia/Sydney", name: { city: "Sydney", country: "Australia", displayName: "Sydney, Australia" } },
   bogota: { lat: 4.711, lon: -74.0721, tz: "America/Bogota", name: { city: "Bogotá", country: "Colombia", displayName: "Bogotá, Colombia" } },
   malabo: { lat: 3.7504, lon: 8.7371, tz: "Africa/Malabo", name: { city: "Malabo", country: "Equatorial Guinea", displayName: "Malabo, Equatorial Guinea" } },
@@ -36,7 +36,7 @@ export const STOCK_ESR = `${REFERENCE_DIR}/Firefox ESR.app/Contents/MacOS/firefo
 
 /**
  * Mozilla's Japanese Firefox ESR 153.9.0 (mac/ja-JP-mac from archive.mozilla.org, GPG-checked
- * SHA512SUMS; docs/gaps.md's R1), the reference for language-parity.
+ * SHA512SUMS; docs/gap-audit.md's R1), the reference for language-parity.
  */
 export const JA_REFERENCE = `${REFERENCE_DIR}/Firefox ESR ja.app/Contents/MacOS/firefox`;
 

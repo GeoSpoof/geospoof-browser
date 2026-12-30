@@ -29,7 +29,7 @@ fi
 ac_add_options --enable-update-channel="${GSB_UPDATE_CHANNEL:?scripts/lib.sh sets GSB_UPDATE_CHANNEL}"
 export MAR_CHANNEL_ID="${GSB_MAR_CHANNEL_ID:?scripts/lib.sh sets GSB_MAR_CHANNEL_ID}"
 export ACCEPTED_MAR_CHANNEL_IDS="$MAR_CHANNEL_ID"
-# Mozilla's release optimisation, as far as the build Mac's toolchain allows (docs/gaps.md, rank 8):
+# Mozilla's release optimisation, as far as the build Mac's toolchain allows (docs/gap-audit.md, rank 8):
 # profile-guided optimisation and link-time optimisation. Mozilla uses cross-language LTO and PGO
 # (build/mozconfig.common), which needs rustc's LLVM to match clang's; here rustc (rustup's) is on
 # LLVM 22 and Mozilla's clang on 21, so LTO and PGO are C and C++ only (thin LTO, Mozilla's default

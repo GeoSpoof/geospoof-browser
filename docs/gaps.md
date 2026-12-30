@@ -1,530 +1,234 @@
-# Where GeoSpoof Browser still differs from a real Firefox in the place it claims
+# What websites can still notice
 
-2026-12-27. GeoSpoof Browser 153.9.0esr with engine patches E1–E7 (`feat/first-build` at `9914160`),
-set to Tokyo, compared with Mozilla's own Firefox ESR 153.9.0 set up as a computer in Tokyo. The goal
-this measures against is in `docs/decisions.md` ("The goal is no tell inside the browser"): a page must not be able to tell GeoSpoof
-Browser set to a place from stock Firefox ESR on a computer that is really there. This list says what
-still differs. It does not say the browser can't be detected, and a difference not found here may
-still exist.
+This page lists every known way a website can tell GeoSpoof Browser from Mozilla's Firefox in the
+place you picked, and what we haven't tested yet. It covers **GeoSpoof Browser 0.1 beta** (Firefox
+ESR 153.9.0) and was checked on 2026-12-30.
 
-**Updated 2026-12-28 (round two).** Ranks 2, 3, 4, 7, 9, 10 and 11 are fixed, each with the run that
-measured it and what the fix doesn't cover in its section below. Round two also turned Safe Browsing
-off, which a page can see in one case ("Safe Browsing is off", below), and removed Mozilla's
-search partner codes, which a search provider's result page can see ("Searches carry no partner
-code", below). The full leak suite on a
-build made from a fresh work tree into an emptied objdir measured every one of those fixes again
-(2026-12-28 09:02Z, 146 of 146 cases; `docs/leak-report.md`). The rest of this file,
-including "The short answer", is the 2026-12-27 audit's measurement against the build it names; the
-audit was not rerun against the fixed build.
+## Are there still tells?
 
-**Updated 2026-12-28 (round three).** Rank 1 is fixed for every string a probe here reads (B9, E8,
-E12, E13: the `.properties` strings, the date and time widgets, the XSLT error and the XML
-pretty-print text, measured at Tokyo against Mozilla's Japanese ESR and at Paris against its French
-ESR). Rank 3 is fixed for 82 more regional tags, which now send the language list of Mozilla's build
-in their language (measured in seven places against those builds); 37 country locales in languages
-Firefox isn't localized in stay open and undecided. Safe Browsing is on again, with GeoSpoof LLC's own
-key, and blocks Google's test pages as stock does ("Safe Browsing: on with GeoSpoof LLC's key",
-below). The full leak suite on a keyed build made from a fresh work tree into an emptied objdir
-measured all of it (2026-12-29 01:21Z, 229 of 229 cases in 9 tests; `docs/leak-report.md`). The audit itself was still not rerun.
+**Yes, a few.** No spoofing tool can promise that a website won't notice, this one included. In our
+tests the time zone and the location follow the place you picked in pages, frames and workers, and
+so does the language if you turn on Reported Language, network requests included. No GeoSpoof script
+shows up in pages. What a website can still notice today:
 
-"Measured", "Read" and "Inferred" mean what they mean in `blueprint.md`. Every number below comes
-from a run on the build Mac (Apple M4, macOS 27.0.1) on 2026-12-27 unless it says otherwise.
+- **Your IP address.** This is the biggest one: every website sees it.
+- **Passkeys.** A login page can see that passkeys saved on your Mac aren't available.
+- **Location timing.** The first location answer arrives faster than in Firefox.
+- **Switching cities on an open page.** A page that stays open sees its time zone change.
+- **Small build differences** that only fingerprinting scripts look for.
+- **With Reported Language on**, a few language details, listed below.
 
-## How it was measured
+Each one is explained under [The list](#the-list). Some of them only a search engine or a site with
+an unusual server can see.
 
-Browsers, each launched with `-no-remote` and a throwaway profile under `/tmp/gsb-leaks-*` by the
-leak suite's own launcher (`tests/leaks/lib/browser.mjs`), with the suite's test prefs:
+## At a glance
 
-| Id | Browser | Set up as |
-| --- | --- | --- |
-| G1 | GeoSpoof Browser | Tokyo, language "match" (`ja-JP`), set through the add-on's messages |
-| G2 | GeoSpoof Browser | Tokyo, language off |
-| G0 | GeoSpoof Browser | GeoSpoof off |
-| R1 | Mozilla's Japanese build, `mac/ja-JP-mac/Firefox 153.9.0esr.dmg` from archive.mozilla.org (GPG-checked `SHA512SUMS`) | `TZ=Asia/Tokyo` |
-| R1b | the same | `TZ=Asia/Tokyo`, plus `-AppleLanguages '(ja-JP)' -AppleLocale ja_JP` (Cocoa's per-process argument domain; no system setting changes) |
-| R2 | Mozilla's English ESR 153.9.0, from archive.mozilla.org (GPG-checked `SHA512SUMS`) | `TZ=Asia/Tokyo` |
-| R3 | the same | `TZ=Asia/Tokyo`, `intl.accept_languages` = `ja,en-US,en` |
-| P | our plain ESR build (`Nightly.app`, no patches) | `TZ=Asia/Tokyo` |
-
-R1b is the main reference for G1: the Japanese build that a person in Japan downloads from
-mozilla.org, on a Mac whose language is Japanese. R2 is the reference for G2: an English Firefox on a
-computer in Tokyo.
-
-What ran:
-
-1. **A local probe page** (unlabelled: no `lang`, no `charset`), 173 fields: `navigator.language(s)`,
-   every `Intl` constructor's default locale, `Date` strings, number and currency formatting,
-   collation, `document.characterSet`, `lastModified`, `:lang()`, text widths in the default,
-   `serif`, `sans-serif`, `monospace`, `system-ui` and canvas fonts (Latin and Japanese text), form
-   controls' intrinsic widths (`file`, `submit`, `reset`, `details`, `date`, `time`,
-   `datetime-local`, `month`, `number`, `select`, `textarea`), six `validationMessage`s, the title of
-   an image document in a frame, speech voices, a dedicated worker's locale and its `fetch` and
-   `XMLHttpRequest`, `permissions.query`, `getCurrentPosition`, and the `Accept-Language` the server
-   received on every request.
-2. **Geolocation**: three launches each of R1 and G1 with the real network provider (Mozilla's
-   default URL, Google's service; no Wi-Fi scan; CoreLocation off, because it would ask macOS for
-   location permission), timing the first, second and a later `getCurrentPosition` and a
-   `watchPosition`. Then one launch each with `permissions.default.geo` = 0, reading whether
-   Firefox's prompt is shown (`PopupNotifications`) and `permissions.query` before and during it.
-3. **Public pages**: https://geospoof.com/test, CreepJS (abrahamjuliot.github.io/creepjs) and
-   TorZillaPrint (arkenfox.github.io/TZP) in G1, R1b, G2 and R2, reading the whole page text after
-   25–35 s. CreepJS ran 2–5 more times per browser to tell noise from a difference.
-4. **Build-level checks**: Mozilla's ESR, P and G2, two launches each: voice loading time, canvas and
-   WebGL render hashes, recursion depth, the property lists of `window`, `navigator`, `document` and
-   `CSSStyleDeclaration`, MIME types, `canPlayType` for eight codecs, `buildID`.
-
-The audit's scripts and raw results are not published, because the public pages and the real
-location request return the build Mac's IP address and an IP-derived position. The checks they made
-are the ones listed above; the leak suite (`tests/leaks/`) repeats the ones that need no public page.
-Every public-page run was under WebDriver
-(`navigator.webdriver` true), in both GeoSpoof Browser and the references.
-
-## The short answer
-
-- **With the language off (G2), GeoSpoof Browser in Tokyo matched an English Firefox in Tokyo (R2)**
-  in all 173 probe fields except the position's accuracy and a few milliseconds of geolocation timing.
-  (The probe's 173 fields include the `Accept-Language` the server received on each request.) The differences the public pages found are
-  about the build, not the location: the branding wordmark's size and the recursion depth (gaps 7
-  and 8). The position itself still differs (gaps 2, 6 and 11).
-- **With the language set to Japanese (G1), it matches neither real setup.** `Intl`, `Date` and
-  `navigator.languages` say Japanese, as Mozilla's Japanese build does (R1), while everything the
-  browser itself writes into pages stays English, as Mozilla's English build does (R2, R3). G1 differed
-  from R1b in 33 of 173 probe fields; R3, an English Firefox whose user added Japanese, differs from
-  G1 in 41.
-- **geospoof.com/test found nothing that separates G1 from R1b**: both failed the same 8 of 566 tests.
-  Five are the network (WebRTC public IP three times, IP country, IP distance). The other three fail on
-  the real Japanese Firefox too (below).
-
-## Gaps, ranked by how easily a site would notice
-
-Rank 1 is the easiest: one property read, already done by a public script. Lower ranks need timing,
-a table of what each Firefox build reports, or text measurement. Sizes are inferred from reading the
-code unless they say otherwise; "lines" means changed lines of code, tests excluded.
-
-| Rank | Gap | Mode | Evidence | Fix, and its size |
-| --- | --- | --- | --- | --- |
-| 1 | Browser-written text stays English | language on | measured | **fixed 2026-12-28** for the `.properties` strings, the date and time widgets and the Fluent strings (XSLT error, XML pretty-print) (B9, E8, E12, E13; measured at Tokyo and Paris) |
-| 2 | Coordinates have only the configured digits | all | measured | **fixed 2026-12-28** (engine module natural positions) |
-| 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **open and undecided** for 37 of 247 country locales in languages Firefox isn't localized in (`sw-KE`, `am-ET` and others), see below |
-| 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended) |
-| 5 | Default speech voice stays the computer's | language on | measured with R1b | medium |
-| 6 | The first position arrives at once | all | measured against the network provider | small, needs a measurement first |
-| 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
-| 8 | Recursion depth of our build | all | measured | build config |
-| 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
-| 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
-| 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser; real values partly inferred | **fixed 2026-12-28** (with gap 2) |
-| 12 | WebTransport sends the real `Accept-Language` | language on | read, unmeasured | small |
-
-### 1. Browser-written text stays English (language on)
-
-Measured, G1 against R1b:
-
-- `validationMessage`: all six cases English ("Please fill out this field.") where R1b gives Japanese
-  ("このフィールドは入力必須です。").
-- The title of an image document in a frame: "img.png (PNG Image, 1 × 1 pixels)" against
-  "img.png (PNG 画像, 1 × 1 px)".
-- TorZillaPrint hashes six groups of these strings, and all six differed: media messages, reporting
-  messages, validation messages, XML messages, XSLT messages, and the XML pretty-print text (its length
-  was 407 against 954).
-- Form controls whose labels the browser writes have English widths. In pixels, G1 against R1b:
-  `<input type=submit>` 97 against 39, `reset` 47 against 65, `file` 233 against 255,
-  `<details>` 59 against 46, `time` 90 against 60, `datetime-local` 225 against 187. TorZillaPrint's
-  "forms" test also differed (83 against 84 of 104). A page can read every one of these with
-  `offsetWidth`.
-
-A site needs one line (`input.validationMessage`) and a comparison with `navigator.language`.
-TorZillaPrint already reads all of these strings. This is the largest tell in language mode, because
-it contradicts every other value.
-
-Fix: E8 (blueprint 4.4), "larger, not estimated" there. Read in 153.9.0esr: Firefox already chooses
-a strings file per document for Resist Fingerprinting's English mode
-(`GetMaybeSpoofedPropertiesFile` in `dom/base/nsContentUtils.cpp`, using the en-US copies under
-`resource://gre/res/locale/`). E8 can widen that choice to the document's language override. That
-reaches `validationMessage` and the form labels in `HtmlForm.properties`. Other places have their own
-strings and need their own changes: image and media document titles (`MediaDocument.properties`),
-XML pretty-print, XSLT, reporting and media messages, and the date and time fields' placeholders (the
-datetimebox widget). The build must also ship those strings for every language a user can pick, from
-Mozilla's localizations (MPL-2.0). Estimate: 250–450 lines of C++ across about five places, a
-packaging step, and a test per place. Over the 400-line limit for one patch, so it is two or three
-patches.
-
-**Round three (2026-12-28), measured.** Product patch B9 packages Mozilla's own localizations of the
-page-visible `.properties` and Fluent files, extracted from its signed macOS langpacks, at
-`resource://gre/res/page-l10n/<locale>/` (102 locales, 613 files in `omni.ja`); a page can't load
-them (stock-parity). The engine module writes a third `languageOverride` part naming the identity's
-Firefox build (`ja-JP|ja,en-US,en|ja-JP-mac`). E8 (192 lines) reads `dom.properties`,
-`HtmlForm.properties`, `MediaDocument.properties` and `xmlparser.properties` from that copy; E12 (11
-lines) makes `getWebExposedLocales()` the override's locale, so the date and time widgets lay out
-for it. `language-parity` (TorZillaPrint's own probes, reproduced; decision "Three leak-matrix
-entries…") at Tokyo against R1 and at Paris against Mozilla's French ESR:
-
-| Field | Before (18:44:55Z) | After (21:56:00Z) | Reference (R1 / French ESR) |
+| What a website can notice | Who can see it | When | How we know |
 | --- | --- | --- | --- |
-| 8 `validationMessage`s | English | Japanese / French, equal | equal |
-| submit, reset, file, `<details>` widths | 97, 47, 233, 59 | 39, 65, 255, 46 / 61, 56, 243, 59 | equal |
-| image document title, invalid-image text | English | the place's language | equal |
-| `DOMParser` parse error | English | the place's language | equal |
-| deprecation reports (`ReportingObserver`) | English | the place's language | equal |
-| `time`, `datetime-local` widths | 90, 225 | 60, 187 in both places | equal |
-| XSLT error document | English | English (E13 after, 23:23:53Z: Japanese / French, equal) | Japanese / French |
-| XML pretty-print height (20 px frame) | 407 | 407 (E13 after: 954 / 375, equal) | 954 / 375 |
+| [Your IP address](#your-ip-address) | Every website | Always | Measured |
+| [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
+| [The first location answer is fast](#the-first-location-answer-is-fast) | Sites that time it | Always | Measured |
+| [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
+| [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
+| [The default speech voice](#the-default-speech-voice-stays-your-macs) | Sites that read voices | Reported Language on | Measured |
+| [Languages Firefox isn't translated into](#languages-firefox-isnt-translated-into) | Every website | Reported Language on, 37 places | Read |
+| [Two rare request types](#two-rare-request-types-send-your-real-language) | Sites with special servers | Reported Language on | Read |
+| [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
+| [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
+| [Shared workers with path filters](#a-shared-worker-keeps-the-first-tabs-setting) | That site | Rare setups | Read |
 
-E13 (262 lines) takes the two Fluent strings from a private `L10nRegistry` over the same copy, so
-the app's available locales don't change, and marks the pretty-print header with that locale's
-`lang`, as Mozilla's builds mark it with theirs (its `monospace` is 16 px in `ja`, 13 in
-`x-western`: 807 against R1's 954 before that). Still open: strings no probe here reads
-(`dom.properties` messages that reach only the console, the file picker's own window). A language
-whose Firefox build is en-US's (an `en-US` identity) keeps the app's strings, as that build does;
-a language Firefox isn't localized in keeps English, as an English Firefox there would (inferred).
-At Paris the French ESR's page reports `Intl` `fr` and GeoSpoof Browser `fr-FR` (the identity's
-tag, decided; rank 3).
+**Measured** means a test showed it. **Read** means we found it in the source code but no test has
+shown it yet. **Inferred** means we worked it out from other results.
 
-Smaller ways to a setup that is consistent, before E8 (a product choice, not decided here):
+## The list
 
-- **Language off** (G2) is already consistent with an English Firefox in Tokyo (measured above).
-- **Languages only.** A real English Firefox whose user added Japanese (R3) differs from R2 only in
-  `navigator.languages`, `Accept-Language` and the default font's language (measured: 16 fields). The
-  engine could offer that setup: the language list without the `Intl` locale. It needs gap 9 fixed
-  and a way for E6 to set the list without the realm locale. That is small, under 100 lines.
+### Your IP address
 
-### 2. Coordinates have only the configured digits (all modes)
+- **What differs:** GeoSpoof Browser doesn't change your IP address. Websites see it and can estimate
+  where you are from it. WebRTC can show it to a page too, as in any Firefox.
+- **When it matters:** always, on every website. A site that compares your IP's country with your
+  time zone sees two places.
+- **What you can do:** use a VPN with an exit in the same place, and turn on **Sync with VPN** so
+  your location follows it.
+- **How we know:** measured. On [geospoof.com/test](https://geospoof.com/test), the IP checks
+  failed the same way in GeoSpoof Browser and in Mozilla's own Firefox (2026-12-27).
 
-Measured: G1's position was `35.6762, 139.6503`, the four decimals the place was set with, in every
-call. The real network provider's answers had 7 decimals in all three runs. geospoof.com/test flags
-it ("latitude has ≥6 decimal places"; it failed in R1b only because the probe's local stand-in
-provider also answered with 4 decimals). This takes one line and is already on a public page.
+<a id="passkeys-no-macos-platform-authenticator-all-modes-a-signing-limit-not-a-location-tell"></a>
 
-Fix: give the delivered position full double precision with a sub-metre offset, decided once per
-precision period so repeated calls agree, in the engine module or the bridge. Small: 20–40 lines and
-a test. It must not change the extension's precision rules (`buildPagePayload`).
-**Fixed 2026-12-28** (`docs/decisions.md`, "Delivered positions are unrounded, with a fractional
-accuracy"): the engine module's `install()` draws, once per raw position per session, an unrounded
-point under 0.5 m away and a fractional accuracy. Measured by `geo-coordinate-precision` in the leak
-matrix: 40/40 positions with 13-14 decimals after, 0/40 before. Whether this matches CoreLocation's
-own format is still unmeasured (gap 6).
+### Passkeys saved on your Mac don't work
 
-### 3. The language list doesn't look like Firefox's (language on)
+- **What differs:** passkeys saved in iCloud Keychain or Passwords can't be used. A login page that
+  asks whether the browser has a built-in passkey authenticator is told no, while another call says
+  yes. Mozilla's Firefox says yes to both.
+- **When it matters:** on sites that offer passkey sign-in. The check is one call, and many login
+  pages make it.
+- **What you can do:** use a password, a hardware security key, or a passkey on your phone.
+- **Why:** macOS lets a browser use saved passkeys only if Apple grants it a restricted entitlement.
+  Mozilla's Firefox has one; GeoSpoof Browser 0.1 doesn't yet. Follow
+  [issue #2](https://github.com/GeoSpoof/geospoof-browser/issues/2).
+- **How we know:** measured on the 0.1 release app, 2026-12-30 (leak-matrix entry
+  `webauthn-platform-authenticator`, [leak report](leak-report.md)).
 
-Measured: Mozilla's Japanese build reports `navigator.language` "ja", `navigator.languages`
-`["ja","en-US","en"]` and `Accept-Language: ja,en-US;q=0.9,en;q=0.8`, while its `Intl` locale is
-`ja-JP`. G1 reports "ja-JP", `["ja-JP","ja"]` and `ja-JP,ja;q=0.9`. CreepJS and TorZillaPrint both
-show the list. A site needs Firefox's default list for each language to see this, which is public data
-(each localization's `intl.accept_languages`).
+### The first location answer is fast
 
-Fix: for the browser target, build the list from the default Firefox ships for that language, as a
-table taken from Mozilla's localizations, and let E6 set an `Intl` locale that isn't the list's first
-tag (here `ja-JP` with the list `ja, en-US, en`). The engine now takes the first tag as both
-(`docs/decisions.md`, E6). Small to medium: a data table, about 30 lines in the bridge, and about 30
-in E6.
+- **What differs:** when a site that has location access asks for your location, the first answer
+  arrives in 9–14 ms.
+  Mozilla's Firefox, asking its network location service, took 229–298 ms. Later answers are as fast
+  in both.
+- **When it matters:** only on a site that times its first location request. No public test we know
+  of does this today.
+- **What you can do:** nothing yet.
+- **How we know:** measured on a development build, three launches each (2026-12-27). How long a Mac's
+  own location service (Core Location) takes is not measured yet, so the right delay isn't known.
 
-**Fixed 2026-12-28** (`docs/decisions.md`, "The language list is Firefox's own"): E9 exposes
-Firefox's own table (`Services.locale.defaultAcceptLanguagesFor`), E6 takes `locale|list`, and the
-engine module maps an identity's first tag to a shipped Firefox locale. Measured by
-`language-parity`: at Tokyo every field equals R1's (`navigator.language` "ja", `["ja","en-US","en"]`,
-`Intl` `ja-JP`, `ja,en-US;q=0.9,en;q=0.8` for the navigation, the page's and a worker's `fetch()`).
-Only Japanese had a reference build then. For a tag Mozilla ships, or whose bare language it ships, the
-list is Firefox's (read from `lib.rs`), but the `Intl` locale is the identity's first tag (`fr-FR`
-with `fr, fr-FR, en-US, en`), and what Mozilla's French or German builds report as their `Intl`
-locale is unmeasured.
+### Switching cities while a page is open
 
-**Regional tags: 82 more of the extension's 247 country locales mapped 2026-12-28** (the maintainer's
-decision, `docs/decisions.md`, "Regional tags use a Mozilla build in the same language"). Counted by
-running `COUNTRY_LOCALE` from the extension's `src/shared/locale/country-locale.ts` through the engine
-module's mapping: 128 were covered before (a shipped tag or a shipped bare language), 82 now get the
-list of Mozilla's build in the same language, and 37 are unchanged.
-- Mapped (82): English 56 to `en-GB` (among them `en-AU`, `en-NZ`, `en-IE`, `en-ZA`, `en-SG`,
-  `en-NG`, `en-JM`, `en-TT`); Spanish 15 in the Americas to `es-MX` (`es-BO`, `es-CO`, `es-CR`,
-  `es-CU`, `es-DO`, `es-EC`, `es-GT`, `es-HN`, `es-NI`, `es-PA`, `es-PE`, `es-PR`, `es-SV`, `es-UY`,
-  `es-VE`) and `es-GQ` to `es-ES`; Portuguese 6 to `pt-PT` (`pt-AO`, `pt-CV`, `pt-GW`, `pt-MZ`,
-  `pt-ST`, `pt-TL`); `zh-HK` and `zh-MO` to `zh-TW`; `sv-AX` to `sv-SE`; `nb-SJ` to `nb-NO`. The
-  `Intl` locale stays the identity's own tag (`en-AU|en-GB,en`).
-- Measured by `regional-language-parity` against Mozilla's ESR builds in those languages (fetched by
-  `scripts/fetch-references.sh`), each launched with the place's `TZ` and `-AppleLanguages '(<tag>)'
-  -AppleLocale <ll_RR>`: at Sydney, Bogotá, Malabo, Luanda, Hong Kong, Mariehamn and Longyearbyen,
-  `navigator.language`, `navigator.languages` (page and worker) and the three `Accept-Language`
-  headers equal the reference's (`["en-GB","en"]`, `["es-MX","es","en-US","en"]`, … ,
-  `["nb-NO","nb","no-NO","no","nn-NO","nn","en-US","en"]`). Before the change all seven fields
-  differed in all seven places (`["en-AU","en"]` against `["en-GB","en"]`, and so on).
-- **The `Intl` locale differs from the references' in every place (measured), and the references
-  can't show the right value (below).** A reference page reports its build's own locale (`es-MX`,
-  `es-ES`, `pt-PT`, `zh-Hant-TW`, `sv-SE`, `nb-NO`), or `en-US` for the English build, where
-  GeoSpoof Browser reports the place's (`es-CO`, `zh-Hant-HK`, `en-AU`). The same reference's
-  parent process, which the per-process region does reach, reports `en-AU` (en-GB build, `en_AU`)
-  and `es-CO` (es-MX build, `es_CO`), and `en-US` with no region argument: Firefox gives the Mac's
-  region when its language is the build's (`LocaleService::GetRegionalPrefsLocales`, read). The
-  content process reads the real Mac's region (`en_US`) instead, which explains both page values. So
-  someone in Bogotá running the Mexican build on a Mac set to Colombia most likely sees `es-CO`, as
-  GeoSpoof Browser reports (inferred from the parent measurement and the code, not measured in a
-  page). Behaviour unchanged, as decided.
-- **Unchanged, not decided (37):** languages Firefox isn't localized in at all, among them Swahili
-  (`sw-KE`, `sw-TZ`, `sw-UG`), Amharic `am-ET`, Filipino `fil-PH`, Mongolian `mn-MN` and Maltese
-  `mt-MT`. The identity's own list stays (`["sw-KE","sw"]`, which no Firefox build sends). A person
-  there runs some other localization, most likely `en-US` (inferred). Any other unshipped regional
-  tag (`zh-SG`, say; the extension gives Singapore `en-SG`) also keeps its own list.
-### 4. Worker requests send the real `Accept-Language` (language on)
+- **What differs:** when you pick a new place, open pages switch to it at once. A page that reads its
+  time zone twice sees it change. On a real computer that happens only when the computer's own time
+  zone changes, for example after a flight.
+- **When it matters:** on sites you keep open while you switch, and only if they record the time zone
+  more than once.
+- **What you can do:** pick the place before you open a site, or close that site's tabs before you
+  switch.
+- **How we know:** measured. It is how live switching works (the leak suite's `runtime-switch`
+  test).
 
-Measured again here: the dedicated worker's `XMLHttpRequest` sent `en-US,en;q=0.9` while its `fetch`
-sent `ja-JP,ja;q=0.9`. The site's own server sees it, with no client-side check at all. This is
-`worker-other-accept-language` in the leak matrix.
+### How deep JavaScript can recurse
 
-**Fixed 2026-12-28** (`docs/decisions.md`, "E7 covers every worker request" and "A worker's CORS
-preflight sends the worker's override"). While fixing it, the
-scripts of a nested worker, a new shared worker and a new service worker turned out to send the real
-list too (measured at Paris, `fr-FR`; a dedicated worker's own script was already right). E7 now covers
-`XMLHttpRequest`, `importScripts`, `EventSource` and `WebSocket` from dedicated and shared workers,
-their redirect hops, and those scripts. The review then found, by reading, that the CORS preflight
-(`OPTIONS`) of a worker's cross-origin `fetch()` or `XMLHttpRequest` with a non-safelisted header
-sent the real list too, because the preflight is a new channel the request's headers don't reach. A
-document's preflight takes the override from its `BrowsingContext`. Measured before the fix: the
-dedicated and shared workers' preflights sent `en-US,en;q=0.9` at Paris; E7 now gives them the
-worker's override, never a header the page set (stock doesn't send that on a preflight either). The
-leak suite measures all of it (`worker-other-`, `shared-worker-other-`, `worker-redirect-`,
-`worker-script-` and `worker-preflight-accept-language`, all spoofed). Still not covered, inferred
-from reading: the redirect hop of a script a service worker imports, when the browser fetches it
-again during an update check; and WebTransport, from pages as well as workers (gap 12).
+- **What differs:** the number of nested function calls a page can make before an error is slightly
+  different from Mozilla's build of the same Firefox. Fingerprinting scripts such as
+  [CreepJS](https://abrahamjuliot.github.io/creepjs/) and
+  [TorZillaPrint](https://arkenfox.github.io/TZP/) read it to tell builds apart. It says nothing about
+  your location.
+- **When it matters:** only to a site that keeps a table of these numbers for each Firefox build.
+- **What you can do:** nothing.
+- **How we know:** measured, but unclear. Early builds were clearly off (about 12,500 nested calls
+  against Mozilla's 17,400). The 0.1 release is built with Mozilla's optimisations and read 21,924
+  against Mozilla's 20,945 (2026-12-30). That 5% is inside the 9% that two launches of one build can
+  differ by, so one run can't say whether the gap is closed. CreepJS and TorZillaPrint haven't been
+  run on 0.1 yet.
 
-### 5. Default speech voice stays the computer's (language on)
+### The default speech voice stays your Mac's
 
-Measured: the default voice follows the Mac's language. In R1b, with Japanese as the process's
-language, it was Kyoko (`ja-JP`); in R1, R2 and every GeoSpoof Browser run it was Samantha (`en-US`).
-The order of the 184 voices changes with the language too: CreepJS's hash of the voice list was
-`b4f0082a` in R1b and `31471b75` everywhere else. CreepJS compares the default voice's language with
-the `Intl` locale and records a mismatch (`voiceLangMismatch` in its `src/speech/index.ts`, read). On
-its own that is weak, because a real Japanese Firefox on an English Mac (R1) mismatches too.
+- **What differs:** with **Reported Language** on, pages see your Mac's default speech voice and voice
+  order. Mozilla's Japanese Firefox on a Mac set to Japanese picks a Japanese voice; GeoSpoof Browser
+  set to Tokyo picks your Mac's (for example the US English one).
+- **When it matters:** only with Reported Language on, on sites that compare the voice with the
+  language. It is a weak signal: a real Japanese Firefox on an English Mac shows the same mismatch.
+- **What you can do:** set Reported Language to **Off (use real)** if this matters to you.
+- **How we know:** measured, Tokyo against Mozilla's Japanese Firefox (2026-12-27).
 
-Fix: an engine patch in `dom/media/webspeech/synth` so that the document's language override picks the
-default voice, and orders the list the way macOS orders it for that language. Medium: 60–120 lines.
-The macOS ordering rule must be measured first, with R1b for each language.
+### Languages Firefox isn't translated into
 
-### 6. The first position arrives at once (all modes)
+- **What differs:** with Reported Language set to **Match my location**, most places get the language
+  list Mozilla's Firefox sends in that language. 37 of the 247 countries the extension knows speak a
+  language Firefox isn't translated into, such as Swahili (Kenya, Tanzania, Uganda), Amharic
+  (Ethiopia), Filipino, Mongolian and Maltese. There the browser sends the place's own language tag
+  (for example `sw-KE, sw`), which no Firefox sends.
+- **When it matters:** on every website, because the language list goes with each request. Only for
+  those 37 places.
+- **What you can do:** set Reported Language to **Off (use real)**, or choose a language Firefox is
+  available in, such as English.
+- **How we know:** read in the code and counted (2026-12-28). What people there really use is
+  inferred (most likely an English Firefox); we haven't decided on a fix.
 
-Measured: the first `getCurrentPosition` took 9–14 ms in GeoSpoof Browser and 229–298 ms in R1 with
-the real network provider, three launches each. Later calls took 5–17 ms in both, and
-`watchPosition` 4–11 ms in both. Firefox's prompt and `permissions.query` matched Firefox's own
-behaviour exactly (state `prompt`, then the prompt shown, in both).
+### Two rare request types send your real language
 
-A real Mac uses CoreLocation, which this audit didn't run (it would ask macOS for location
-permission), so the real first-call time on a Mac is **unchecked**. A page that times its first call
-needs to know that baseline.
+- **What differs:** with Reported Language on, two kinds of request most likely send your real
+  language instead of the reported one:
+  - a page's or worker's [WebTransport](https://developer.mozilla.org/docs/Web/API/WebTransport)
+    connection;
+  - a redirect while a service worker's imported script is re-checked for updates.
+- **When it matters:** only to a site that runs a WebTransport server, or redirects a service-worker
+  script, and reads the header. Pages can't see it; the site's server can.
+- **What you can do:** nothing yet.
+- **How we know:** read in Firefox's source code; not measured yet.
 
-Fix: E4 or the engine module delays the first answer for each document or session by a time drawn from
-measured CoreLocation times. The code is small, 30–50 lines. Measuring CoreLocation needs the built
-app to have location permission, which is the maintainer's call.
+### Searches carry no partner code
 
-### 7. Branding wordmark size (all modes)
+- **What differs:** Mozilla's Firefox adds a partner code to searches from the address bar (for
+  Google, `client=firefox-b-1-e`). GeoSpoof Browser can't use Mozilla's search deals, so it sends
+  none.
+- **When it matters:** only the search engine can see it, in its own result page's address. Other
+  sites can't.
+- **What you can do:** nothing. Mozilla's search agreements don't cover GeoSpoof Browser.
+- **How we know:** measured ([Mozilla services](mozilla-services.md#search-partner-codes)).
 
-Measured: TorZillaPrint reads the size of the about-dialog wordmark. It is 300 × 42 in GeoSpoof
-Browser and 300 × 67 in Mozilla's ESR, in both modes. The logo is 24 × 24 in both. This marks a
-non-Mozilla build (TorZillaPrint uses the same reading to recognise Tor Browser), not the location.
+### Downloads aren't checked against Google's list
 
-Fix: generate the wordmark, and any branding image a page can load, at the same size as Firefox's
-official branding, with our own artwork. Tiny, in `branding/generate.sh`.
-**Fixed 2026-12-28** (`docs/decisions.md`, "Branding images keep official Firefox's sizes"): every
-image official's `jar.mn` lists under `chrome://branding/content/` is generated at official's size,
-read from the tree at generation time. Measured by `stock-parity`, which loads all 15 with
-`new Image()`: before, 3 of 152 fields differed (both wordmarks 300×42 against 300×67, `about.png`
-300×300 against 300×236); after, all 152 equal. Not covered: the artwork itself differs. Whether a
-page can read a branding image's pixels (a canvas it draws one into may be tainted) is unmeasured.
+- **What differs:** Firefox checks downloaded files against Google Safe Browsing. GeoSpoof Browser
+  warns about phishing and malware sites as Firefox does, but doesn't check downloads: Google doesn't
+  offer that list to our key.
+- **When it matters:** mainly for your safety. A site serving a file on Google's list could tell from
+  its own server that the download finished, where Firefox would have blocked it.
+- **What you can do:** download files only from sites you trust.
+- **How we know:** read; Google's service refused the list to our key (measured 2026-12-28). Safe
+  Browsing itself blocks Google's malware, phishing and unwanted-software test pages as Firefox does
+  (measured on 0.1, 2026-12-30).
 
-### 8. Recursion depth of our build (all modes)
+### A shared worker keeps the first tab's setting
 
-Measured: CreepJS's stack size was 29,460–29,461 in 13 of 14 runs of GeoSpoof Browser and our plain
-build (the other read 10,713), against 29,444–29,447 in 4 runs of Mozilla's builds. TorZillaPrint's recursion was 39,287 against
-39,238–39,241. A plain recursion count gave 11,796–13,280 in ours against 17,073–17,732 in Mozilla's.
-Our plain build shows the same, so the patches don't cause it. A site that keeps a table of depths
-per Firefox version can tell this isn't Mozilla's build.
+- **What differs:** if you use **Filters** to spoof some paths of a site and not others (say
+  `example.com/shop` but not `example.com/blog`), a shared worker that tabs of that site share keeps
+  the setting of the tab that started it.
+- **When it matters:** only with a filter that names a path, on a site that uses shared workers.
+- **What you can do:** filter whole sites rather than paths.
+- **How we know:** read in the design; not fixed.
 
-Inferred cause: Mozilla builds releases with PGO and LTO, and the development mozconfig has
-neither. **The release build has both since 2026-12-29** (`macos-release.mozconfig`: `MOZ_PGO=1`, thin
-LTO, `-mcpu=apple-m1`; C and C++ only, because rustc's LLVM doesn't match Mozilla's clang here,
-`docs/decisions.md`). Measured on release build A, native-surfaces' depths (GeoSpoof on / off /
-stock ESR, 2026-12-29 13:06Z): plain recursion 21,874 / 22,174 / 20,791, `getTimezoneOffset`
-28,188 / 28,044 / 27,592, `resolvedOptions` 27,180 / 27,176 / 27,156. The development build in the
-09:01Z run read 18,130 / 20,192 / 20,791, 27,787 / 27,831 / 27,992 and 27,197 / 27,197 / 27,157.
-A second release build (A2, profile reused, 15:08Z) read 21,010 / 22,700 / 20,945,
-27,532 / 27,931 / 27,916 and 27,176 / 27,176 / 27,157. The release builds' differences from stock
-(up to 8% for plain recursion) are inside the 9% that
-plain recursion moved between two launches of one build (`docs/decisions.md`, 2026-12-27), so one
-run can't say whether the gap is closed. CreepJS's and TorZillaPrint's stack sizes, the numbers that
-found the gap, were not measured again: the fingerprint-pages runner isn't in this repo.
+### Developer tools only
 
-### 9. Unlabelled text's font language follows the real language (language on)
+If a developer turns off GeoSpoof's built-in add-on with privileged code, an open tab's location
+request times out instead of returning your real location. The add-on isn't listed in about:addons,
+so you can't turn it off there. Measured (leak-matrix entry `addon-disabled-live-tab`); the cause
+isn't known yet.
 
-Measured: in a page without `lang`, Japanese text in `sans-serif`, in `system-ui` and in the canvas's
-default font was 210 px wide in G1 and 208 in R1, R1b and R3. TorZillaPrint's "glyphs" and
-"actualboundingbox" hashes differed in language mode only. Firefox picks the font language of unlabelled
-text from `intl.accept_languages` (R3 shows this: an English build with Japanese added gets 208). The
-engine's language override doesn't reach that choice. A site has to measure text and know the
-expected width, which TorZillaPrint does.
+## Not tested yet
 
-Fix: a small engine patch, so the document's language override decides the default font language
-group for unlabelled content. 30–60 lines.
-**Fixed 2026-12-28** (`docs/decisions.md`, "Unlabelled CJK text and xsl:sort follow the language
-override"): E10 gives the override's first CJK language to the CJK fallback of text not labelled
-with a CJK language. Measured by `language-parity` (`unlabelled-cjk-font`): sans-serif, system-ui
-and canvas widths equal R1's. Not covered: Latin text's default font (Mozilla's Japanese build
-uses the `ja` group's), OffscreenCanvas in workers, and a font group that picked its fallback
-before the override changed.
+A difference could hide in any of these. We list them so you know where our tests stop.
 
-### 10. XSLT `xsl:sort` collates in the real language (language on)
+- **Your Mac's own location service (Core Location):** how fast it answers, its accuracy and its
+  altitude. Testing it means asking macOS for location access.
+- **Fingerprinting sites on the current build:** CreepJS, TorZillaPrint and
+  [geospoof.com/test](https://geospoof.com/test) were last run on 2026-12-27, before most fixes, and
+  always under test automation.
+- **Most languages and places:** language tests cover Tokyo, Paris and seven regional places (Sydney,
+  Bogotá, Malabo, Luanda, Hong Kong, Mariehamn, Longyearbyen). Right-to-left languages and the other
+  translations aren't tested. In the regional places, the date and number format follows the place
+  (`en-AU` in Sydney), as we expect on a Mac set up there; that is inferred, not measured.
+- **A Mac set up in another language**, with that language's voices and fonts installed.
+- **Typing:** input methods and keyboard layouts come from macOS.
+- **Japanese, Chinese or Korean text drawn in a worker**, which may still use your real language's
+  fallback font.
+- **Speed:** whether per-site switching makes page loads measurably slower.
+- **Less common pages:** prerendered pages, navigations inside frames, `Temporal` after a switch, the
+  built-in PDF viewer's language.
+- **Text the browser writes into pages that no test reads yet.** The tests read form messages and
+  widths, image titles, XML and XSLT errors and deprecation reports.
+- **The window size in native full screen.** The other window states we tried match Firefox.
+- **Branding images:** they have Firefox's sizes, but different artwork; whether a page can read
+  their pixels isn't tested.
+- **Netflix, Spotify and other protected (DRM) playback.** Tell us what plays in
+  [issue #3](https://github.com/GeoSpoof/geospoof-browser/issues/3).
+- **Windows and Linux:** there are no versions yet. Follow
+  [issue #4](https://github.com/GeoSpoof/geospoof-browser/issues/4).
 
-Measured: TorZillaPrint's "XSLT sort" hash differed between G1 and R1b, and matched between G2 and
-R2. Inferred: `xsl:sort` without `lang` collates in the app locale. Rare to check. Fix: take the
-default sort language from the document's language override. Small: 10–20 lines.
-**Fixed 2026-12-28** (same decision): E11, measured by `language-parity` (`xslt-sort-language`),
-the order equals R1's. Upstream's ignored `lang` attribute is left as stock.
+## How we check
 
-### 11. Accuracy is a whole number of metres (all modes)
+An automated [leak suite](../tests/leaks/README.md) loads test pages in GeoSpoof Browser and in
+Mozilla's own Firefox ESR builds (English, Japanese, French and seven regional ones) and compares
+what the pages see. Every surface it reads, and what we expect for each, is in the
+[leak matrix](../tests/leak-matrix.json); the latest results are in the [leak report](leak-report.md).
+Passing shows what we checked, not that nothing else differs.
 
-Measured: GeoSpoof Browser's accuracy was 39–95, always whole metres, chosen by the extension's
-automatic accuracy. The real network provider's was 9026.353602623592. Whether CoreLocation on a Mac
-gives fractions is **unchecked**. Fix: tiny, together with gap 2. **Fixed 2026-12-28** with gap 2:
-the accuracy gets a fraction in (0, 1) on top of the extension's value.
+Fixed gaps aren't listed here. How each one was found and fixed is in the
+[gap audit](gap-audit.md).
 
-### 12. WebTransport sends the real `Accept-Language` (language on)
-Read, not measured (it needs an HTTP/3 WebTransport server): `WebTransportSessionProxy::AsyncConnect`
-makes its channel from the page's or worker's principal with no load group or document, so
-`HttpBaseChannel::Init` finds no `BrowsingContext` and adds the default list, and the CONNECT request
-carries the standard headers. So a page or worker set to Japanese would likely send `en-US,en;q=0.9`
-on `new WebTransport(url)`, and the site's server would see it with no script. Ranked low only
-because a site has to run a WebTransport server to see it. Fix: small, about 30–40 lines, in E7 or a patch of its own (the
-override passed with the session's creation, like `WebSocket`'s `AsyncOpen` argument, and set in
-`AsyncConnect`), measurable in Mozilla's harness, which has an HTTP/3 server for the WebTransport
-tests (inferred).
-### Passkeys: no macOS platform authenticator (all modes; a signing limit, not a location tell)
-Measured (leak-matrix `webauthn-platform-authenticator`): `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`
-is `false` in GeoSpoof Browser and `true` in stock ESR on the same Mac, while
-`getClientCapabilities()` says `userVerifyingPlatformAuthenticator: true` and
-`passkeyPlatformAuthenticator: true` in both, so our build contradicts itself. One call, which login
-pages make before offering a passkey, so a site would notice it as easily as rank 1. The cause is the
-signature, not a patch: Mozilla signs Firefox with Apple's restricted entitlement
-`com.apple.developer.web-browser.public-key-credential` (and `com.apple.application-identifier`),
-which needs a provisioning profile Apple grants to the developer team; our release is signed with
-`production-without-restricted` (`docs/decisions.md`, "Signed without the restricted entitlements"),
-and the development build isn't signed at all. Fix: the maintainer asks Apple for the entitlement for team
-9445Q654K8; then the release signs with `-e production` and the profile. Until then, passkeys stored
-in macOS (iCloud Keychain) can't be used; security keys and phones (hybrid) are unaffected (inferred
-from `getClientCapabilities()`'s `hybridTransport: true` in both).
-### Safe Browsing: on with GeoSpoof LLC's key (all modes; not a location tell)
-Round two turned Safe Browsing off, because the build had no Google key and must not use
-Mozilla's. Round three builds with GeoSpoof LLC's own key when the key file exists
-(`docs/decisions.md`, "The Safe Browsing key goes in at configure time, only when the file exists"
-and "Safe Browsing is on exactly when the build has a key"). Measured 2026-12-28 by `stock-parity`
-on the keyed build: Firefox's own test entries on `itisatrap.org` and Google's malware, phishing
-and unwanted-software test pages (`testsafebrowsing.appspot.com`) are blocked at the top level as
-in stock ESR, once the lists have updated from Google (9-61 s after start in GeoSpoof Browser in
-the round's runs, 32 s in the final one);
-`safe-browsing-test-entries` and `safe-browsing-google-lists` are spoofed (equal to stock).
-What still differs from stock, read or inferred, not measured by a page:
-- **Download checks are off.** The key can't fetch `goog-badbinurl-proto` (v5 `mwb-4b` answered
-  404, measured), and download reputation (`sb-ssl.google.com/safebrowsing/clientreport/download`)
-  isn't in Google's public API (read). Stock ESR blocks a download on those lists; GeoSpoof
-  Browser doesn't. A page that serves a listed binary could tell from whether the download
-  completed, which it learns only through its own server (inferred).
-- **Google's private phishing list isn't used**: the phishing table is the public
-  `googpub-phish-proto`, where Mozilla's official builds use the private `goog-phish-proto`
-  (`all.js`, `#ifdef MOZILLA_OFFICIAL`, "allowed to use Google's private phishing list", bug
-  1288840; read). A URL only on the private list loads where stock blocks it (inferred; no such
-  test URL is known).
-- **The client id is `GeoSpoofBrowser`**, which Google sees in each update request, not pages.
-- **A build without the key** has Safe Browsing off, as round two did, and differs from stock
-  (measured 2026-12-29 02:06Z on a build with `GSB_SAFEBROWSING_KEYFILE=`: it started and passed
-  `run.sh --smoke`, `browser_geospoof_defaults.js` passed 55/0 with the four checks false, and
-  `stock-parity` reported both `safe-browsing-test-entries` and `safe-browsing-google-lists`
-  known-gap, the latter "built without a Safe Browsing key", so the suite fails on them).
-### Searches carry no partner code (all modes; a legal requirement, not a location tell)
-Round two removed Mozilla's search partner codes (`docs/decisions.md`, "No search partner codes
-(B7)"), because Mozilla's search agreements don't cover this build. The search provider's result
-page can see the difference in its own URL (`location.search`), and the provider's server sees it
-in the request: stock ESR searches Google from the address bar as
-`…/search?client=firefox-b-1-e&channel=entpr&q=…`, GeoSpoof Browser as `…/search?channel=entpr&q=…`
-(both measured in the mochitest harness, en-US region defaults; `docs/mozilla-services.md`, "Search
-partner codes"). The same holds for the other engines whose config has a `{partnerCode}`
-parameter (Bing, DuckDuckGo, eBay, Perplexity and others). So a search provider can tell a search
-didn't come from stock Firefox ESR. Other sites can't: the URL is the provider's, and the request
-goes only to it. It marks a build without Mozilla's search deal, not the location. Pinned by
-`browser_geospoof_defaults.js` and `test_geospoof_no_partner_codes.js`; no leak-matrix entry.
-### Found while fixing gap 4: geolocation after GeoSpoof is turned off
-Measured 2026-12-28, three `runtime-switch` runs: once the built-in add-on is disabled, an open tab's
-zone, language list and `Accept-Language` go back to the real values within 3 ms, but
-`getCurrentPosition` in that tab times out, and again 3 s later. Stock Firefox would answer. A user
-can't disable the add-on from about:addons (it isn't listed), so this needs privileged code, but the
-engine's add-on-off handling exists for exactly that case. A one-tab reduction got the real position
-4 of 4 times, so the cause is unknown. It may be the fault behind E4's intermittent patch-test timeout
-(inferred). Size: unknown until a reduced case reproduces it. `addon-disabled-live-tab` now covers
-only the position and is `known-gap` in the matrix meanwhile; the zone, language list and
-`Accept-Language` going real are hard cases in `runtime-switch`, so a tab that kept any of them would
-fail the suite.
+If you use the GeoSpoof extension in another browser instead, its limits are different: see
+[Limits of extension-level spoofing](https://github.com/GeoSpoof/geospoof/blob/main/docs/BACKGROUND.md#limits-of-extension-level-spoofing).
 
-## Checked and the same (measured)
+Found something that gives you away? [Open an issue](https://github.com/GeoSpoof/geospoof-browser/issues).
 
-G1 against R1b, G2 against R2, unless it says otherwise:
+## For developers
 
-- Time zone everywhere the probe looked: `Intl`, `Date.toString` (with "日本標準時" in G1 and R1),
-  `toLocale*String`, `getTimezoneOffset`, `Date.parse`, `Temporal.Now.timeZoneId()`,
-  `document.lastModified`, and a worker's zone and `Date` strings.
-- Every `Intl` constructor's default locale, number and currency formatting, collation order,
-  `Intl.DisplayNames`, `hourCycle`. In G1 these equal R1's; in G2, R2's.
-- `document.characterSet` of an unlabelled page (`windows-1252` in all builds, Japanese included),
-  `:lang()`, `<q>` quotes, default font sizes, Latin text widths, the monospace size.
-- The number of voices (184) and when they load: 469–585 ms for the first page in every build, 0–2 ms
-  after that.
-- `window`, `navigator`, `document` and CSS property lists, MIME types, plugins, `canPlayType` for
-  eight codecs, `buildID`, `vendor`, `productSub` and the user agent (Mozilla's ESR, P and G1).
-- Canvas: hashes differed between the two launches of Mozilla's ESR too (Firefox's fingerprinting protection
-  adds noise per session), so canvas can't separate the builds. WebGL `readPixels` was the same in all.
-- The geolocation prompt, `permissions.query`, the coordinates' fields, and the later calls' timing
-  (gap 6 covers the first call).
-- geospoof.com/test: the same 8 failures in G1 and R1b, and the same 6 in G2 and R2.
-- CreepJS showed Speech "blocked" in GeoSpoof Browser when the harness had the add-on's popup open in
-  a tab (8 runs). After a relaunch with no popup tab open, it loaded all 184 voices in 2 of 2 runs, so
-  that was the harness, not the browser.
-
-## Not checked
-
-- **CoreLocation**, a Mac's real location source: its first-call time, accuracy, decimals and
-  altitude (gaps 6 and 11). Running it asks macOS for location permission.
-- **Any place or language other than Tokyo and Japanese**, in this audit. Since 2026-12-28 the leak
-  suite also measures Paris against Mozilla's French ESR (the strings, the widgets, the language
-  list) and seven regional places against the build in their language (the language list only,
-  rank 3). Right-to-left languages, other number formats, other default voices and the strings in
-  the other 100 packaged localizations are unmeasured.
-- **Strings no probe reads**: `dom.properties` messages that reach only the console, the file
-  picker's own window, and Fluent files other than `dom/xslt.ftl` and `dom/XMLPrettyPrint.ftl`
-  (rank 1).
-- **Safe Browsing's download and private-phishing differences** (above): read, no page measures them.
-- **Service and shared workers in language mode**: only a dedicated worker was probed here. The leak
-  suite covers their zone and language at Paris, and since 2026-12-28 their requests' and scripts'
-  `Accept-Language`.
-- **Public pages without WebDriver**: every run had `navigator.webdriver` true, in both browsers.
-- **Input**: Japanese input methods (`compositionstart` and similar) and keyboard layouts. These come
-  from the OS while someone types, so they are probably out of reach, but no one has checked.
-- **GeoSpoof Browser's own timing**: whether the engine's navigation hooks make navigations
-  measurably slower. Also prerender, navigations inside iframes, Temporal after a runtime change,
-  and the PDF viewer's language (blueprint 13).
-- Windows and Linux.
-
-## What the references can't reproduce
-
-- **A Mac whose language is Japanese.** R1b changes the language for one process only. It moved the
-  default voice and the voice order, and nothing else the probe reads. Read: Firefox doesn't show pages
-  the OS's regional formats (`intl.regional_prefs.use_os_locales` is false by default). But a Mac set
-  up in Japanese may differ in ways one process can't show, such as voices or fonts downloaded for
-  Japanese.
-- **A Mac whose region is another country, for a page.** `-AppleLocale` reaches the reference's
-  parent process only: its content processes read the real Mac's region, so a reference page's `Intl`
-  locale is what a Mac set to the United States gives (`en-US` in the English builds, the build's own
-  locale in the others). Measured 2026-12-28 in the en-GB and es-MX builds
-  (`regional-language-parity`, gap rank 3).
-- **A real computer in Japan**: its IP address, network latency, and a CoreLocation fix there. The
-  network is out of scope. The rest is unchecked (above).
-- **Which Firefox people in Japan use.** R1 is Mozilla's Japanese build, the likely one. R3 (English
-  build, Japanese added) is another real setup. G1 matches neither (see "The short answer").
-
-## For the website's test page
-
-geospoof.com/test's check "Date.prototype.toString contains the resolved long timezone name" expects
-"Japan Standard Time". Mozilla's own Japanese Firefox (R1b) writes "日本標準時", so the check fails on
-a real, unspoofed browser. Its "cached call < 5ms" check failed on Mozilla's ESR too (10 ms). Both are
-false positives to fix on the website.
+Code, tests and decisions that cite "docs/gaps.md rank N" or "gap rank N" mean the ranks in
+[`docs/gap-audit.md`](gap-audit.md), where this page's earlier, ranked version now lives.

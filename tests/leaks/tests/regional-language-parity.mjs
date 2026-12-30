@@ -3,7 +3,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// regional-language-parity (docs/gaps.md rank 3): for a place whose language Mozilla ships Firefox
+// regional-language-parity (docs/gap-audit.md rank 3): for a place whose language Mozilla ships Firefox
 // in, but not for that region, GeoSpoof Browser with the language "match" reports the language
 // list of Mozilla's build in the same language (docs/decisions.md, 2026-12-28, "Regional tags use
 // a Mozilla build in the same language"): Sydney en-AU as en-GB, Bogotá es-CO as es-MX, Malabo
