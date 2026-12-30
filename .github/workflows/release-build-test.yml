@@ -1,0 +1,57 @@
+name: Release build test
+# A trial: can a standard macOS runner make the release build (PGO and LTO, scripts/build.sh
+# --release)? No secrets: no Safe Browsing key, nothing signed, nothing uploaded or published.
+on:
+  push:
+    branches: [ci/release-build-test]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-test
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Release build (standard macOS runner)
+    runs-on: macos-26
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.15.0"
+          package-manager-cache: false
+      - name: Tools and SDK
+        run: |
+          set -euo pipefail
+          echo "GSB_WORK=$RUNNER_TEMP/gsb" >> "$GITHUB_ENV"
+          command -v gpg >/dev/null || brew install gnupg
+          command -v uv >/dev/null || brew install uv
+          # The SDK Mozilla builds this ESR with (scripts/lib.sh), from whichever Xcode carries it.
+          sdk=$(ls -d /Applications/Xcode*.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk 2>/dev/null | head -1 || true)
+          if [ -n "$sdk" ]; then echo "GSB_MACOS_SDK=$sdk" >> "$GITHUB_ENV"; fi
+          echo "SDK 26.5: ${sdk:-not found}"
+          ls /Applications | grep -i xcode
+          rustc --version; sysctl -n hw.ncpu hw.memsize; df -g / | tail -1
+      - name: Download and verify the Firefox source
+        run: scripts/fetch-source.sh
+      - name: Apply the patches
+        run: scripts/prepare-tree.sh
+      - name: Build the built-in add-on
+        env:
+          VITEST_MAX_WORKERS: "2"
+        run: scripts/build-extension.sh
+      - name: Release build
+        env:
+          GSB_SAFEBROWSING_KEYFILE: ""
+        run: scripts/build.sh --release --foreground
+      - name: Measurements and logs
+        if: always()
+        run: |
+          df -g / | tail -1 || true
+          du -sh "$GSB_WORK"/obj-macos-release "$GSB_WORK" 2>/dev/null || true
+          for f in "$GSB_WORK"/logs/build-*.log; do echo "::group::$(basename "$f")"; grep -E "^([0-9:]+ )?build:|error:|ERROR|Killed|No space" "$f" | head -60; tail -n 100 "$f"; echo "::endgroup::"; done
