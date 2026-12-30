@@ -3,6 +3,9 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 [DEFAULT]
 
+["browser_geospoof_addon_disabled_geo.js"]
+support-files = ["file_geospoof_geo.html"]
+
 ["browser_geospoof_defaults.js"]
 
 ["browser_geospoof_look.js"]
