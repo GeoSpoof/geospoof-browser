@@ -424,6 +424,20 @@ window.languages = async () => {
   w.terminate();
   return JSON.stringify({ page, worker, cjkFont: cjkWidths(), xsltSort: xsltSort() });
 };
+// language-parity (docs/gap-audit.md rank 5): speechSynthesis.getVoices() once the voices have
+// loaded (voiceschanged, up to 5 s), as [name, lang, default] in the order the page gets them.
+window.voices = async () => {
+  if (!window.speechSynthesis) return JSON.stringify({ error: "no speechSynthesis" });
+  let list = speechSynthesis.getVoices();
+  if (!list.length) {
+    await new Promise(res => {
+      speechSynthesis.addEventListener("voiceschanged", res, { once: true });
+      setTimeout(res, 5000);
+    });
+    list = speechSynthesis.getVoices();
+  }
+  return JSON.stringify(list.map(v => [v.name, v.lang, v.default]));
+};
 // language-parity: unlabelled Japanese text's width (its CJK fallback font) in sans-serif,
 // system-ui and a canvas's default font (docs/gap-audit.md rank 9), and the order an xsl:sort without
 // lang gives a list whose English and Japanese collations differ (rank 10).

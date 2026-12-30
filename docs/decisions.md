@@ -1740,6 +1740,67 @@ Browsing: the options").
   before the update, so the entry covers only the parent's update-check fetch.
 - **Evidence:** measured: partial without the sink (2026-12-30 19:10:27Z: the request spoofed, the
   redirect hop `en-US,en;q=0.9`); spoofed with it (19:18:15Z).
+## 2026-12-30: The default speech voice follows the language override (E16)
+- **Decision:** engine patch E16 (`engine/0016-default-speech-voice`). The macOS speech service
+  (`OSXSpeechSynthesizerService.mm`, `MarkLanguageDefaults`) records, for each locale and language
+  its `com.apple.voice.compact` voices cover and for "" (a language with none), the voice macOS
+  makes default there: the compact voice of the locale; else the language's own, which is the voice
+  of the region in a short measured table (`en` `en-US`, `en-SG` `en-GB`, `es` `es-ES`, `fr`
+  `fr-FR`, `nl` `nl-NL`, `pt` `pt-PT`, `zh` `zh-CN`) or else the language's first by locale; else
+  the compact voice whose locale sorts first. The registry keeps these apart from the stock defaults
+  (`nsISynthVoiceRegistry.setLanguageDefaultVoice`) and sends them to content processes with the
+  voices (`PSpeechSynthesis`). In a tab with a language override, `SpeechSynthesisVoice.default` is
+  true for the voice set for the override's locale, else its language and region, its language, or
+  "", and false for every other voice; with none set, or no override, Firefox's own answer. The
+  voice order is unchanged.
+- **Reason:** `getVoices()` marked the Mac's default voice in a tab spoofing another language, while
+  Mozilla's build for that language on a Mac set to it marks that language's voice
+  (`docs/gap-audit.md` rank 5). CreepJS compares the default voice's language with the `Intl` locale
+  (`voiceLangMismatch`, read). The reference is a Mac set up in the place's language, as for the
+  French strings and the regional language lists. macOS picks `NSSpeechSynthesizer.defaultVoice`
+  from the process language, so the parent can't ask it for another one; the rule reproduces its
+  answers. The plan was `AVSpeechSynthesisVoice(language:)`, which differs from macOS's default for
+  66 of the 398 tags measured (`fr-BE` gives Amélie, `fr-CA`, where macOS picks Thomas, `fr-FR`), so
+  it isn't used. The voice names aren't changed: macOS gives them in the build's own localization
+  (`NSVoiceName`, read), and no API gives one process the names for another language. GeoSpoof
+  Browser at Tokyo therefore shows Kyoko as the default with English names, which neither Mozilla's
+  Japanese build on an English Mac (Samantha, English names) nor on a Japanese Mac (Kyoko, Japanese
+  names) shows. Matching the reference's default removes the mismatch a public script checks; the
+  names stay an open gap (next entry).
+- **Evidence:** `NSSpeechSynthesizer.defaultVoice` under 398 language tags (`-AppleLanguages`, one
+  process each, this Mac's 185 voices, macOS 26): the rule gives all 398. Every launch of Firefox
+  listed the same 184 voices in the same order whatever its language (nine launches, two repeats).
+  The patch test `browser_geospoof_default_voice.js` failed before E16 (1 passed, 3 failed:
+  `setLanguageDefaultVoice` is not a function) and passes with it (9 of 9): a locale's own voice,
+  its language's, the one for "", the stock default with none or no override, and a new content
+  process getting the language defaults with its voices. The directory's speech mochitests pass with
+  E16 (327 of 327, plus the new test's 9). `language-parity`: before, Samantha (`en-US`) at Tokyo
+  and Paris (2026-12-30 20:45:03Z); after, Kyoko (`ja-JP`) and Thomas (`fr-FR`), the only voice
+  marked default, as in R1b and the French ESR (21:33:24Z and 21:35:42Z). E16 is 193 lines of code
+  and 116 of test; the engine total is 1,685 (next entry but one). Unmeasured: a Mac with enhanced
+  or premium voices, or a system voice chosen in Settings, and the voice an utterance with no voice
+  and no `lang` speaks in (it follows the app's language, read).
+## 2026-12-30: New leak-matrix entries: speech-default-voice and speech-voice-names
+- **Decision:** `language-parity` reads `speechSynthesis.getVoices()` once the voices have loaded,
+  as name, lang and default in order, at Tokyo against R1b (Mozilla's Japanese ESR launched with
+  `TZ=Asia/Tokyo`, `-AppleLanguages '(ja-JP)'` and `-AppleLocale ja_JP`, a launch of its own) and at
+  Paris against the French ESR (already launched with `fr-FR`). `speech-default-voice` compares the
+  default voice's name and lang and needs exactly one voice marked default; `speech-voice-names`
+  compares the names in order. Each is spoofed only when both places equal their reference and each
+  reference differs from stock English ESR.
+- **Reason:** the default voice was measured once, by hand (2026-12-27), and had no case in the
+  suite; the names are the part E16 leaves, so they are measured beside it rather than written off.
+- **Evidence:** `speech-default-voice`: known-gap without E16 (2026-12-30 20:45:03Z), spoofed with
+  it (21:33:24Z). `speech-voice-names`: known-gap in both runs: GeoSpoof Browser shows stock English
+  ESR's 184 names at both places, R1b renames 120 and the French ESR 121.
+## 2026-12-30: The engine patch budget is 1,700 lines
+- **Decision:** engine patches may total 1,700 changed lines of code, tests excluded (it was 1,500).
+  No single patch over 400, as before.
+- **Reason:** each patch added in round five fixes one difference from stock Firefox that a page or
+  a server can see and that the leak suite measures (E15, E7's update-check redirect sink, E16). E16
+  took the total past 1,500.
+- **Evidence:** 1,685 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,492
+  before E16, E16 193. The largest patch, E7, is 352.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

@@ -125,6 +125,21 @@
       "fixedBy": "E13"
     },
     {
+      "id": "speech-default-voice",
+      "surface": "The voice speechSynthesis.getVoices() marks default (its name and lang) with the language \"match\", at Tokyo against Mozilla's Japanese Firefox ESR 153.9.0 on a Mac set to Japanese (R1b: TZ=Asia/Tokyo, -AppleLanguages '(ja-JP)' -AppleLocale ja_JP) and at Paris against Mozilla's French ESR (TZ=Europe/Paris, -AppleLanguages '(fr-FR)' -AppleLocale fr_FR). CreepJS compares the default voice's lang with the Intl locale (voiceLangMismatch). 'spoofed' means both places equal their reference, each reference differs from stock English ESR, and GeoSpoof Browser marks exactly one voice default",
+      "expected": "spoofed",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr (the development objdir build, build id 20261230163207) with engine patch E16, 2026-12-30 21:33:24Z and 21:35:42Z, 33/33 cases each: the default voice is Kyoko (ja-JP) at Tokyo as in R1b and Thomas (fr-FR) at Paris as in the French ESR, the only voice marked default in each; stock English ESR Samantha (English (US)) (en-US). Before: known-gap (the build without E16, build id 20261230141453, 2026-12-30 20:45:03Z, 33/33 cases: Samantha (English (US)) (en-US) at both places). docs/decisions.md, \"The default speech voice follows the language override (E16)\"",
+      "test": "language-parity",
+      "fixedBy": "E16"
+    },
+    {
+      "id": "speech-voice-names",
+      "surface": "The names of the voices speechSynthesis.getVoices() lists, in order, with the language \"match\", at Tokyo against R1b and at Paris against Mozilla's French ESR, launched as for speech-default-voice. macOS gives each voice's name in the language of the build's own localization, so Mozilla's Japanese and French builds on a Mac in that language rename most voices ('Bells' becomes 'ベル' and 'Cloches')",
+      "expected": "known-gap",
+      "evidence": "measured by language-parity on GeoSpoof Browser 153.9.0esr (the development objdir build, build id 20261230163207, with E16), 2026-12-30 21:33:24Z: GeoSpoof Browser lists the 184 voices with stock English ESR's names at both places, R1b renames 120 (first \"ベル\") and the French ESR 121 (first \"Mauvaises nouvelles\"); the same without E16 (20:45:03Z). New entry. docs/decisions.md, \"A new leak-matrix entry: speech-default-voice and speech-voice-names\"",
+      "test": "language-parity"
+    },
+    {
       "id": "language-list-regional-fallback",
       "surface": "The language list for a place whose language Mozilla ships Firefox in but not for that region: navigator.language, navigator.languages in a page with no lang attribute and in a dedicated worker, and the Accept-Language of the navigation and of a fetch() from each, at Sydney (en-AU), Bogotá (es-CO), Malabo (es-GQ), Luanda (pt-AO), Hong Kong (zh-HK), Mariehamn (sv-AX) and Longyearbyen (nb-SJ) with the language \"match\", compared with Mozilla's Firefox ESR 153.9.0 in the same language (en-GB, es-MX, es-ES, pt-PT, zh-TW, sv-SE, nb-NO; scripts/fetch-references.sh), each launched with TZ and the Mac's language and region set to the place's. 'spoofed' means every list field equals the reference's in all seven places. The Intl locale is compared and reported in the value but is not part of the surface (it stays the identity's own tag, docs/decisions.md). Languages Firefox isn't localized in are not covered (gap rank 3)",
       "expected": "spoofed",
