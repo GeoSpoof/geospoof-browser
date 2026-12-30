@@ -12,8 +12,8 @@
 // Hard cases fail the test. Surfaces that later engine patches fix (service workers,
 // lastModified, XSLT, the language list, worker Accept-Language including CORS preflights,
 // browser strings, a watchPosition started before the first change, the position after the
-// add-on is disabled) are measured and compared with tests/leak-matrix.json by run.mjs, never
-// failed here.
+// add-on is disabled, the position in a background tab) are measured and compared with
+// tests/leak-matrix.json by run.mjs, never failed here.
 import { ADDON_ID, Browser } from "../lib/browser.mjs";
 import { AddonMessenger } from "../lib/extension.mjs";
 import { sleep } from "../lib/bidi.mjs";
@@ -231,9 +231,20 @@ export async function run(ctx) {
     check("site: a.test → b.test, first script reads Tokyo", navB.first.tz === TOKYO.tz, navB.first.tz);
     check("site: a.test → b.test, position is Tokyo", near(navB.geo.lat, TOKYO.lat), JSON.stringify(navB.geo));
     steps.push({ step: "site", result: { a1, a2, a3, navA, navB } });
+    // tabB has been in the background since tabA opened. Firefox gives a hidden document no
+    // position from the device (Geolocation::Update skips it until it is shown), so stock ESR's
+    // getCurrentPosition times out there; GeoSpoof's override answered navB's read at once.
+    const navBHidden = await bidi.evaluate(tabB, "String(document.hidden)");
+    surfaces["geo-hidden-tab"] = {
+      measured: navBHidden !== "true" ? "other" : navB.geo.error?.startsWith("3 ") ? "spoofed" : typeof navB.geo.lat === "number" ? "known-gap" : "other",
+      value: `document.hidden ${navBHidden}; getCurrentPosition ${JSON.stringify(navB.geo)}`,
+    };
     // GeoSpoof turned off at the add-on level (privileged code; about:addons doesn't list the
     // built-in add-on, and a plain disable() is refused for it): the open tab gets its real values
-    // back.
+    // back. It is brought to the front first, as the tab someone is looking at: in the background
+    // stock ESR's getCurrentPosition times out too (geo-hidden-tab).
+    await bidi.cmd("browsingContext.activate", { context: tabB });
+    check("off: the measured tab is in front", (await bidi.evaluate(tabB, "String(document.hidden)")) === "false", "document.hidden is still true");
     const disabled = await bidi.evaluate(chrome, `(async () => {
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       const a = await AddonManager.getAddonByID(${JSON.stringify(ADDON_ID)});
@@ -251,8 +262,8 @@ export async function run(ctx) {
       acceptLanguage: off.acceptLanguage,
       geo: off.geo.error ?? [off.geo.lat, off.geo.lon],
     };
-    // A tab that kept any part of its identity after GeoSpoof is off fails here; only the
-    // position, which has an open bug, goes to the matrix.
+    // A tab that kept any part of its identity after GeoSpoof is off fails here; the position
+    // goes to the matrix (it timed out until 2026-12-30, when the tab read was in the background).
     check("off: the open page goes back to the real zone", msOff !== null, msOff === null ? `still ${(await quick(tabB)).tz} after ${APPLY_TIMEOUT_MS} ms` : `${msOff} ms`);
     for (const [where, tz] of Object.entries({ page: off.top.tz, iframe: off.iframe.tz, "dedicated worker (started at load)": off.earlyWorker.tz, "dedicated worker (started now)": off.freshWorker.tz, "shared worker": off.sharedWorker.tz })) {
       check(`off: ${where} zone is real`, tz === ctx.realZone, `${tz}, want ${ctx.realZone}`);

@@ -566,6 +566,22 @@ publication, 2026-12-29.)".
   after an override; 1 of 4 runs, 2026-12-28), inferred from the symptom only.
 - **Evidence:** measured: three `runtime-switch` runs, 2026-12-28; the reduction is a
   one-off script of the 2026-12-27 gap audit (not published), 4 of 4 real positions.
+- **Follow-up, 2026-12-30: the cause was the test, not the engine.** `runtime-switch` read the
+  position in a tab that had been in the background since its per-site part opened the a.test tab
+  (`document.hidden` true, measured). Firefox gives a hidden document no position from the device:
+  `Geolocation::Update` returns early for a hidden or not fully active document and leaves its
+  requests waiting (read), and Mozilla's ESR 153.9.0 times out there too (measured, below). Brought
+  to the front, the same tab got the real position at once (measured). The test now selects the tab
+  before the disable, and `addon-disabled-live-tab` is spoofed; the engine doesn't change.
+  `browser_geospoof_addon_disabled_geo.js` (the engine module's browser tests) repeats the leak
+  test's order of events in Mozilla's harness and passes on the unchanged build: a tab in front gets
+  the real position after the disable, a tab in the background waits as Firefox's does and gets it
+  once selected. E4's intermittent `test_existing_watch_follows_the_override` timeout isn't explained
+  by this, since that test's tab is selected (read). Looking for the cause found a difference that is
+  real, `geo-hidden-tab` (below). Evidence: runtime-switch 2026-12-30 22:46:49Z (78/78 cases; also 22:37:46Z); the oracle is a one-off script
+  (not published), two launches each: stock ESR timed out after 8.1 s in a background tab both times
+  and gave the real position once the tab was selected; GeoSpoof Browser with GeoSpoof off did the
+  same (8.5 and 8.9 s).
 
 ## 2026-12-27: The name is GeoSpoof Browser; the icon stays open; the repo goes public later
 - **Decision (the maintainer, 2026-12-27):**
@@ -1801,6 +1817,22 @@ Browsing: the options").
   took the total past 1,500.
 - **Evidence:** 1,685 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,492
   before E16, E16 193. The largest patch, E7, is 352.
+## 2026-12-30: A new leak-matrix entry: geo-hidden-tab (found, not fixed)
+- **Decision:** `geo-hidden-tab`, measured by `runtime-switch`: `getCurrentPosition` in a spoofed tab
+  in the background (`document.hidden` true), read after the per-site part's navigation back to
+  b.test. Spoofed means no answer, as in stock ESR; known-gap means GeoSpoof's override answered. It
+  is known-gap, and it isn't fixed in this round.
+- **Reason:** a page can see it. Mozilla's ESR gives a hidden document no position from the device;
+  GeoSpoof's override answers it at once, because `nsGeolocationRequest::Allow` treats the
+  override's position as a cached one and delivers it to the request directly, which skips
+  `Geolocation::Update`'s check for a hidden document (read; E4 keeps that path). A fix needs a
+  design first: a request held while the tab is hidden needs an answer when the tab is shown, and
+  Firefox's comes with the device's next position, whose delay on a Mac's Core Location isn't
+  measured (a made-up delay would be a timing tell of its own, as for gap rank 6); a held request's
+  timeout also has to run as Firefox's does.
+- **Evidence:** measured: runtime-switch 2026-12-30 22:46:49Z (78/78 cases; also 22:37:46Z) (`document.hidden` true, Tokyo's position at once).
+  The one-off script of the follow-up above, two launches: GeoSpoof Browser with GeoSpoof on answered
+  a background tab with the spoofed position after 12 and 17 ms, where stock ESR timed out after 8.1 s.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

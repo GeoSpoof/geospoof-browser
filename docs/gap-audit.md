@@ -135,6 +135,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
 | 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser; real values partly inferred | **fixed 2026-12-28** (with gap 2) |
 | 12 | WebTransport sends the real `Accept-Language` | language on | measured | **fixed 2026-12-30** (E15; measured in Mozilla's harness and by `nav-accept-language`) |
+| 13 | A background tab gets a position at once | all | measured | open, found 2026-12-30; an E4 change, not designed yet (see below) |
 
 ### 1. Browser-written text stays English (language on)
 
@@ -473,6 +474,21 @@ suite's `nav-accept-language` at Tokyo found 0 of 6 requests with the page's
 `ja,en-US;q=0.9,en;q=0.8` (17:45:10Z). With E15 (an IPC argument as planned, 52 lines of code against
 the 30–40 estimated): all three send the override's list, and 6 of 6 in the leak suite (18:02:27Z; leak-matrix entry
 `webtransport-accept-language`).
+### 13. A background tab gets a position at once (all modes)
+Found 2026-12-30 while looking for the cause of `addon-disabled-live-tab` (below). Firefox gives a
+hidden document no position from the device: `Geolocation::Update` returns early when the document
+is hidden or not fully active and leaves its requests waiting (read), so `getCurrentPosition` with
+`maximumAge: 0` in a background tab waits until the tab is shown, or times out. GeoSpoof's override
+answers at once: `nsGeolocationRequest::Allow` treats the override's position as a cached one and
+gives it to the request directly, which skips that check (read; E4 keeps that path). Measured with a
+one-off script (not published), two launches each: in a background tab stock ESR timed out after
+8.1 s both times, GeoSpoof Browser with GeoSpoof off after 8.5 and 8.9 s, and with GeoSpoof on it
+answered with the spoofed position after 12 and 17 ms. `runtime-switch` measures it as
+`geo-hidden-tab` (known-gap). A page sees it only if it has location access and asks from a
+background tab. Fix, not designed: hold an override's answer for a hidden document as Firefox holds
+the device's, with its timeout running, and answer once the tab is shown. Firefox answers then with
+the device's next position, and how long that takes with Core Location isn't measured, so the delay
+to use isn't known (as for rank 6).
 ### Passkeys: no macOS platform authenticator (all modes; a signing limit, not a location tell)
 Measured (leak-matrix `webauthn-platform-authenticator`): `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`
 is `false` in GeoSpoof Browser and `true` in stock ESR on the same Mac, while
@@ -537,6 +553,16 @@ engine's add-on-off handling exists for exactly that case. A one-tab reduction g
 only the position and is `known-gap` in the matrix meanwhile; the zone, language list and
 `Accept-Language` going real are hard cases in `runtime-switch`, so a tab that kept any of them would
 fail the suite.
+
+**Cause found 2026-12-30: the test, not the engine.** The tab `runtime-switch` read had been in the
+background since the test opened its a.test tab (`document.hidden` true, measured), and Firefox gives
+a hidden document no position from the device (rank 13 above): stock ESR times out there too
+(measured). Selected, the same tab got the real position at once. The test now brings the tab to the
+front before the disable, and `addon-disabled-live-tab` is spoofed (runtime-switch 2026-12-30 22:46:49Z (78/78 cases; also 22:37:46Z)). The
+reduction of 2026-12-27 passed because its only tab was in front. `browser_geospoof_addon_disabled_geo.js`
+repeats the leak test's order of events in Mozilla's harness: a tab in front gets the real position
+after the disable, and a tab in the background waits as in Firefox and gets it once selected
+(10 of 10 runs on the unchanged build). No engine change.
 
 ## Checked and the same (measured)
 

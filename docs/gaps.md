@@ -13,7 +13,8 @@ shows up in pages. What a website can still notice today:
 
 - **Your IP address.** This is the biggest one: every website sees it.
 - **Passkeys.** A login page can see that passkeys saved on your Mac aren't available.
-- **Location timing.** The first location answer arrives faster than in Firefox.
+- **Location timing.** The first location answer arrives faster than in Firefox, and a tab in the
+  background gets an answer where Firefox waits.
 - **Switching cities on an open page.** A page that stays open sees its time zone change.
 - **Small build differences** that only fingerprinting scripts look for.
 - **With Reported Language on**, a few language details, listed below.
@@ -28,6 +29,7 @@ an unusual server can see.
 | [Your IP address](#your-ip-address) | Every website | Always | Measured |
 | [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
 | [The first location answer is fast](#the-first-location-answer-is-fast) | Sites that time it | Always | Measured |
+| [A background tab gets its location](#a-tab-in-the-background-gets-its-location-at-once) | Sites with location access | When the tab is in the background | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
 | [Speech voice names are in English](#speech-voice-names-stay-in-english) | Sites that read voices | Reported Language on | Measured |
@@ -78,6 +80,18 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **What you can do:** nothing yet.
 - **How we know:** measured on a development build, three launches each (2026-12-27). How long a Mac's
   own location service (Core Location) takes is not measured yet, so the right delay isn't known.
+
+### A tab in the background gets its location at once
+
+- **What differs:** when a page in a tab you aren't looking at asks for your location, GeoSpoof
+  Browser answers within milliseconds. Mozilla's Firefox doesn't answer a background tab: the request
+  waits until you switch to that tab, or ends with a timeout.
+- **When it matters:** only on a site that has location access and asks while its tab is in the
+  background, for example a page you opened in a new background tab.
+- **What you can do:** nothing yet.
+- **How we know:** measured on a development build, 2026-12-30: in a background tab Mozilla's Firefox
+  timed out after 8 seconds twice, and GeoSpoof Browser answered in 12–17 ms (leak-matrix entry
+  `geo-hidden-tab`).
 
 ### Switching cities while a page is open
 
@@ -150,13 +164,6 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **When it matters:** only with a filter that names a path, on a site that uses shared workers.
 - **What you can do:** filter whole sites rather than paths.
 - **How we know:** read in the design; not fixed.
-
-### Developer tools only
-
-If a developer turns off GeoSpoof's built-in add-on with privileged code, an open tab's location
-request times out instead of returning your real location. The add-on isn't listed in about:addons,
-so you can't turn it off there. Measured (leak-matrix entry `addon-disabled-live-tab`); the cause
-isn't known yet.
 
 ## Not tested yet
 

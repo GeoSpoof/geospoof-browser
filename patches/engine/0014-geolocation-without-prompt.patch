@@ -28,9 +28,9 @@ Leak-matrix: geo-prompt, geo-watch-after-spoofing-off
  dom/geolocation/Geolocation.cpp               |  54 +++
  dom/geolocation/Geolocation.h                 |  10 +
  dom/geolocation/test/browser/browser.toml     |   3 +
- .../browser_geospoof_without_prompt.js        | 344 ++++++++++++++++++
+ .../browser_geospoof_without_prompt.js        | 356 ++++++++++++++++++
  dom/permission/PermissionStatusSink.cpp       |   5 +
- 8 files changed, 443 insertions(+), 3 deletions(-)
+ 8 files changed, 455 insertions(+), 3 deletions(-)
  create mode 100644 dom/geolocation/test/browser/browser_geospoof_without_prompt.js
 
 diff --git a/docshell/base/BrowsingContext.cpp b/docshell/base/BrowsingContext.cpp
@@ -289,10 +289,10 @@ index 8cb022e..a9d0ccb 100644
 +support-files = ["!/dom/tests/browser/file_empty.html"]
 diff --git a/dom/geolocation/test/browser/browser_geospoof_without_prompt.js b/dom/geolocation/test/browser/browser_geospoof_without_prompt.js
 new file mode 100644
-index 0000000..1d4a1be
+index 0000000..294ec41
 --- /dev/null
 +++ b/dom/geolocation/test/browser/browser_geospoof_without_prompt.js
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,356 @@
 +/* Any copyright is dedicated to the Public Domain.
 +   http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -354,6 +354,18 @@ index 0000000..1d4a1be
 +      ["permissions.default.geo", 0],
 +    ],
 +  });
++  // No stored decision to start with: browser_geolocation_override.js, earlier
++  // in this directory, leaves an allow for example.com behind.
++  for (const url of [PAGE_URL, FRAME_URL]) {
++    const principal =
++      Services.scriptSecurityManager.createContentPrincipalFromOrigin(
++        new URL(url).origin
++      );
++    if (Services.perms.testExactPermissionFromPrincipal(principal, "geo")) {
++      info(`removing a stored geo decision for ${principal.origin}`);
++      Services.perms.removeFromPrincipal(principal, "geo");
++    }
++  }
 +  await BrowserTestUtils.withNewTab(PAGE_URL, fn);
 +}
 +
