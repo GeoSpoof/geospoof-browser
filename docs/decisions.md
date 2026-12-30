@@ -1617,6 +1617,16 @@ Browsing: the options").
   build used 24 GB here, so a full build doesn't fit there. Whether it fits cross-compiled on a
   Linux runner (4 cores, 16 GB, 14 GB) is untried.
 
+## 2026-12-29: Mac builds in CI run on Apple hardware, not cross-compiled on Linux
+
+- **Decision:** GitHub builds the Mac app on macOS runners only.
+- **Reason:** the Xcode and Apple SDKs Agreement (section 2, read 2026-12-29) forbids using the
+  Apple SDKs on non-Apple-branded hardware.
+- **Correction** to the CI entry above: the 14 GB in GitHub's runner reference is not what a job
+  gets. Measured 2026-12-29 (run 52651461292): 96 GB free on `macos-26` (3 cores, 7 GB) and
+  `macos-26-xlarge` (5 cores, 14 GB), 132 GB on `macos-26-large` (12 cores, 30 GB). Whether the
+  release build fits `macos-26` in memory and in a job's 6 hours is being tried.
+
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

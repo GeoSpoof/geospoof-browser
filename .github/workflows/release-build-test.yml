@@ -36,7 +36,15 @@ jobs:
           if [ -n "$sdk" ]; then echo "GSB_MACOS_SDK=$sdk" >> "$GITHUB_ENV"; fi
           echo "SDK 26.5: ${sdk:-not found}"
           ls /Applications | grep -i xcode
-          rustc --version; sysctl -n hw.ncpu hw.memsize; df -g / | tail -1
+          # The image's rustc is Homebrew's rustup shim, which configure can't unwrap ("rustup which
+          # rustc" ran rustc, run 52652019882). Put the toolchain's own binaries first.
+          toolchain=$(dirname "$(rustup which rustc)")
+          echo "$toolchain" >> "$GITHUB_PATH"
+          "$toolchain/rustc" --version; sysctl -n hw.ncpu hw.memsize
+          # Fail now rather than hours in: GitHub only promises 14 GB, the image leaves about 96.
+          free=$(df -g / | awk 'NR==2 {print $4}')
+          echo "disk: ${free} GB free"
+          [ "$free" -ge 60 ] || { echo "ERROR disk: ${free} GB free, want 60; delete unused Xcodes and simulators first"; exit 1; }
       - name: Download and verify the Firefox source
         run: scripts/fetch-source.sh
       - name: Apply the patches
