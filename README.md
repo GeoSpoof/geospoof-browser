@@ -39,7 +39,7 @@ Firefox with location control built in. Pick a city and websites get its locatio
 | --- | --- |
 | It **doesn't hide your IP address**. | Use a VPN, and pick the same place. |
 | It **can't promise you're undetectable**. Hardware, voices and timing can give hints. | See what [still differs](docs/gaps.md). |
-| **Netflix, Spotify** and other protected video and audio don't play. | Use another browser for those. |
+| **Netflix, Spotify** and other protected video and audio might not play. Nobody has tested DRM playback yet. | Use another browser for those, and tell us what plays in [#3](https://github.com/GeoSpoof/geospoof-browser/issues/3). |
 | **Passkeys** from macOS don't work yet. | Use a password or security key. |
 | **macOS on Apple silicon only.** | Use the [GeoSpoof extension](https://github.com/GeoSpoof/geospoof) elsewhere. |
 
