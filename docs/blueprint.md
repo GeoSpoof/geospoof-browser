@@ -339,8 +339,9 @@ in `docs/decisions.md`:
 | E12 | `engine/0012-ua-widget-locale` | 11 / 74 | new (2026-12-28): `getWebExposedLocales()` is the override's locale, so the date and time widgets lay out for it (gap rank 1) |
 | E13 | `engine/0013-fluent-page-strings` | 262 / 161 | new (2026-12-28): the XSLT error text and the XML pretty-print header (Fluent) come from a private `L10nRegistry` over B9's copy of the strings locale (`L10nRegistry::GetPageStrings`), never the global one; the header's `lang` is that locale (gap rank 1) |
 | E14 | `engine/0014-geolocation-without-prompt` | 99 / 347 | new (2026-12-28): E4's prompt mode as its own patch. The flag is `setGeolocationServiceOverride`'s second argument, kept on the tab's override service in each process, not a synced field; `Geolocation::AnswersWithoutPrompt` decides for the request and for `permissions.query`; requests answered that way end when the override is cleared (PR #6 review) |
+| E15 | `engine/0015-webtransport-accept-language` | 52 / 118 | new (2026-12-30): a WebTransport session's request sends the page's or worker's `Accept-Language`; the content side passes it as a `CreateWebTransportParent` argument and `WebTransportSessionProxy` sets it before `AsyncOpen` (gap rank 12) |
 
-Total 1,402 lines of code (E8 and E12 added 203 on 2026-12-28, E13 262, E14 99), under the 1,500 budget; the largest patch (E7) is 314, under the 400 limit. Counted 2026-12-28 from the exported `patches/engine/` of the from-scratch build: `+`/`-` lines of each patch, files under a `test/` or `tests/` directory counted as tests (E13 was first recorded as 274 / 165; the exported patch counts 262 / 161).
+Total 1,454 lines of code (E8 and E12 added 203 on 2026-12-28, E13 262, E14 99, E15 52 on 2026-12-30), under the 1,500 budget; the largest patch (E7) is 314, under the 400 limit. Counted 2026-12-28 from the exported `patches/engine/` of the from-scratch build: `+`/`-` lines of each patch, files under a `test/` or `tests/` directory counted as tests (E13 was first recorded as 274 / 165; the exported patch counts 262 / 161).
 
 Product patches (`patches/product/`), each small:
 

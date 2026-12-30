@@ -1,0 +1,365 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Wed, 30 Dec 2026 12:47:20 -0500
+Subject: [PATCH] [engine] WebTransport sends the page's or worker's
+ Accept-Language
+
+GeoSpoof-Patch: engine/0015-webtransport-accept-language
+Why: a WebTransport session's request is made in the parent with no load
+ group (WebTransportSessionProxy::AsyncConnectWithClient), so it has no
+ BrowsingContext to take an Accept-Language from and sent the real list
+ while the page's and its workers' other requests sent the override's
+ (measured: nav-accept-language and this patch's test, 2026-12-30). The
+ content side now computes the header the way the page's own requests get it
+ (its top BrowsingContext's language override, with Firefox's q-values) or
+ takes the worker's (WorkerPrivate::AcceptLanguageOverride, E7) and sends it
+ as a CreateWebTransportParent argument; the session proxy sets it on the
+ channel before AsyncOpen, in the place the default header already has. ""
+ keeps Firefox's own header.
+Upstream: none (Bugzilla searched 2026-12-30: no bug on WebTransport and
+ Accept-Language)
+Tests: dom/webtransport/test/browser_geospoof_webtransport_accept_language.js
+Leak-matrix: webtransport-accept-language
+---
+ dom/webtransport/api/WebTransport.cpp         |  21 +++-
+ .../parent/WebTransportParent.cpp             |   8 +-
+ dom/webtransport/parent/WebTransportParent.h  |   1 +
+ dom/webtransport/test/browser.toml            |   8 ++
+ ...r_geospoof_webtransport_accept_language.js | 106 ++++++++++++++++++
+ dom/webtransport/test/moz.build               |   4 +
+ ipc/glue/BackgroundParentImpl.cpp             |   3 +-
+ ipc/glue/BackgroundParentImpl.h               |   1 +
+ ipc/glue/PBackground.ipdl                     |   4 +-
+ .../webtransport/WebTransportSessionProxy.cpp |   7 ++
+ .../webtransport/WebTransportSessionProxy.h   |   7 ++
+ 11 files changed, 166 insertions(+), 4 deletions(-)
+ create mode 100644 dom/webtransport/test/browser.toml
+ create mode 100644 dom/webtransport/test/browser_geospoof_webtransport_accept_language.js
+
+diff --git a/dom/webtransport/api/WebTransport.cpp b/dom/webtransport/api/WebTransport.cpp
+index 332dba4..f87df35 100644
+--- a/dom/webtransport/api/WebTransport.cpp
++++ b/dom/webtransport/api/WebTransport.cpp
+@@ -9,6 +9,7 @@
+ #include "mozilla/RefPtr.h"
+ #include "mozilla/dom/DOMExceptionBinding.h"
+ #include "mozilla/dom/Document.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/PWebTransport.h"
+ #include "mozilla/dom/Promise.h"
+ #include "mozilla/dom/ReadableStream.h"
+@@ -24,6 +25,7 @@
+ #include "mozilla/ipc/BackgroundChild.h"
+ #include "mozilla/ipc/Endpoint.h"
+ #include "mozilla/ipc/PBackgroundChild.h"
++#include "mozilla/net/rust_helper.h"
+ #include "nsIURL.h"
+ #include "nsIWebTransportStream.h"
+ #include "nsPIDOMWindowInlines.h"
+@@ -373,13 +375,30 @@ void WebTransport::Init(const GlobalObject& aGlobal, const nsAString& aURL,
+   LOG(("Connecting WebTransport to parent for %s",
+        NS_ConvertUTF16toUTF8(aURL).get()));
+ 
++  // The parent makes the session's request with no BrowsingContext to take
++  // an Accept-Language from: send the one this page's or worker's language
++  // override gives, as its other requests do. "" means none.
++  nsAutoCString acceptLanguage;
++  if (window) {
++    const nsAutoCString list = LanguageOverrideList(
++        window->GetBrowsingContext()->Top()->GetLanguageOverride());
++    if (!list.IsEmpty() && (NS_FAILED(net::rust_prepare_accept_languages(
++                                &list, &acceptLanguage)) ||
++                            acceptLanguage.IsEmpty())) {
++      acceptLanguage.Assign(list);
++    }
++  } else if (workerPrivate) {
++    acceptLanguage = workerPrivate->AcceptLanguageOverride();
++  }
++
+   // https://w3c.github.io/webtransport/#webtransport-constructor Spec 5.2
+   mChild = child;
+   backgroundChild
+       ->SendCreateWebTransportParent(
+           aURL, principal, mBrowsingContextID, ipcClientInfo, dedicated,
+           requireUnreliable, (uint32_t)congestionControl,
+-          std::move(aServerCertHashes), std::move(parentEndpoint))
++          std::move(aServerCertHashes), std::move(parentEndpoint),
++          acceptLanguage)
+       ->Then(GetCurrentSerialEventTarget(), __func__,
+              [self = RefPtr{this}](
+                  PBackgroundChild::CreateWebTransportParentPromise::
+diff --git a/dom/webtransport/parent/WebTransportParent.cpp b/dom/webtransport/parent/WebTransportParent.cpp
+index 1eb8892..ee06bf7 100644
+--- a/dom/webtransport/parent/WebTransportParent.cpp
++++ b/dom/webtransport/parent/WebTransportParent.cpp
+@@ -12,6 +12,7 @@
+ #include "mozilla/dom/WebTransportLog.h"
+ #include "mozilla/ipc/BackgroundParent.h"
+ #include "mozilla/net/WebTransportHash.h"
++#include "mozilla/net/WebTransportSessionProxy.h"
+ #include "nsIEventTarget.h"
+ #include "nsIOService.h"
+ #include "nsIPrincipal.h"
+@@ -38,6 +39,7 @@ void WebTransportParent::Create(
+     const uint32_t& aCongestionControl,
+     nsTArray<WebTransportHash>&& aServerCertHashes,
+     Endpoint<PWebTransportParent>&& aParentEndpoint,
++    const nsACString& aAcceptLanguage,
+     std::function<void(std::tuple<const nsresult&, const uint8_t&>)>&&
+         aResolver) {
+   LOG(("Created WebTransportParent %p %s %s %s congestion=%s", this,
+@@ -93,8 +95,12 @@ void WebTransportParent::Create(
+        nsServerCertHashes = std::move(nsServerCertHashes),
+        principal = RefPtr{aPrincipal}, browsingContextID = aBrowsingContextID,
+        flags = nsILoadInfo::SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
+-       clientInfo = ClientInfo{aClientInfo}] {
++       clientInfo = ClientInfo{aClientInfo},
++       acceptLanguage = nsCString(aAcceptLanguage)] {
+         LOG(("WebTransport %p AsyncConnect", self.get()));
++        // NewWebTransport makes a WebTransportSessionProxy.
++        static_cast<net::WebTransportSessionProxy*>(self->mWebTransport.get())
++            ->SetAcceptLanguage(acceptLanguage);
+         if (NS_FAILED(self->mWebTransport->AsyncConnectWithClient(
+                 uri, dedicated, std::move(nsServerCertHashes), principal,
+                 browsingContextID, flags, self, Some(clientInfo),
+diff --git a/dom/webtransport/parent/WebTransportParent.h b/dom/webtransport/parent/WebTransportParent.h
+index 7660263..1dc41e6 100644
+--- a/dom/webtransport/parent/WebTransportParent.h
++++ b/dom/webtransport/parent/WebTransportParent.h
+@@ -38,6 +38,7 @@ class WebTransportParent : public PWebTransportParent,
+               const uint32_t& aCongestionControl,
+               nsTArray<WebTransportHash>&& aServerCertHashes,
+               Endpoint<PWebTransportParent>&& aParentEndpoint,
++              const nsACString& aAcceptLanguage,
+               std::function<void(std::tuple<const nsresult&, const uint8_t&>)>&&
+                   aResolver);
+ 
+diff --git a/dom/webtransport/test/browser.toml b/dom/webtransport/test/browser.toml
+new file mode 100644
+index 0000000..7fd3893
+--- /dev/null
++++ b/dom/webtransport/test/browser.toml
+@@ -0,0 +1,8 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++[DEFAULT]
++
++["browser_geospoof_webtransport_accept_language.js"]
++support-files = ["!/dom/base/test/dummy.html"]
+diff --git a/dom/webtransport/test/browser_geospoof_webtransport_accept_language.js b/dom/webtransport/test/browser_geospoof_webtransport_accept_language.js
+new file mode 100644
+index 0000000..a2726f7
+--- /dev/null
++++ b/dom/webtransport/test/browser_geospoof_webtransport_accept_language.js
+@@ -0,0 +1,106 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++"use strict";
++
++// A WebTransport session's CONNECT request is made by the parent with no load
++// group, so it has no BrowsingContext to take an Accept-Language from. It sends
++// the language override of the page or worker that opened it, as a fetch() from
++// the same page or worker does. The connection fails (nothing listens on the
++// port); only the request's header matters.
++
++const PAGE = "https://example.com/browser/dom/base/test/dummy.html";
++const TARGET = "https://localhost:4433/geospoof-webtransport";
++
++// Accept-Language of each WebTransport request, by URL, as the parent sees it
++// at http-on-modify-request, just before the request goes out.
++const seen = new Map();
++function observe(subject) {
++  const channel = subject.QueryInterface(Ci.nsIHttpChannel);
++  if (
++    channel.loadInfo.externalContentPolicyType !=
++    Ci.nsIContentPolicy.TYPE_WEB_TRANSPORT
++  ) {
++    return;
++  }
++  let value = null;
++  try {
++    value = channel.getRequestHeader("Accept-Language");
++  } catch (e) {}
++  if (!seen.has(channel.URI.spec)) {
++    seen.set(channel.URI.spec, value);
++  }
++}
++
++// Opens a WebTransport session to TARGET?<kind> from the page or a worker and
++// returns the Accept-Language its request had at http-on-modify-request.
++async function acceptLanguageOf(browser, kind) {
++  const url = `${TARGET}?${kind}-${Math.random()}`;
++  await SpecialPowers.spawn(browser, [kind, url], async (kind, url) => {
++    const src = `
++      function open(url) {
++        const wt = new WebTransport(url);
++        wt.ready.catch(() => {});
++        wt.closed.catch(() => {});
++      }`;
++    if (kind == "page") {
++      const wt = new content.WebTransport(url);
++      wt.ready.catch(() => {});
++      wt.closed.catch(() => {});
++      return;
++    }
++    const blob = text =>
++      content.URL.createObjectURL(
++        new content.Blob([text], { type: "text/javascript" })
++      );
++    if (kind == "dedicated") {
++      const worker = new content.Worker(
++        blob(`${src}\nonmessage = e => { open(e.data); postMessage(1); };`)
++      );
++      await new Promise(resolve => {
++        worker.onmessage = resolve;
++        worker.postMessage(url);
++      });
++      return;
++    }
++    const worker = new content.SharedWorker(
++      blob(
++        `${src}\nonconnect = e => { const p = e.ports[0]; p.onmessage = m => { open(m.data); p.postMessage(1); }; };`
++      )
++    );
++    await new Promise(resolve => {
++      worker.port.onmessage = resolve;
++      worker.port.postMessage(url);
++    });
++  });
++  await TestUtils.waitForCondition(
++    () => seen.has(url),
++    `the ${kind}'s WebTransport request reached http-on-modify-request`
++  );
++  return seen.get(url);
++}
++
++add_task(async function test_webtransport_accept_language() {
++  Services.obs.addObserver(observe, "http-on-modify-request");
++  registerCleanupFunction(() =>
++    Services.obs.removeObserver(observe, "http-on-modify-request")
++  );
++  await BrowserTestUtils.withNewTab(PAGE, async browser => {
++    const real = await acceptLanguageOf(browser, "page");
++    browser.browsingContext.languageOverride = "ja-JP|ja,en-US,en";
++    for (const kind of ["page", "dedicated", "shared"]) {
++      is(
++        await acceptLanguageOf(browser, kind),
++        "ja,en-US;q=0.9,en;q=0.8",
++        `${kind}: the WebTransport request sends the override's list`
++      );
++    }
++    browser.browsingContext.languageOverride = "";
++    is(
++      await acceptLanguageOf(browser, "page"),
++      real,
++      "cleared: the real Accept-Language again"
++    );
++  });
++});
+diff --git a/dom/webtransport/test/moz.build b/dom/webtransport/test/moz.build
+index 561c8e2..5c985f9 100644
+--- a/dom/webtransport/test/moz.build
++++ b/dom/webtransport/test/moz.build
+@@ -9,3 +9,7 @@ TEST_DIRS += [
+ MOCHITEST_CHROME_MANIFESTS += [
+     "chrome.toml",
+ ]
++
++BROWSER_CHROME_MANIFESTS += [
++    "browser.toml",
++]
+diff --git a/ipc/glue/BackgroundParentImpl.cpp b/ipc/glue/BackgroundParentImpl.cpp
+index 9b66859..deb4768 100644
+--- a/ipc/glue/BackgroundParentImpl.cpp
++++ b/ipc/glue/BackgroundParentImpl.cpp
+@@ -506,6 +506,7 @@ mozilla::ipc::IPCResult BackgroundParentImpl::RecvCreateWebTransportParent(
+     const uint32_t& aCongestionControl,
+     nsTArray<WebTransportHash>&& aServerCertHashes,
+     Endpoint<PWebTransportParent>&& aParentEndpoint,
++    const nsACString& aAcceptLanguage,
+     CreateWebTransportParentResolver&& aResolver) {
+   AssertIsInMainProcess();
+   AssertIsOnBackgroundThread();
+@@ -527,7 +528,7 @@ mozilla::ipc::IPCResult BackgroundParentImpl::RecvCreateWebTransportParent(
+   webt->Create(aURL, aPrincipal, aBrowsingContextID, aClientInfo, aDedicated,
+                aRequireUnreliable, aCongestionControl,
+                std::move(aServerCertHashes), std::move(aParentEndpoint),
+-               std::move(aResolver));
++               aAcceptLanguage, std::move(aResolver));
+   return IPC_OK();
+ }
+ 
+diff --git a/ipc/glue/BackgroundParentImpl.h b/ipc/glue/BackgroundParentImpl.h
+index 735dd8e..510e052 100644
+--- a/ipc/glue/BackgroundParentImpl.h
++++ b/ipc/glue/BackgroundParentImpl.h
+@@ -129,6 +129,7 @@ class BackgroundParentImpl : public PBackgroundParent {
+       const uint32_t& aCongestionControl,
+       nsTArray<WebTransportHash>&& aServerCertHashes,
+       Endpoint<PWebTransportParent>&& aParentEndpoint,
++      const nsACString& aAcceptLanguage,
+       CreateWebTransportParentResolver&& aResolver) override;
+ 
+   mozilla::ipc::IPCResult RecvCreateNotificationParent(
+diff --git a/ipc/glue/PBackground.ipdl b/ipc/glue/PBackground.ipdl
+index bfc523c..eb62304 100644
+--- a/ipc/glue/PBackground.ipdl
++++ b/ipc/glue/PBackground.ipdl
+@@ -183,7 +183,9 @@ parent:
+       bool aRequireUnreliable,
+       uint32_t aCongestionControl,
+       WebTransportHash[] aServerCertHashes,
+-      Endpoint<PWebTransportParent> aParentEndpoint)
++      Endpoint<PWebTransportParent> aParentEndpoint,
++      // Accept-Language from the page's or worker's language override, "" for none.
++      nsCString aAcceptLanguage)
+       returns(nsresult rv, uint8_t aReliability); // Actually WebTransportReliabityMode enum
+ 
+ 
+diff --git a/netwerk/protocol/webtransport/WebTransportSessionProxy.cpp b/netwerk/protocol/webtransport/WebTransportSessionProxy.cpp
+index 7bb216c..0c799da 100644
+--- a/netwerk/protocol/webtransport/WebTransportSessionProxy.cpp
++++ b/netwerk/protocol/webtransport/WebTransportSessionProxy.cpp
+@@ -170,6 +170,13 @@ nsresult WebTransportSessionProxy::AsyncConnectWithClient(
+     return rv;
+   }
+ 
++  // The channel has no BrowsingContext, so its default Accept-Language is the
++  // real list: use the page's or worker's override when it has one.
++  if (!mAcceptLanguage.IsEmpty()) {
++    (void)httpChannel->SetRequestHeader("Accept-Language"_ns, mAcceptLanguage,
++                                        false);
++  }
++
+   nsCOMPtr<nsIHttpChannelInternal> internalChannel =
+       do_QueryInterface(mChannel);
+   if (!internalChannel) {
+diff --git a/netwerk/protocol/webtransport/WebTransportSessionProxy.h b/netwerk/protocol/webtransport/WebTransportSessionProxy.h
+index c9670ec..8384fab 100644
+--- a/netwerk/protocol/webtransport/WebTransportSessionProxy.h
++++ b/netwerk/protocol/webtransport/WebTransportSessionProxy.h
+@@ -143,6 +143,12 @@ class WebTransportSessionProxy final
+ 
+   WebTransportSessionProxy();
+ 
++  // The Accept-Language the next AsyncConnect's request sends in place of the
++  // default, from the page's or worker's language override; "" for none.
++  void SetAcceptLanguage(const nsACString& aAcceptLanguage) {
++    mAcceptLanguage = aAcceptLanguage;
++  }
++
+  private:
+   ~WebTransportSessionProxy();
+ 
+@@ -197,6 +203,7 @@ class WebTransportSessionProxy final
+   nsTArray<RefPtr<nsIWebTransportHash>> mServerCertHashes
+       MOZ_GUARDED_BY(mMutex);
+   bool mDedicatedConnection = false;  // for WebTranport
++  nsCString mAcceptLanguage;
+   nsIWebTransport::HTTPVersion mHTTPVersion = nsIWebTransport::HTTPVersion::h3;
+ };
+ 

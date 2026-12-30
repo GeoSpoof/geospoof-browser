@@ -1679,6 +1679,38 @@ Browsing: the options").
   would go unseen.
 - **Evidence:** measured: known-gap without the rule (2026-12-30 16:30:01Z, 76/90 cases); spoofed
   with it (16:32:42Z, 90/90 cases).
+## 2026-12-30: WebTransport sends the page's or worker's Accept-Language (E15)
+- **Decision:** engine patch E15 (`engine/0015-webtransport-accept-language`). `WebTransport::Init`
+  computes the header the page's own requests would get (its top `BrowsingContext`'s
+  `languageOverride` list with Firefox's q-values, `rust_prepare_accept_languages`, as
+  `nsHttpHandler::AddStandardRequestHeaders` does) or takes a worker's
+  (`WorkerPrivate::AcceptLanguageOverride()`, E7), and sends it as a new last argument of
+  `PBackground`'s `CreateWebTransportParent`. `WebTransportParent::Create` hands it to the
+  `WebTransportSessionProxy`, which sets it on the session's channel before `AsyncOpen`, beside the
+  `Origin` header. An empty value leaves Firefox's own header. No IDL change.
+- **Reason:** the session's request is made in the parent with no load group, so
+  `HttpBaseChannel::Init` finds no `BrowsingContext` and adds the real list (`docs/gap-audit.md` rank
+  12, read). A WebTransport server sees the header with no script, and in stock Firefox it is the same
+  list the page's other requests carry. Replacing the existing header keeps its place in the
+  request, so the header order doesn't change.
+- **Evidence:** the patch test `browser_geospoof_webtransport_accept_language.js` (page, dedicated
+  and shared worker, override `ja-JP|ja,en-US,en`) failed before E15 with the real
+  `en-US,en;q=0.9` for all three (1 passed, 3 failed) and passes with it (4 of 4). The leak suite's
+  `nav-accept-language` (next entry): before, 0 of 6 WebTransport requests carried the page's
+  `ja,en-US;q=0.9,en;q=0.8` (2026-12-30 17:45:10Z); after, 6 of 6 (18:02:27Z), with
+  `navigation-accept-language` still 60 of 60. E7's test still passes (115 of 115). E15 is 52 lines
+  of code and 118 of test; the engine total is 1,454, under the 1,500 budget. Upstream: no
+  Bugzilla bug on WebTransport and `Accept-Language` (searched 2026-12-30).
+## 2026-12-30: A new leak-matrix entry: webtransport-accept-language
+- **Decision:** `webtransport-accept-language`, measured by `nav-accept-language`: at a.test (Tokyo,
+  language "match"), the page and a dedicated worker each open `new WebTransport()` to a port nothing
+  listens on, and a chrome-scope observer reads the request's `Accept-Language` at
+  `http-on-modify-request`; it must equal the header the page's own navigation carried.
+- **Reason:** the leak server has no HTTP/3, so the request is read in the parent just before it goes
+  out. The comparison is with the page's own navigation, not a reference build, because stock Firefox
+  gives every request one list (read, `HttpBaseChannel::Init`).
+- **Evidence:** measured: real without E15 (2026-12-30 17:45:10Z, 0 of 6); spoofed with it
+  (18:02:27Z, 6 of 6).
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,
