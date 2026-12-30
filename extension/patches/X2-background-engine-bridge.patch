@@ -8,7 +8,7 @@ unchanged.
 Applied by scripts/build-extension.sh (blueprint 4.5).
 
 diff --git a/src/background/index.ts b/src/background/index.ts
-index a3a9bf0..bc16751 100644
+index e2c96233..149668d5 100644
 --- a/src/background/index.ts
 +++ b/src/background/index.ts
 @@ -32,6 +32,8 @@ import { installActivityWatcher } from "./activity-watcher";
@@ -80,9 +80,9 @@ index a3a9bf0..bc16751 100644
  // Accept-Language listener at top level so it survives an idle respawn of the
  // background script. Idempotent, and a no-op on non-Firefox engines (which use
  // the declarativeNetRequest path instead).
--installAcceptLanguageRewriter();
+-installAcceptLanguageRewriter(loadSettings);
 +// GeoSpoof Browser change (X2): not in GeoSpoof Browser, whose engine sets the header.
-+if (!__GEOSPOOF_BROWSER__) installAcceptLanguageRewriter();
++if (!__GEOSPOOF_BROWSER__) installAcceptLanguageRewriter(loadSettings);
 +
 +// GeoSpoof Browser change (X2): send the policy to the browser's engine module. Registered
 +// synchronously at the top level, like the watchers above, so it survives an event-page
