@@ -36,6 +36,30 @@ ChromeUtils.defineLazyGetter(lazy, "FirefoxLocales", () =>
   ChromeUtils.importESModule("resource:///modules/geospoof/FirefoxLocales.sys.mjs")
 );
 ChromeUtils.defineLazyGetter(lazy, "shippedLocales", () => new Set(lazy.FirefoxLocales.SHIPPED_LOCALES));
+/** The languages Mozilla ships Firefox in, by language subtag (zh for zh-CN and zh-TW). */
+ChromeUtils.defineLazyGetter(lazy, "shippedLanguages", () =>
+  new Set(lazy.FirefoxLocales.SHIPPED_LOCALES.map(locale => locale.split("-")[0]))
+);
+/**
+ * The languages Firefox's Settings ▸ Language dialog offers to add: the keys with `.accept = true`
+ * in resource://gre/res/language.properties (browser/components/preferences/dialogs/languages.js),
+ * lowercased. A missing key means not offered.
+ */
+ChromeUtils.defineLazyGetter(lazy, "offeredLanguages", () => {
+  const offered = new Set();
+  try {
+    const bundle = Services.strings.createBundle("resource://gre/res/language.properties");
+    for (const { key, value } of bundle.getSimpleEnumeration()) {
+      const [code, property] = key.split(".");
+      if (property === "accept" && value.trim() === "true") {
+        offered.add(code.toLowerCase());
+      }
+    }
+  } catch (e) {
+    logError(`couldn't read the languages Firefox offers: ${e}`);
+  }
+  return offered;
+});
 
 export const ADDON_ID = "browser@geospoof.com";
 /** The store GeoSpoof add-on: its page scripts would run on top of the engine (blueprint 4.5). */
@@ -748,31 +772,60 @@ function firefoxLocaleFor(tag) {
       ? REGIONAL_FALLBACK[language]
       : null;
   if (typeof fallback === "object" && fallback) {
-    // The region: the first subtag after the language that is two letters or three digits.
-    const region = rest.find(t => /^([A-Za-z]{2}|[0-9]{3})$/.test(t))?.toUpperCase();
+    const region = regionOf(rest);
     return region && AMERICAS.has(region) ? fallback.americas : fallback.elsewhere;
   }
   return fallback;
 }
+/** The region in a tag's subtags after the language: the first of two letters or three digits. */
+function regionOf(subtags) {
+  return subtags.find(t => /^([A-Za-z]{2}|[0-9]{3})$/.test(t))?.toUpperCase();
+}
+/** Firefox's default language list for a build, or null when it can't be read. */
+function defaultListOf(firefox) {
+  try {
+    const languages = Services.locale.defaultAcceptLanguagesFor(firefox).split(", ").filter(Boolean);
+    return languages.length ? languages : null;
+  } catch (e) {
+    logError(`couldn't read Firefox's language list for ${firefox}: ${e}`);
+    return null;
+  }
+}
 /**
  * `identity` with the language list that Firefox build sends (engine patch E9: Japanese is
  * "ja, en-US, en") and its own first tag kept as the Intl `locale`, as Mozilla's Japanese build
- * reports ja-JP. A language Firefox doesn't ship keeps the identity's own list.
+ * reports ja-JP. A tag with a region in a language Firefox isn't translated into (sw-KE) gets the
+ * UNLOCALIZED_BASE build's list, with the language first when Firefox's Languages dialog offers it,
+ * and the Intl locale en-<region>: an English (British) Firefox on a Mac set to English with that
+ * region, whose user added the language (docs/decisions.md, 2026-12-30). Any other tag Firefox
+ * doesn't ship (a bare sw, zh-SG) keeps the identity's own list.
  */
 function withFirefoxLanguages(identity) {
   const tag = identity?.languages?.[0];
-  const firefox = tag ? firefoxLocaleFor(tag) : null;
-  if (!firefox) {
+  if (!tag) {
     return identity;
   }
-  let languages;
-  try {
-    languages = Services.locale.defaultAcceptLanguagesFor(firefox).split(", ").filter(Boolean);
-  } catch (e) {
-    logError(`couldn't read Firefox's language list for ${firefox}: ${e}`);
+  const firefox = firefoxLocaleFor(tag);
+  if (firefox) {
+    const languages = defaultListOf(firefox);
+    return languages ? { ...identity, languages, locale: tag } : identity;
+  }
+  const [language, ...rest] = tag.split("-");
+  const region = regionOf(rest);
+  if (!region || lazy.shippedLanguages.has(language.toLowerCase())) {
     return identity;
   }
-  return languages.length ? { ...identity, languages, locale: tag } : identity;
+  const base = lazy.FirefoxLocales.UNLOCALIZED_BASE;
+  const languages = defaultListOf(base);
+  if (!languages) {
+    return identity;
+  }
+  const offered = lazy.offeredLanguages.has(language.toLowerCase());
+  return {
+    ...identity,
+    languages: offered ? [language.toLowerCase(), ...languages] : languages,
+    locale: `${base.split("-")[0]}-${region}`,
+  };
 }
 /** `p` with withFirefoxLanguages applied to each identity; `p` itself is not changed. */
 function withFirefoxLanguageLists(p) {

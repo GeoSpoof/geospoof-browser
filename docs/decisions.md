@@ -1635,6 +1635,50 @@ Browsing: the options").
   7, 9, 10 and 11 (each measured, `docs/gap-audit.md`), and the private-phishing-list difference in
   release builds (the 2026-12-29 entry above).
 
+## 2026-12-30: Languages Firefox isn't translated into use the English (British) build with the place's language added
+- **Decision:** in the engine module, a tag with a region whose language Firefox doesn't ship in any
+  localization and that has no `REGIONAL_FALLBACK` entry (the 37 country locales `sm-AS rn-BI pap-BQ
+  dz-BT sg-CF pap-CW ti-ER am-ET fo-FO ak-GH kl-GL ht-HT sw-KE ky-KG lo-LA st-LS mg-MG bm-ML mn-MN
+  mt-MT dv-MV ha-NE tpi-PG fil-PH pau-PW rw-RW wo-SN so-SO tkl-TK tk-TM to-TO tvl-TV sw-TZ sw-UG bi-VU
+  sm-WS sn-ZW`) gets the `Intl` locale `en-<REGION>` and the language list
+  `[<language>] + defaultAcceptLanguagesFor("en-GB")` when `resource://gre/res/language.properties`
+  has `<language>.accept = true`, else `defaultAcceptLanguagesFor("en-GB")` alone
+  (`UNLOCALIZED_BASE` in `FirefoxLocales.sys.mjs`, `withFirefoxLanguages` in `GeoSpoofEngine.sys.mjs`).
+  Nairobi is `en-KE|sw,en-GB,en|en-GB`, Manila `en-PH|en-GB,en|en-GB` (Firefox's Languages dialog
+  doesn't offer `fil`; nor `pap tpi pau tkl tvl sn`). A bare tag with no region (a custom `sw`) and an
+  unshipped regional tag in a shipped language (`zh-SG`) keep the identity's own list, as before.
+- **Reason:** the old list (`sw-KE, sw`) and `Intl` locale (`sw-KE`) are ones no Firefox build has:
+  every build's default list is its own locale's, and its `Intl` default is its app locale, or the
+  Mac's region when that region's language is the build's (`LocaleService::GetRegionalPrefsLocales`,
+  read). The new setup is one a real Firefox has: the English (British) build (the `en-*` rule
+  already decided, "Regional tags use a Mozilla build in the same language") on a Mac set to English
+  with the country's region, whose user added the local language in Settings ▸ Language. That
+  dialog puts an added language first (`addLanguage` in
+  `browser/components/preferences/dialogs/languages.js`, read) and offers only the `.accept = true`
+  languages. R3 in `docs/gap-audit.md` measured the same kind of setup.
+- **Evidence:** the engine module's xpcshell test gained `sw-KE`, `wo-SN`, `fil-PH` (list, worker
+  locale, `languageOverride` and `Accept-Language`) and a bare `sw`; it failed before the change
+  (`sw-KE`: worker locale and list `["sw-KE","sw-KE,sw"]` where `["en-KE","sw,en-GB,en"]` was
+  expected) and passes with it (5 of 5 test files). `regional-language-parity` at Nairobi and
+  Manila against Mozilla's en-GB ESR (previous entry): before, all 14 list fields differed (76/90
+  cases, 2026-12-30 16:30:01Z); after, all equal (90/90, 16:32:42Z), with
+  `language-list-regional-fallback` still spoofed in both runs. **Inferred, not measured:** which
+  build people in those countries run, and that their Mac is set to English with the country's
+  region. The `Intl` locale `en-KE` is what Firefox gives a page for that Mac by the code above; the
+  references can't show it, because `-AppleLocale` reaches only their parent process (their pages
+  report `en-US`).
+## 2026-12-30: A new leak-matrix entry: language-list-unlocalized
+- **Decision:** `language-list-unlocalized`, measured by `regional-language-parity`: at Nairobi
+  (`sw-KE`) and Manila (`fil-PH`) with the language "match", the same list fields as
+  `language-list-regional-fallback` compared with Mozilla's en-GB ESR launched with the place's `TZ`,
+  `-AppleLanguages '(en-KE)' -AppleLocale en_KE` (and `en-PH`, `en_PH`), and for Nairobi
+  `intl.accept_languages` = `sw,en-gb,en`, the string Settings ▸ Language writes after adding
+  Swahili (lowercased, the new language first). The `Intl` fields are reported and don't decide the
+  surface.
+- **Reason:** the previous entry's rule needs a test against Mozilla's own build, or a regression
+  would go unseen.
+- **Evidence:** measured: known-gap without the rule (2026-12-30 16:30:01Z, 76/90 cases); spoofed
+  with it (16:32:42Z, 90/90 cases).
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,
