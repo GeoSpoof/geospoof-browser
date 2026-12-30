@@ -189,6 +189,14 @@
       "fixedBy": "E7"
     },
     {
+      "id": "sw-update-redirect-accept-language",
+      "surface": "Accept-Language on a script a service worker imports, when registration.update() fetches it again in the parent process: the request and its redirect hop",
+      "expected": "spoofed",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr (the development objdir build, build id 20261230141453) with engine patch E7's CompareNetwork redirect sink, 2026-12-30 19:18:15Z, 77/77 cases: at Paris (fr-FR) the imported script's request and its redirect hop both carried fr,fr-FR;q=0.9,en-US;q=0.8,en;q=0.7. Before: partial (the same build without the sink, build id 20261230125829, 2026-12-30 19:10:27Z, 77/77 cases: the request fr,fr-FR;q=0.9,en-US;q=0.8,en;q=0.7, the redirect hop the real en-US,en;q=0.9), and the patch test's new task failed (5 passed, 1 failed). docs/decisions.md, \"A service worker's update check sends the override on an imported script's redirect hops (E7)\"",
+      "test": "runtime-switch",
+      "fixedBy": "E7"
+    },
+    {
       "id": "worker-preflight-accept-language",
       "surface": "Accept-Language on the CORS preflight (OPTIONS) of a dedicated and a shared worker's cross-origin fetch() and XMLHttpRequest with a non-safelisted header",
       "expected": "spoofed",
