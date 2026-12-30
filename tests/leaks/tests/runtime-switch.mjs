@@ -23,7 +23,7 @@ import { acceptLanguageOf } from "../lib/session.mjs";
 // The Mac's real zone is New York (docs/timing.md), so the sequence avoids it (plan finding 15).
 // `languages` is the list the Firefox build for each locale sends (es-MX, ja, fr: Firefox's
 // defaults in intl/locale/rust/locale_service_glue/src/lib.rs, engine patch E9); `locale` stays
-// the Intl locale (docs/gaps.md rank 3).
+// the Intl locale (docs/gap-audit.md rank 3).
 const MAIN_STEPS = [
   { name: "los-angeles", lat: 34.0522, lon: -118.2437, tz: "America/Los_Angeles", locale: "es-MX", languages: ["es-MX", "es", "en-US", "en"] },
   { name: "tokyo", lat: 35.6762, lon: 139.6503, tz: "Asia/Tokyo", locale: "ja-JP", languages: ["ja", "en-US", "en"] },

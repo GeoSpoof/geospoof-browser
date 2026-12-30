@@ -3,19 +3,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// language-parity (docs/gaps.md rank 3): GeoSpoof Browser at Tokyo with the language "match"
+// language-parity (docs/gap-audit.md rank 3): GeoSpoof Browser at Tokyo with the language "match"
 // reports the language list Mozilla's Japanese Firefox ESR 153.9.0 reports (R1, launched with
 // TZ=Asia/Tokyo): navigator.language, navigator.languages and the Intl default locale in the
 // page (no lang attribute) and in a new dedicated worker, and the Accept-Language the server saw
 // for the page's navigation, the page's fetch() and the worker's fetch().
 //
-// On the same page (docs/gaps.md ranks 9 and 10): the width of unlabelled Japanese text in
+// On the same page (docs/gap-audit.md ranks 9 and 10): the width of unlabelled Japanese text in
 // sans-serif, system-ui and a canvas's default font, which shows the CJK fallback font, and the
 // order an xsl:sort without lang gives a list whose English and Japanese collations differ. Stock
 // English ESR (TZ=Asia/Tokyo) is read too: each of those comparisons needs R1 to differ from it,
 // or it can't tell the languages apart on this Mac and fails.
 //
-// Strings the browser writes into pages (docs/gaps.md rank 1; server.mjs browserStrings()), at
+// Strings the browser writes into pages (docs/gap-audit.md rank 1; server.mjs browserStrings()), at
 // Tokyo against R1 and at Paris against Mozilla's French ESR 153.9.0 (TZ=Europe/Paris, the Mac's
 // language and region emulated with -AppleLanguages '(fr-FR)' -AppleLocale fr_FR): the
 // .properties strings (browser-strings-properties), the date and time widgets' widths
