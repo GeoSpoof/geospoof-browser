@@ -126,7 +126,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 1 | Browser-written text stays English | language on | measured | **fixed 2026-12-28** for the `.properties` strings, the date and time widgets and the Fluent strings (XSLT error, XML pretty-print) (B9, E8, E12, E13; measured at Tokyo and Paris) |
 | 2 | Coordinates have only the configured digits | all | measured | **fixed 2026-12-28** (engine module natural positions) |
 | 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **fixed 2026-12-30** for the 37 country locales in languages Firefox isn't localized in (`sw-KE` as the `en-GB` build with Swahili added, `Intl` `en-KE`; measured at Nairobi and Manila), see below |
-| 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended) |
+| 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended); **fixed 2026-12-30** for a service worker's update check, on an imported script's redirect hop (E7; measured in Mozilla's harness and by `runtime-switch`), see below |
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | medium |
 | 6 | The first position arrives at once | all | measured against the network provider | small, needs a measurement first |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
@@ -316,6 +316,15 @@ leak suite measures all of it (`worker-other-`, `shared-worker-other-`, `worker-
 from reading: the redirect hop of a script a service worker imports, when the browser fetches it
 again during an update check; and WebTransport, from pages as well as workers (gap 12, fixed
 2026-12-30 by E15).
+
+**Round five (2026-12-30): the update-check redirect is measured and fixed** (`docs/decisions.md`,
+"A service worker's update check sends the override on an imported script's redirect hops (E7)").
+Measured before the fix: in Mozilla's harness, with policy languages `fr-FR,fr`, the update check's
+request for the imported script sent `fr-FR,fr;q=0.9` and its redirect hop `en-US,en;q=0.9`; in the
+leak suite at Paris the redirect hop sent `en-US,en;q=0.9` (`runtime-switch`, 19:10:27Z). E7 now
+makes `CompareNetwork` a redirect sink that sets the same header on each hop and still allows every
+redirect; both hops send the override in the harness and in the leak suite (19:18:15Z; leak-matrix
+entry `sw-update-redirect-accept-language`). E7 grew by 38 lines of code, to 352.
 
 ### 5. Default speech voice stays the computer's (language on)
 

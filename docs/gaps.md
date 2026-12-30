@@ -31,7 +31,6 @@ an unusual server can see.
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
 | [The default speech voice](#the-default-speech-voice-stays-your-macs) | Sites that read voices | Reported Language on | Measured |
-| [A rare request type](#a-rare-request-type-sends-your-real-language) | Sites with service workers | Reported Language on | Read |
 | [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
 | [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
 | [Shared workers with path filters](#a-shared-worker-keeps-the-first-tabs-setting) | That site | Rare setups | Read |
@@ -116,16 +115,6 @@ shown it yet. **Inferred** means we worked it out from other results.
   language. It is a weak signal: a real Japanese Firefox on an English Mac shows the same mismatch.
 - **What you can do:** set Reported Language to **Off (use real)** if this matters to you.
 - **How we know:** measured, Tokyo against Mozilla's Japanese Firefox (2026-12-27).
-
-### A rare request type sends your real language
-
-- **What differs:** with Reported Language on, one kind of request most likely sends your real
-  language instead of the reported one: a redirect while a service worker's imported script is
-  re-checked for updates.
-- **When it matters:** only to a site that redirects a service-worker script and reads the header.
-  Pages can't see it; the site's server can.
-- **What you can do:** nothing yet.
-- **How we know:** read in Firefox's source code; not measured yet.
 
 ### Searches carry no partner code
 

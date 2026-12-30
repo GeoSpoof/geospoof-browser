@@ -181,6 +181,8 @@ export async function run(ctx) {
     surfaces["shared-worker-other-accept-language"] = otherStatus(last.sharedWorkerOther, OTHER, "shared worker started at load");
     const scripts = JSON.parse(await bidi.evaluate(tabB, "window.workerScripts().then(JSON.stringify)", { timeoutMs: 40000 }));
     surfaces["worker-script-accept-language"] = otherStatus(scripts, ["shared", "nested", "serviceWorker"], "script requests of a new shared worker, a nested worker and a new service worker");
+    const swUpdate = JSON.parse(await bidi.evaluate(tabB, "window.swUpdateImport().then(JSON.stringify)", { timeoutMs: 40000 }));
+    surfaces["sw-update-redirect-accept-language"] = otherStatus(swUpdate, ["updateRequest", "redirectHop"], "a service worker's imported script fetched again by registration.update(), and its redirect hop");
     surfaces["worker-redirect-accept-language"] = otherStatus(last.earlyWorkerOther, ["xhrRedirect", "importScriptsRedirect", "eventSourceRedirect"], "dedicated worker started at load, after a redirect hop");
     const preflights = last.workerOther?.error || last.sharedWorkerOther?.error ? { error: last.workerOther?.error ?? last.sharedWorkerOther?.error } : {
       dedicatedFetch: last.workerOther?.fetchPreflight, dedicatedXhr: last.workerOther?.xhrPreflight,

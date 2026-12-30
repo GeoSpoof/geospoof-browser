@@ -1711,6 +1711,35 @@ Browsing: the options").
   gives every request one list (read, `HttpBaseChannel::Init`).
 - **Evidence:** measured: real without E15 (2026-12-30 17:45:10Z, 0 of 6); spoofed with it
   (18:02:27Z, 6 of 6).
+## 2026-12-30: A service worker's update check sends the override on an imported script's redirect hops (E7)
+- **Decision:** E7 grows rather than a new patch, since it is the same concern (a worker's requests
+  with no `BrowsingContext`). When the emulation policy gives a service worker's principal languages,
+  `CompareNetwork` (`ServiceWorkerScriptCache.cpp`, the parent's fetch of each script during an update
+  check) becomes its channel's notification callbacks. It answers only `nsIChannelEventSink`, sets
+  the same `Accept-Language` on each redirect hop and allows every redirect, as the channel with no
+  callbacks did. The main script keeps `SetRedirectionLimit(0)`. With no languages from the policy,
+  nothing changes.
+- **Reason:** E7 set the header only on the first request, and a redirect hop is a new channel that
+  gets the real list from `HttpBaseChannel::Init` (`docs/gap-audit.md` rank 4, read). The site's
+  server sees it with no script. Stock Firefox sends the same list on every hop.
+- **Evidence:** a new task in `browser_geospoof_sw_script_accept_language.js` (a worker importing a
+  script through a 302, then `registration.update()`, policy languages `fr-FR,fr`) failed before:
+  the first request sent `fr-FR,fr;q=0.9` and the redirect hop `en-US,en;q=0.9` (5 passed, 1 failed).
+  With the sink both hops send `fr-FR,fr;q=0.9` (6 of 6). E7's worker test still passes (115 of 115).
+  The leak suite's `runtime-switch` (next entry) measured partial before (2026-12-30 19:10:27Z) and
+  spoofed after (19:18:15Z). E7 is now 352 lines of code (it was 314), under the 400 limit, and the
+  engine total is 1,492, under the 1,500 budget.
+## 2026-12-30: A new leak-matrix entry: sw-update-redirect-accept-language
+- **Decision:** `sw-update-redirect-accept-language`, measured by `runtime-switch` at Paris: the page
+  registers a service worker whose script imports `/sw-update-hop` (a 302 to `/sw-update-import.js`),
+  waits until it is active, then calls `registration.update()`. The main script's bytes change on
+  every fetch. The server logs the `Accept-Language` of the update check's request for the import
+  and of its redirect hop; both must be the page's list.
+- **Reason:** the gap is server-visible and was only read; this measures it in the built browser.
+  The install-time requests come from the worker itself (E7's `ScriptLoader` sink) and are cleared
+  before the update, so the entry covers only the parent's update-check fetch.
+- **Evidence:** measured: partial without the sink (2026-12-30 19:10:27Z: the request spoofed, the
+  redirect hop `en-US,en;q=0.9`); spoofed with it (19:18:15Z).
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

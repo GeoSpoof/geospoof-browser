@@ -17,8 +17,10 @@ Why: a worker's requests have no BrowsingContext, so their Accept-Language
  redirect), WebSocket (a PWebSocket AsyncOpen argument, set again on a
  redirect), the script of a shared or nested worker, and a service worker's
  script fetched by the parent (the languages nsIEmulationPolicy gives a
- worker of its principal). The CORS preflight of a worker's fetch() or
- XMLHttpRequest is a new channel the request's headers don't reach: the
+ worker of its principal), with the scripts it imports when an update check
+ fetches them again (a redirect sink on CompareNetwork sets it on each hop and
+ allows every redirect, as no sink did). The CORS preflight of a worker's
+ fetch() or XMLHttpRequest is a new channel the request's headers don't reach: the
  override is also kept as a channel property (sent to the parent in
  CorsPreflightArgs) and nsCORSListenerProxy::StartCORSPreflight sends it,
  never a header the page set, as a document's preflight does.
@@ -28,7 +30,7 @@ Tests: dom/workers/test/browser_geospoof_worker_accept_language.js,
 Leak-matrix: worker-accept-language, dedicated-worker-accept-language,
  worker-other-accept-language, shared-worker-other-accept-language,
  worker-redirect-accept-language, worker-script-accept-language,
- worker-preflight-accept-language
+ worker-preflight-accept-language, sw-update-redirect-accept-language
 ---
  dom/base/EventSource.cpp                      |  14 +
  dom/fetch/Fetch.cpp                           |  12 +-
@@ -39,9 +41,10 @@ Leak-matrix: worker-accept-language, dedicated-worker-accept-language,
  dom/fetch/FetchService.cpp                    |   1 +
  dom/fetch/FetchService.h                      |   1 +
  dom/fetch/PFetch.ipdl                         |   2 +
- .../ServiceWorkerScriptCache.cpp              |  20 ++
- dom/serviceworkers/test/browser.toml          |   3 +
- ...wser_geospoof_sw_script_accept_language.js |  71 ++++
+ .../ServiceWorkerScriptCache.cpp              |  58 +++-
+ dom/serviceworkers/test/browser.toml          |   7 +
+ ...wser_geospoof_sw_script_accept_language.js | 136 ++++++++
+ .../test/file_geospoof_sw_update.sjs          |  49 +++
  dom/websocket/WebSocket.cpp                   |   8 +
  dom/workers/ScriptLoader.cpp                  |  78 ++++-
  dom/workers/ScriptLoader.h                    |   5 +-
@@ -66,8 +69,9 @@ Leak-matrix: worker-accept-language, dedicated-worker-accept-language,
  .../websocket/WebSocketChannelChild.cpp       |   2 +-
  .../websocket/WebSocketChannelParent.cpp      |   7 +-
  .../websocket/WebSocketChannelParent.h        |   3 +-
- 36 files changed, 776 insertions(+), 16 deletions(-)
+ 37 files changed, 930 insertions(+), 18 deletions(-)
  create mode 100644 dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js
+ create mode 100644 dom/serviceworkers/test/file_geospoof_sw_update.sjs
  create mode 100644 dom/workers/test/browser_geospoof_worker_accept_language.js
  create mode 100644 dom/workers/test/file_geospoof_accept_language_wsh.py
  create mode 100644 dom/workers/test/file_geospoof_worker_requests.sjs
@@ -278,21 +282,81 @@ index d21af16..06ba796 100644
  
  protocol PFetch {
 diff --git a/dom/serviceworkers/ServiceWorkerScriptCache.cpp b/dom/serviceworkers/ServiceWorkerScriptCache.cpp
-index b7d4b3e..183dcce 100644
+index b7d4b3e..f67e50e 100644
 --- a/dom/serviceworkers/ServiceWorkerScriptCache.cpp
 +++ b/dom/serviceworkers/ServiceWorkerScriptCache.cpp
-@@ -22,8 +22,10 @@
+@@ -22,8 +22,12 @@
  #include "mozilla/ipc/BackgroundUtils.h"
  #include "mozilla/ipc/PBackgroundSharedTypes.h"
  #include "mozilla/net/CookieJarSettings.h"
 +#include "mozilla/net/rust_helper.h"
  #include "nsContentUtils.h"
++#include "nsIAsyncVerifyRedirectCallback.h"
  #include "nsICacheInfoChannel.h"
++#include "nsIChannelEventSink.h"
 +#include "nsIEmulationPolicy.h"
  #include "nsIHttpChannel.h"
  #include "nsIInputStreamPump.h"
  #include "nsIPrincipal.h"
-@@ -722,6 +724,24 @@ nsresult CompareNetwork::Initialize(nsIPrincipal* aPrincipal,
+@@ -89,11 +93,15 @@ class CompareCache;
+ // with an existing cache if provided, and report to CompareManager via calling
+ // ComparisonFinished().
+ class CompareNetwork final : public nsIStreamLoaderObserver,
+-                             public nsIRequestObserver {
++                             public nsIRequestObserver,
++                             public nsIChannelEventSink,
++                             public nsIInterfaceRequestor {
+  public:
+   NS_DECL_ISUPPORTS
+   NS_DECL_NSISTREAMLOADEROBSERVER
+   NS_DECL_NSIREQUESTOBSERVER
++  NS_DECL_NSICHANNELEVENTSINK
++  NS_DECL_NSIINTERFACEREQUESTOR
+ 
+   CompareNetwork(CompareManager* aManager,
+                  ServiceWorkerRegistrationInfo* aRegistration,
+@@ -168,6 +176,7 @@ class CompareNetwork final : public nsIStreamLoaderObserver,
+   nsTArray<NotNull<RefPtr<nsIURI>>> mURLList;
+ 
+   nsCString mMaxScope;
++  nsCString mAcceptLanguage;
+   nsLoadFlags mLoadFlags;
+ 
+   enum {
+@@ -185,7 +194,31 @@ class CompareNetwork final : public nsIStreamLoaderObserver,
+   bool mIsFromCache;
+ };
+ 
+-NS_IMPL_ISUPPORTS(CompareNetwork, nsIStreamLoaderObserver, nsIRequestObserver)
++NS_IMPL_ISUPPORTS(CompareNetwork, nsIStreamLoaderObserver, nsIRequestObserver,
++                  nsIChannelEventSink, nsIInterfaceRequestor)
++
++// Set as the channel's callbacks only when a policy gives the script an
++// Accept-Language, so each redirect hop sends it too. Every redirect is
++// allowed and no other interface is given, as with no callbacks.
++NS_IMETHODIMP
++CompareNetwork::AsyncOnChannelRedirect(
++    nsIChannel* aOldChannel, nsIChannel* aNewChannel, uint32_t aFlags,
++    nsIAsyncVerifyRedirectCallback* aCallback) {
++  if (nsCOMPtr<nsIHttpChannel> http = do_QueryInterface(aNewChannel)) {
++    (void)http->SetRequestHeader("Accept-Language"_ns, mAcceptLanguage, false);
++  }
++  aCallback->OnRedirectVerifyCallback(NS_OK);
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++CompareNetwork::GetInterface(const nsIID& aIID, void** aResult) {
++  if (aIID.Equals(NS_GET_IID(nsIChannelEventSink))) {
++    return QueryInterface(aIID, aResult);
++  }
++  *aResult = nullptr;
++  return NS_NOINTERFACE;
++}
+ 
+ // This class gets a cached Response from the CacheStorage and then it calls
+ // CacheFinish() in the CompareNetwork.
+@@ -722,6 +755,27 @@ nsresult CompareNetwork::Initialize(nsIPrincipal* aPrincipal,
      rv = httpChannel->SetRequestHeader("Service-Worker"_ns, "script"_ns,
                                         /* merge */ false);
      MOZ_ASSERT(NS_SUCCEEDED(rv));
@@ -313,30 +377,37 @@ index b7d4b3e..183dcce 100644
 +        !acceptLanguage.IsEmpty()) {
 +      (void)httpChannel->SetRequestHeader("Accept-Language"_ns,
 +                                          acceptLanguage, false);
++      mAcceptLanguage = acceptLanguage;
++      rv = mChannel->SetNotificationCallbacks(this);
++      NS_ENSURE_SUCCESS(rv, rv);
 +    }
    }
  
    nsCOMPtr<nsIStreamLoader> loader;
 diff --git a/dom/serviceworkers/test/browser.toml b/dom/serviceworkers/test/browser.toml
-index 13371d2..533a09a 100644
+index 13371d2..71249ff 100644
 --- a/dom/serviceworkers/test/browser.toml
 +++ b/dom/serviceworkers/test/browser.toml
-@@ -5,6 +5,9 @@ dupe-manifest = true
+@@ -5,6 +5,13 @@ dupe-manifest = true
  ["browser_geospoof_sw_overrides.js"]
  support-files = ["empty.html", "file_geospoof_sw.js"]
  
 +["browser_geospoof_sw_script_accept_language.js"]
-+support-files = ["empty.html", "!/dom/workers/test/file_geospoof_worker_requests.sjs"]
++support-files = [
++  "empty.html",
++  "file_geospoof_sw_update.sjs",
++  "!/dom/workers/test/file_geospoof_worker_requests.sjs",
++]
 +
  ["browser_sw_lifetime_extension.js"]
  
  ["include:browser-common.toml"]
 diff --git a/dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js b/dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js
 new file mode 100644
-index 0000000..dfbe9db
+index 0000000..6ae73c7
 --- /dev/null
 +++ b/dom/serviceworkers/test/browser_geospoof_sw_script_accept_language.js
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,136 @@
 +/* Any copyright is dedicated to the Public Domain.
 +   http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -344,7 +415,8 @@ index 0000000..dfbe9db
 +
 +// A service worker's script is fetched by the parent with no BrowsingContext,
 +// so its Accept-Language comes from the languages an nsIEmulationPolicy service
-+// gives a worker of that principal.
++// gives a worker of that principal. So do the scripts it imports when an
++// update check fetches them again, on every redirect hop.
 +
 +const { MockRegistrar } = ChromeUtils.importESModule(
 +  "resource://testing-common/MockRegistrar.sys.mjs"
@@ -353,6 +425,8 @@ index 0000000..dfbe9db
 +const PAGE = "https://example.com/browser/dom/serviceworkers/test/empty.html";
 +const DIR = "https://example.com/browser/dom/workers/test/";
 +const SCRIPT = `${DIR}file_geospoof_worker_requests.sjs`;
++const SW_DIR = "https://example.com/browser/dom/serviceworkers/test/";
++const UPDATE = `${SW_DIR}file_geospoof_sw_update.sjs`;
 +
 +let languages = "fr-FR,fr";
 +const policy = {
@@ -408,6 +482,123 @@ index 0000000..dfbe9db
 +    MockRegistrar.unregister(cid);
 +  }
 +});
++
++add_task(async function test_update_check_import_redirect_accept_language() {
++  await SpecialPowers.pushPrefEnv({
++    set: [
++      ["dom.serviceWorkers.enabled", true],
++      ["dom.serviceWorkers.testing.enabled", true],
++    ],
++  });
++  languages = "fr-FR,fr";
++  const cid = MockRegistrar.register("@geospoof.com/emulation-policy;1", policy);
++  try {
++    await BrowserTestUtils.withNewTab(PAGE, async browser => {
++      const hops = await SpecialPowers.spawn(
++        browser,
++        [UPDATE, SW_DIR],
++        async (sjs, dir) => {
++          const key = String(Math.random()).slice(2);
++          const read = async () =>
++            (await content.fetch(`${sjs}?mode=read&key=${key}`)).json();
++          const reg = await content.navigator.serviceWorker.register(
++            `${sjs}?mode=main&key=${key}`,
++            { scope: `${dir}geospoof-sw-update-${key}/` }
++          );
++          const worker = reg.installing || reg.waiting || reg.active;
++          await new Promise(resolve => {
++            if (worker.state === "activated") {
++              resolve();
++            }
++            worker.addEventListener("statechange", () => {
++              if (worker.state === "activated") {
++                resolve();
++              }
++            });
++          });
++          await read();
++          // The main script's bytes change on every fetch, so this is an
++          // update; the imported script is fetched again to compare it.
++          await reg.update();
++          const log = await read();
++          await reg.unregister();
++          return log;
++        }
++      );
++      info(`update check hops: ${JSON.stringify(hops)}`);
++      for (const mode of ["redirect", "final"]) {
++        ok(
++          hops.some(h => h.mode === mode),
++          `the update check fetched the import's ${mode} hop`
++        );
++      }
++      for (const hop of hops) {
++        is(
++          hop.al,
++          "fr-FR,fr;q=0.9",
++          `the import's ${hop.mode} hop sends the policy's languages`
++        );
++      }
++    });
++  } finally {
++    MockRegistrar.unregister(cid);
++  }
++});
+diff --git a/dom/serviceworkers/test/file_geospoof_sw_update.sjs b/dom/serviceworkers/test/file_geospoof_sw_update.sjs
+new file mode 100644
+index 0000000..a68e733
+--- /dev/null
++++ b/dom/serviceworkers/test/file_geospoof_sw_update.sjs
+@@ -0,0 +1,49 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++// A service worker that imports a script through a redirect, for its update
++// check. ?mode=main&key=<k>: the worker's script, different on every request,
++// importing ?mode=redirect; redirect: a 302 to ?mode=final; final: the
++// imported script. Each redirect and final request's Accept-Language is kept
++// under <k>; ?mode=read&key=<k> returns them as [{mode, al}] and clears them.
++function handleRequest(request, response) {
++  const params = new URLSearchParams(request.queryString);
++  const mode = params.get("mode");
++  const key = "geospoof-sw-update-" + params.get("key");
++  const self = "file_geospoof_sw_update.sjs";
++  response.setHeader("Cache-Control", "no-store", false);
++  if (mode === "read") {
++    response.setHeader("Content-Type", "application/json", false);
++    response.write(getSharedState(key) || "[]");
++    setSharedState(key, "[]");
++    return;
++  }
++  if (mode === "main") {
++    const version = Number(getSharedState(key + "-v") || 0) + 1;
++    setSharedState(key + "-v", String(version));
++    response.setHeader("Content-Type", "text/javascript", false);
++    response.write(
++      `// version ${version}\n` +
++        `importScripts("${self}?mode=redirect&key=${params.get("key")}");`
++    );
++    return;
++  }
++  const log = JSON.parse(getSharedState(key) || "[]");
++  log.push({
++    mode,
++    al: request.hasHeader("Accept-Language")
++      ? request.getHeader("Accept-Language")
++      : "",
++  });
++  setSharedState(key, JSON.stringify(log));
++  if (mode === "redirect") {
++    response.setStatusLine(request.httpVersion, 302, "Found");
++    response.setHeader(
++      "Location",
++      `${self}?mode=final&key=${params.get("key")}`,
++      false
++    );
++    return;
++  }
++  response.setHeader("Content-Type", "text/javascript", false);
++  response.write("self.imported = true;");
++}
 diff --git a/dom/websocket/WebSocket.cpp b/dom/websocket/WebSocket.cpp
 index 0d0a16d..3482721 100644
 --- a/dom/websocket/WebSocket.cpp

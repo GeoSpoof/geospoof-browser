@@ -217,6 +217,31 @@ window.workerScripts = async () => {
   }
   return out;
 };
+// A service worker's update check: register /sw-update.js, which imports a script through a
+// redirect (/sw-update-hop), wait until it is active, then call registration.update(). Its main
+// script changes on every fetch, so the check fetches the imported script again; returns the
+// Accept-Language of that request and of its redirect hop, as the server logged them.
+window.swUpdateImport = async () => {
+  const key = String(Math.random()).slice(2);
+  const log = async () => (await fetch("/sw-update-log?key=" + key, { cache: "no-store" })).json();
+  const wait = (p, ms = 15000) => Promise.race([p, new Promise((res, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+  try {
+    const reg = await navigator.serviceWorker.register("/sw-update.js?key=" + key, { scope: "/sw-update-" + key + "/" });
+    const w = reg.installing || reg.waiting || reg.active;
+    await wait(new Promise(res => {
+      if (w.state === "activated") res();
+      w.addEventListener("statechange", () => w.state === "activated" && res());
+    }));
+    await log();
+    await wait(reg.update());
+    const hops = await log();
+    await reg.unregister();
+    const of = mode => hops.find(h => h.mode === mode)?.al ?? "error: no " + mode + " request";
+    return { updateRequest: of("hop"), redirectHop: of("import") };
+  } catch (e) {
+    return { error: String(e) };
+  }
+};
 window.geo = () => new Promise(res => {
   navigator.geolocation.getCurrentPosition(
     p => res({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, ageMs: Date.now() - p.timestamp }),
@@ -717,6 +742,31 @@ export function startServer(port = 0) {
             : kind === "sw" ? `self.addEventListener("message", e => e.source.postMessage(${al}));`
             : `postMessage(${al});`);
         }
+        // swUpdateImport(): a service worker importing a script through a redirect, its main
+        // script different on every fetch; the imported script's requests are logged by key.
+        case "/sw-update.js": {
+          const key = u.searchParams.get("key");
+          const n = (server.swUpdates.get(key + "-v") ?? 0) + 1;
+          server.swUpdates.set(key + "-v", n);
+          return send("text/javascript", `// version ${n}\nimportScripts("/sw-update-hop?key=${encodeURIComponent(key)}");`);
+        }
+        case "/sw-update-hop":
+        case "/sw-update-import.js": {
+          const key = u.searchParams.get("key");
+          const mode = u.pathname === "/sw-update-hop" ? "hop" : "import";
+          server.swUpdates.set(key, [...(server.swUpdates.get(key) ?? []), { mode, al: req.headers["accept-language"] || null }]);
+          if (mode === "hop") {
+            res.writeHead(302, { location: "/sw-update-import.js?key=" + encodeURIComponent(key), "cache-control": "no-store" });
+            return res.end();
+          }
+          return send("text/javascript", "self.imported = true;");
+        }
+        case "/sw-update-log": {
+          const key = u.searchParams.get("key");
+          const hops = server.swUpdates.get(key) ?? [];
+          server.swUpdates.set(key, []);
+          return send("application/json", JSON.stringify(hops));
+        }
         case "/nest.js":
           return send("text/javascript", `const w = new Worker("/al-script.js?kind=worker&r=" + Math.random()); w.onmessage = e => postMessage(e.data);`);
         case "/preflight": {
@@ -785,6 +835,8 @@ export function startServer(port = 0) {
     server.requests = [];
     /** /preflight: the Accept-Language each OPTIONS request carried, by query string. */
     server.preflights = new Map();
+    /** /sw-update*: the imported script's requests and the main script's version, by key. */
+    server.swUpdates = new Map();
     // A minimal WebSocket endpoint: the handshake, then one text frame holding the request's
     // Accept-Language (JSON), for the worker's otherRequests().
     server.on("upgrade", (req, socket) => {
