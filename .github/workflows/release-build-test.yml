@@ -38,7 +38,10 @@ jobs:
           ls /Applications | grep -i xcode
           # The image's rustc is Homebrew's rustup shim, which configure can't unwrap ("rustup which
           # rustc" ran rustc, run 52652019882). Put the toolchain's own binaries first.
-          toolchain=$(dirname "$(rustup which rustc)")
+          # Pinned to the version the release builds on the maintainer's Mac: ESR doesn't promise to
+          # build with Rust releases newer than itself.
+          rustup toolchain install 1.93.1 --profile minimal
+          toolchain=$(dirname "$(rustup which --toolchain 1.93.1 rustc)")
           echo "$toolchain" >> "$GITHUB_PATH"
           "$toolchain/rustc" --version; sysctl -n hw.ncpu hw.memsize
           # Fail now rather than hours in: GitHub only promises 14 GB, the image leaves about 96.
