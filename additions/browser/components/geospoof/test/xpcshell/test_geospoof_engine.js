@@ -269,7 +269,11 @@ add_task(async function test_emulation_policy_service() {
 // (Services.locale.defaultAcceptLanguagesFor, engine patch E9), and the identity's first tag stays
 // the Intl locale ("locale|list" in languageOverride, E6). A regional tag Mozilla doesn't ship
 // gets the list of its build in the same language (docs/decisions.md, 2026-12-28, "Regional tags
-// use a Mozilla build in the same language"). Any other unshipped tag keeps the identity's own list.
+// use a Mozilla build in the same language"). A tag with a region in a language Firefox isn't
+// translated into gets the English (British) build's list, with the language first when Firefox's
+// Languages dialog offers it, and the Intl locale en-<region> (docs/decisions.md, 2026-12-30,
+// "Languages Firefox isn't translated into use the English (British) build with the place's
+// language added"). Any other unshipped tag keeps the identity's own list.
 add_task(async function test_firefox_language_lists() {
   const listOf = locale => Services.locale.defaultAcceptLanguagesFor(locale).split(", ").join(",");
   // [identity languages, the build whose list it gets]: the list is that build's, the locale the tag,
@@ -297,8 +301,15 @@ add_task(async function test_firefox_language_lists() {
     // The app's own strings are en-US's: no strings part.
     [["en-US", "en"], "en-US", "en-US,en", "en-US,en"],
     ...regional,
-    // Not decided: a language Firefox isn't localized in, and a regional tag with no mapping.
-    [["sw-KE", "sw"], "sw-KE", "sw-KE,sw", "sw-KE,sw"],
+    // A language Firefox isn't translated into, with a region: the en-GB build, the language added
+    // first if language.properties has <language>.accept = true (fil has no entry), and the
+    // Accept-Language Firefox writes for that list.
+    [["sw-KE", "sw"], "en-KE", `sw,${listOf("en-GB")}`, `en-KE|sw,${listOf("en-GB")}|en-GB`, "sw,en-GB;q=0.9,en;q=0.8"],
+    [["wo-SN", "wo"], "en-SN", `wo,${listOf("en-GB")}`, `en-SN|wo,${listOf("en-GB")}|en-GB`, "wo,en-GB;q=0.9,en;q=0.8"],
+    [["fil-PH", "fil"], "en-PH", listOf("en-GB"), `en-PH|${listOf("en-GB")}|en-GB`, "en-GB,en;q=0.9"],
+    // Unchanged: a bare tag with no region, and a regional tag whose language Firefox ships (zh-CN,
+    // zh-TW) with no mapping.
+    [["sw"], "sw", "sw", "sw"],
     [["zh-SG", "zh"], "zh-SG", "zh-SG,zh", "zh-SG,zh"],
   ];
   const service = Cc["@geospoof.com/emulation-policy;1"].getService(Ci.nsIEmulationPolicy);
@@ -307,7 +318,7 @@ add_task(async function test_firefox_language_lists() {
     {}
   );
   let revision = 60;
-  for (const [languages, locale, list, override] of cases) {
+  for (const [languages, locale, list, override, acceptLanguage] of cases) {
     const p = goodPolicy(revision++);
     p.identities.main.languages = languages;
     await Engine.setPolicy(p, ADDON);
@@ -317,6 +328,9 @@ add_task(async function test_firefox_language_lists() {
     const identity = Engine.resolve("https://b.test/");
     Assert.equal(identity.languages.join(","), list, `${languages}: the identity's list`);
     Assert.equal(Engine.languageOverrideOf(identity), override, `${languages}: languageOverride`);
+    if (acceptLanguage) {
+      Assert.equal(Engine.acceptLanguageOf(identity.languages), acceptLanguage, `${languages}: Accept-Language`);
+    }
   }
 });
 // Safe Browsing is on exactly when the build has a Google Safe Browsing key (docs/decisions.md,

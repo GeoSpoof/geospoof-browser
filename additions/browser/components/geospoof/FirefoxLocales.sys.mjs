@@ -31,8 +31,9 @@ export const AMERICAS = new Set([
  * The Mozilla build a regional tag Mozilla doesn't ship gets, by tag (`zh-HK`) or by its language
  * (`en`); `es` is resolved by AMERICAS. The maintainer's decision of 2026-12-28 (docs/decisions.md,
  * "Regional tags use a Mozilla build in the same language"; docs/gap-audit.md rank 3): someone in
- * Sydney or Luanda would run the English (British) or Portuguese (Portugal) build. Tags in other
- * languages Firefox isn't localized in, and other unshipped regional tags (zh-SG), are not decided.
+ * Sydney or Luanda would run the English (British) or Portuguese (Portugal) build. A regional tag
+ * in a language Firefox isn't localized in (sw-KE) gets UNLOCALIZED_BASE instead; other unshipped
+ * regional tags in a shipped language (zh-SG) keep the identity's own list.
  */
 export const REGIONAL_FALLBACK = Object.freeze({
   en: "en-GB",
@@ -43,3 +44,11 @@ export const REGIONAL_FALLBACK = Object.freeze({
   "sv-AX": "sv-SE",
   "nb-SJ": "nb-NO",
 });
+/**
+ * The build a regional tag in a language Firefox isn't localized in gets (sw-KE, fil-PH): English
+ * (British), with the place's language added first when Firefox's Languages dialog offers it, and
+ * the Intl locale en-<region>. Decided 2026-12-30 (docs/decisions.md,
+ * "Languages Firefox isn't translated into use the English (British) build with the place's
+ * language added"): an English Firefox on a Mac set to English with that country's region.
+ */
+export const UNLOCALIZED_BASE = "en-GB";

@@ -31,7 +31,6 @@ an unusual server can see.
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
 | [The default speech voice](#the-default-speech-voice-stays-your-macs) | Sites that read voices | Reported Language on | Measured |
-| [Languages Firefox isn't translated into](#languages-firefox-isnt-translated-into) | Every website | Reported Language on, 37 places | Read |
 | [Two rare request types](#two-rare-request-types-send-your-real-language) | Sites with special servers | Reported Language on | Read |
 | [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
 | [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
@@ -118,20 +117,6 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **What you can do:** set Reported Language to **Off (use real)** if this matters to you.
 - **How we know:** measured, Tokyo against Mozilla's Japanese Firefox (2026-12-27).
 
-### Languages Firefox isn't translated into
-
-- **What differs:** with Reported Language set to **Match my location**, most places get the language
-  list Mozilla's Firefox sends in that language. 37 of the 247 countries the extension knows speak a
-  language Firefox isn't translated into, such as Swahili (Kenya, Tanzania, Uganda), Amharic
-  (Ethiopia), Filipino, Mongolian and Maltese. There the browser sends the place's own language tag
-  (for example `sw-KE, sw`), which no Firefox sends.
-- **When it matters:** on every website, because the language list goes with each request. Only for
-  those 37 places.
-- **What you can do:** set Reported Language to **Off (use real)**, or choose a language Firefox is
-  available in, such as English.
-- **How we know:** read in the code and counted (2026-12-28). What people there really use is
-  inferred (most likely an English Firefox); we haven't decided on a fix.
-
 ### Two rare request types send your real language
 
 - **What differs:** with Reported Language on, two kinds of request most likely send your real
@@ -191,8 +176,9 @@ A difference could hide in any of these. We list them so you know where our test
 - **Fingerprinting sites on the current build:** CreepJS, TorZillaPrint and
   [geospoof.com/test](https://geospoof.com/test) were last run on 2026-12-27, before most fixes, and
   always under test automation.
-- **Most languages and places:** language tests cover Tokyo, Paris and seven regional places (Sydney,
-  Bogotá, Malabo, Luanda, Hong Kong, Mariehamn, Longyearbyen). Right-to-left languages and the other
+- **Most languages and places:** language tests cover Tokyo, Paris, seven regional places (Sydney,
+  Bogotá, Malabo, Luanda, Hong Kong, Mariehamn, Longyearbyen) and two places in languages Firefox
+  isn't translated into (Nairobi, Manila). Right-to-left languages and the other
   translations aren't tested. In the regional places, the date and number format follows the place
   (`en-AU` in Sydney), as we expect on a Mac set up there; that is inferred, not measured.
 - **A Mac set up in another language**, with that language's voices and fonts installed.

@@ -23,6 +23,9 @@ export const PLACES = {
   hongKong: { lat: 22.3193, lon: 114.1694, tz: "Asia/Hong_Kong", name: { city: "Hong Kong", country: "Hong Kong", displayName: "Hong Kong" } },
   mariehamn: { lat: 60.0973, lon: 19.9348, tz: "Europe/Mariehamn", name: { city: "Mariehamn", country: "Åland Islands", displayName: "Mariehamn, Åland Islands" } },
   longyearbyen: { lat: 78.2232, lon: 15.6267, tz: "Arctic/Longyearbyen", name: { city: "Longyearbyen", country: "Svalbard and Jan Mayen", displayName: "Longyearbyen, Svalbard and Jan Mayen" } },
+  // regional-language-parity: places whose country's language Firefox isn't translated into.
+  nairobi: { lat: -1.2921, lon: 36.8219, tz: "Africa/Nairobi", name: { city: "Nairobi", country: "Kenya", displayName: "Nairobi, Kenya" } },
+  manila: { lat: 14.5995, lon: 120.9842, tz: "Asia/Manila", name: { city: "Manila", country: "Philippines", displayName: "Manila, Philippines" } },
 };
 
 /** The references live in the work dir (scripts/lib.sh's GSB_WORK), outside the repo. */

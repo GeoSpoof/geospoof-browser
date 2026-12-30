@@ -133,6 +133,14 @@
       "fixedBy": "engine module (FirefoxLocales.sys.mjs REGIONAL_FALLBACK, firefoxLocaleFor)"
     },
     {
+      "id": "language-list-unlocalized",
+      "surface": "The language list for a place whose language Firefox isn't translated into: navigator.language, navigator.languages in a page with no lang attribute and in a dedicated worker, and the Accept-Language of the navigation and of a fetch() from each, at Nairobi (sw-KE) and Manila (fil-PH) with the language \"match\", compared with Mozilla's Firefox ESR 153.9.0 en-GB (scripts/fetch-references.sh) launched with TZ, the Mac's language English and its region the place's (-AppleLanguages '(en-KE)' -AppleLocale en_KE, and en-PH), and for Nairobi Swahili added in Settings > Language (intl.accept_languages \"sw,en-gb,en\", as that dialog writes it). 'spoofed' means every list field equals the reference's in both places. The Intl locale is compared and reported in the value but is not part of the surface (docs/decisions.md)",
+      "expected": "spoofed",
+      "evidence": "measured by regional-language-parity on GeoSpoof Browser 153.9.0esr (the development objdir build, build id 20261229131430, engine module read from the work tree) with the engine module's unlocalized-language rule (UNLOCALIZED_BASE, withFirefoxLanguages), 2026-12-30 16:32:42Z, 90/90 cases: the 7 list fields equal the reference's in both places: sw-KE [\"sw\",\"en-GB\",\"en\"] with Accept-Language sw,en-GB;q=0.9,en;q=0.8, fil-PH [\"en-GB\",\"en\"] with en-GB,en;q=0.9, for the navigation and both fetch() calls; language-list-regional-fallback still spoofed in the same run. Intl differs in both (not part of the surface): the reference pages report en-US (-AppleLocale reaches only the parent process), GeoSpoof Browser en-KE and en-PH. Before: known-gap (the same build without the rule, 2026-12-30 16:30:01Z, 76/90 cases: all 14 list fields differed, e.g. [\"sw-KE\",\"sw\"] and sw-KE,sw;q=0.9 against [\"sw\",\"en-GB\",\"en\"], [\"fil-PH\",\"fil\"] against [\"en-GB\",\"en\"]; Intl sw-KE, fil-PH). Before: new entry. docs/decisions.md, \"Languages Firefox isn't translated into use the English (British) build with the place's language added\"",
+      "test": "regional-language-parity",
+      "fixedBy": "engine module (FirefoxLocales.sys.mjs UNLOCALIZED_BASE, GeoSpoofEngine.sys.mjs withFirefoxLanguages)"
+    },
+    {
       "id": "worker-accept-language",
       "surface": "Accept-Language on shared- and service-worker requests",
       "expected": "spoofed",

@@ -125,7 +125,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | --- | --- | --- | --- | --- |
 | 1 | Browser-written text stays English | language on | measured | **fixed 2026-12-28** for the `.properties` strings, the date and time widgets and the Fluent strings (XSLT error, XML pretty-print) (B9, E8, E12, E13; measured at Tokyo and Paris) |
 | 2 | Coordinates have only the configured digits | all | measured | **fixed 2026-12-28** (engine module natural positions) |
-| 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **open and undecided** for 37 of 247 country locales in languages Firefox isn't localized in (`sw-KE`, `am-ET` and others), see below |
+| 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **fixed 2026-12-30** for the 37 country locales in languages Firefox isn't localized in (`sw-KE` as the `en-GB` build with Swahili added, `Intl` `en-KE`; measured at Nairobi and Manila), see below |
 | 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended) |
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | medium |
 | 6 | The first position arrives at once | all | measured against the network provider | small, needs a measurement first |
@@ -282,6 +282,18 @@ list of Mozilla's build in the same language, and 37 are unchanged.
   `mt-MT`. The identity's own list stays (`["sw-KE","sw"]`, which no Firefox build sends). A person
   there runs some other localization, most likely `en-US` (inferred). Any other unshipped regional
   tag (`zh-SG`, say; the extension gives Singapore `en-SG`) also keeps its own list.
+- **Round five (2026-12-30): the 37 are fixed** (`docs/decisions.md`, "Languages Firefox isn't
+  translated into use the English (British) build with the place's language added"). Each gets the
+  `Intl` locale `en-<REGION>` and the `en-GB` build's list, with the place's language first when
+  Firefox's Languages dialog offers it (`.accept = true` in `language.properties`; not for `pap`,
+  `tpi`, `fil`, `pau`, `tkl`, `tvl`, `sn`): Nairobi `en-KE|sw,en-GB,en|en-GB`, Manila
+  `en-PH|en-GB,en|en-GB`. Measured by `regional-language-parity` (`language-list-unlocalized`)
+  against Mozilla's en-GB ESR on a Mac emulated as English with the place's region, Swahili added in
+  Settings ▸ Language for Nairobi: before, all 14 list fields differed (`["sw-KE","sw"]`,
+  `sw-KE,sw;q=0.9` against `["sw","en-GB","en"]`, `sw,en-GB;q=0.9,en;q=0.8`; 76/90 cases,
+  16:30:01Z); after, all equal (90/90, 16:32:42Z). `Intl` is the place's (`en-KE`, `en-PH`), by the
+  same reasoning as the regional tags above (inferred). `zh-SG` and a bare tag such as `sw` are
+  unchanged.
 ### 4. Worker requests send the real `Accept-Language` (language on)
 
 Measured again here: the dedicated worker's `XMLHttpRequest` sent `en-US,en;q=0.9` while its `fetch`
