@@ -134,7 +134,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
 | 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser; real values partly inferred | **fixed 2026-12-28** (with gap 2) |
-| 12 | WebTransport sends the real `Accept-Language` | language on | read, unmeasured | small |
+| 12 | WebTransport sends the real `Accept-Language` | language on | measured | **fixed 2026-12-30** (E15; measured in Mozilla's harness and by `nav-accept-language`) |
 
 ### 1. Browser-written text stays English (language on)
 
@@ -314,7 +314,8 @@ worker's override, never a header the page set (stock doesn't send that on a pre
 leak suite measures all of it (`worker-other-`, `shared-worker-other-`, `worker-redirect-`,
 `worker-script-` and `worker-preflight-accept-language`, all spoofed). Still not covered, inferred
 from reading: the redirect hop of a script a service worker imports, when the browser fetches it
-again during an update check; and WebTransport, from pages as well as workers (gap 12).
+again during an update check; and WebTransport, from pages as well as workers (gap 12, fixed
+2026-12-30 by E15).
 
 ### 5. Default speech voice stays the computer's (language on)
 
@@ -424,6 +425,15 @@ because a site has to run a WebTransport server to see it. Fix: small, about 30â
 override passed with the session's creation, like `WebSocket`'s `AsyncOpen` argument, and set in
 `AsyncConnect`), measurable in Mozilla's harness, which has an HTTP/3 server for the WebTransport
 tests (inferred).
+
+**Round five (2026-12-30): measured and fixed** (`docs/decisions.md`, "WebTransport sends the page's
+or worker's Accept-Language (E15)"). Measured without a WebTransport server: an observer in the parent
+reads the request's header at `http-on-modify-request`. Before E15, a page, a dedicated worker and a
+shared worker set to `ja-JP|ja,en-US,en` all sent `en-US,en;q=0.9` (Mozilla's harness), and the leak
+suite's `nav-accept-language` at Tokyo found 0 of 6 requests with the page's
+`ja,en-US;q=0.9,en;q=0.8` (17:45:10Z). With E15 (an IPC argument as planned, 52 lines of code against
+the 30â€“40 estimated): all three send the override's list, and 6 of 6 in the leak suite (18:02:27Z; leak-matrix entry
+`webtransport-accept-language`).
 ### Passkeys: no macOS platform authenticator (all modes; a signing limit, not a location tell)
 Measured (leak-matrix `webauthn-platform-authenticator`): `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`
 is `false` in GeoSpoof Browser and `true` in stock ESR on the same Mac, while

@@ -205,6 +205,14 @@
       "fixedBy": "engine module rewrite at http-on-modify-request"
     },
     {
+      "id": "webtransport-accept-language",
+      "surface": "Accept-Language on a WebTransport session's request, from a page and from a dedicated worker, at a.test (Tokyo, language \"match\"), read in the parent at http-on-modify-request and compared with the Accept-Language of the page's own navigation (stock Firefox sends every request one list)",
+      "expected": "spoofed",
+      "evidence": "measured by nav-accept-language on GeoSpoof Browser 153.9.0esr (the development objdir build, build id 20261230125829) with engine patch E15, 2026-12-30 18:02:27Z, 8/8 cases: 6/6 WebTransport requests (3 from the page, 3 from a dedicated worker) carried ja,en-US;q=0.9,en;q=0.8, the Accept-Language of the a.test page's navigation; navigation-accept-language still spoofed (60/60) in the same run. Before: real (the same build without E15, build id 20261230121052, 2026-12-30 17:45:10Z, 6/8 cases: 0/6 WebTransport requests, each sent en-US,en;q=0.9). That stock Firefox sends a WebTransport request the same list as the page's other requests is read (HttpBaseChannel::Init gives every channel the intl.accept_languages list when no language override applies), not measured against a reference. docs/decisions.md, \"WebTransport sends the page's or worker's Accept-Language (E15)\"",
+      "test": "nav-accept-language",
+      "fixedBy": "engine patch E15 (engine/0015-webtransport-accept-language)"
+    },
+    {
       "id": "popup-about-blank",
       "surface": "Opener reading Intl in its popup's initial about:blank",
       "expected": "spoofed",

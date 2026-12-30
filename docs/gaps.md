@@ -31,7 +31,7 @@ an unusual server can see.
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
 | [The default speech voice](#the-default-speech-voice-stays-your-macs) | Sites that read voices | Reported Language on | Measured |
-| [Two rare request types](#two-rare-request-types-send-your-real-language) | Sites with special servers | Reported Language on | Read |
+| [A rare request type](#a-rare-request-type-sends-your-real-language) | Sites with service workers | Reported Language on | Read |
 | [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
 | [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
 | [Shared workers with path filters](#a-shared-worker-keeps-the-first-tabs-setting) | That site | Rare setups | Read |
@@ -117,15 +117,13 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **What you can do:** set Reported Language to **Off (use real)** if this matters to you.
 - **How we know:** measured, Tokyo against Mozilla's Japanese Firefox (2026-12-27).
 
-### Two rare request types send your real language
+### A rare request type sends your real language
 
-- **What differs:** with Reported Language on, two kinds of request most likely send your real
-  language instead of the reported one:
-  - a page's or worker's [WebTransport](https://developer.mozilla.org/docs/Web/API/WebTransport)
-    connection;
-  - a redirect while a service worker's imported script is re-checked for updates.
-- **When it matters:** only to a site that runs a WebTransport server, or redirects a service-worker
-  script, and reads the header. Pages can't see it; the site's server can.
+- **What differs:** with Reported Language on, one kind of request most likely sends your real
+  language instead of the reported one: a redirect while a service worker's imported script is
+  re-checked for updates.
+- **When it matters:** only to a site that redirects a service-worker script and reads the header.
+  Pages can't see it; the site's server can.
 - **What you can do:** nothing yet.
 - **How we know:** read in Firefox's source code; not measured yet.
 
