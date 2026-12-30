@@ -1,0 +1,582 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Wed, 30 Dec 2026 16:36:00 -0500
+Subject: [PATCH] [engine] The default speech voice follows the language
+ override
+
+GeoSpoof-Patch: engine/0016-default-speech-voice
+Why: speechSynthesis.getVoices() marked the Mac's default voice (Samantha,
+ en-US) default in a tab spoofing Japanese, where Mozilla's Japanese build
+ on a Mac set to Japanese marks Kyoko (ja-JP), and the French one on a Mac
+ set to French Thomas (fr-FR) (measured: language-parity, 2026-12-30).
+ CreepJS compares the default voice's lang with the Intl locale. macOS
+ picks NSSpeechSynthesizer's default from the process language, so the
+ parent can't ask it for another language; the macOS service now records,
+ for each locale and language its com.apple.voice.compact voices cover (and
+ for "", a language with none), the voice macOS makes default there, by a
+ rule that matched NSSpeechSynthesizer.defaultVoice for 398 language tags
+ on macOS 26. The registry keeps them apart from the stock defaults
+ (nsISynthVoiceRegistry.setLanguageDefaultVoice) and sends them to content
+ with the voices. A voice in a tab with a language override is default when
+ it is the one for the override's locale, else its language and region, its
+ language, or ""; with none, or no override, the stock answer. The order of
+ the voices doesn't change with the language (measured) and is kept. Voice
+ names stay in the build's language (NSVoiceName follows the process's own
+ localization).
+Upstream: none
+Tests: dom/media/webspeech/synth/test/browser_geospoof_default_voice.js
+Leak-matrix: speech-default-voice
+---
+ .../webspeech/synth/SpeechSynthesisVoice.cpp  |  20 ++++
+ .../cocoa/OSXSpeechSynthesizerService.mm      |  48 ++++++++
+ .../webspeech/synth/ipc/PSpeechSynthesis.ipdl |   7 ++
+ .../synth/ipc/SpeechSynthesisChild.cpp        |   8 ++
+ .../synth/ipc/SpeechSynthesisChild.h          |   3 +
+ dom/media/webspeech/synth/moz.build           |   2 +
+ .../webspeech/synth/nsISynthVoiceRegistry.idl |  17 +++
+ .../webspeech/synth/nsSynthVoiceRegistry.cpp  |  80 ++++++++++++-
+ .../webspeech/synth/nsSynthVoiceRegistry.h    |   8 ++
+ dom/media/webspeech/synth/test/browser.toml   |   3 +
+ .../test/browser_geospoof_default_voice.js    | 113 ++++++++++++++++++
+ 11 files changed, 308 insertions(+), 1 deletion(-)
+ create mode 100644 dom/media/webspeech/synth/test/browser.toml
+ create mode 100644 dom/media/webspeech/synth/test/browser_geospoof_default_voice.js
+
+diff --git a/dom/media/webspeech/synth/SpeechSynthesisVoice.cpp b/dom/media/webspeech/synth/SpeechSynthesisVoice.cpp
+index c5aefb6..04704a8 100644
+--- a/dom/media/webspeech/synth/SpeechSynthesisVoice.cpp
++++ b/dom/media/webspeech/synth/SpeechSynthesisVoice.cpp
+@@ -3,6 +3,8 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "SpeechSynthesis.h"
++#include "mozilla/dom/BrowsingContext.h"
++#include "mozilla/dom/LanguageOverride.h"
+ #include "mozilla/dom/SpeechSynthesisVoiceBinding.h"
+ #include "nsSynthVoiceRegistry.h"
+ 
+@@ -58,6 +60,24 @@ bool SpeechSynthesisVoice::LocalService() const {
+ }
+ 
+ bool SpeechSynthesisVoice::Default() const {
++  // A tab with a language override reports the voice the platform makes
++  // default for the override's locale, when the speech service gave one.
++  nsCOMPtr<nsIObserver> synth = do_QueryInterface(mParent);
++  nsPIDOMWindowInner* window =
++      synth ? static_cast<SpeechSynthesis*>(synth.get())->GetOwnerWindow()
++            : nullptr;
++  BrowsingContext* bc = window ? window->GetBrowsingContext() : nullptr;
++  if (bc && !bc->Top()->GetLanguageOverride().IsEmpty()) {
++    nsAutoString uri;
++    nsSynthVoiceRegistry::GetInstance()->GetLanguageDefaultVoice(
++        NS_ConvertUTF8toUTF16(
++            LanguageOverrideLocale(bc->Top()->GetLanguageOverride())),
++        uri);
++    if (!uri.IsEmpty()) {
++      return mUri == uri;
++    }
++  }
++
+   bool isDefault;
+   DebugOnly<nsresult> rv =
+       nsSynthVoiceRegistry::GetInstance()->IsDefaultVoice(mUri, &isDefault);
+diff --git a/dom/media/webspeech/synth/cocoa/OSXSpeechSynthesizerService.mm b/dom/media/webspeech/synth/cocoa/OSXSpeechSynthesizerService.mm
+index e12ada6..16bc4d1 100644
+--- a/dom/media/webspeech/synth/cocoa/OSXSpeechSynthesizerService.mm
++++ b/dom/media/webspeech/synth/cocoa/OSXSpeechSynthesizerService.mm
+@@ -14,6 +14,7 @@
+ #include "nsIThread.h"
+ #include "nsObjCExceptions.h"
+ #include "nsServiceManagerUtils.h"
++#include "nsTHashMap.h"
+ #include "nsThreadUtils.h"
+ #include "nsXULAppAPI.h"
+ 
+@@ -211,6 +212,8 @@ struct OSXVoice {
+   nsString mName;
+   nsString mLocale;
+   bool mIsDefault;
++  // The language tags (or "") macOS makes this voice the default for.
++  CopyableTArray<nsString> mLanguageDefaults;
+ };
+ 
+ class RegisterVoicesRunnable final : public Runnable {
+@@ -250,6 +253,10 @@ RegisterVoicesRunnable::Run() {
+     if (voice.mIsDefault) {
+       registry->SetDefaultVoice(voice.mUri, true);
+     }
++
++    for (const nsString& lang : voice.mLanguageDefaults) {
++      registry->SetLanguageDefaultVoice(lang, voice.mUri);
++    }
+   }
+ 
+   registry->NotifyVoicesChanged();
+@@ -270,6 +277,45 @@ class EnumVoicesRunnable final : public Runnable {
+   RefPtr<OSXSpeechSynthesizerService> mSpeechService;
+ };
+ 
++// The voice macOS makes default when the Mac's language is a given one
++// (measured for 398 language tags, 2026-12-30): the com.apple.voice.compact
++// voice of that locale; for a language, the one of the region below, else its
++// first by locale; for a language with none, the first of them all by locale.
++static void MarkLanguageDefaults(nsTArray<OSXVoice>& aList) {
++  static const char16_t* const kRegions[][2] = {
++      {u"en", u"en-US"}, {u"en-SG", u"en-GB"}, {u"es", u"es-ES"},
++      {u"fr", u"fr-FR"}, {u"nl", u"nl-NL"},    {u"pt", u"pt-PT"},
++      {u"zh", u"zh-CN"}};
++  nsTHashMap<nsStringHashKey, uint32_t> best;
++  for (uint32_t i = 0; i < aList.Length(); i++) {
++    const nsString& locale = aList[i].mLocale;
++    if (!StringBeginsWith(aList[i].mUri,
++                          u"urn:moz-tts:osx:com.apple.voice.compact."_ns)) {
++      continue;
++    }
++    best.LookupOrInsert(locale, i);
++    int32_t dash = locale.FindChar('-');
++    nsAutoString lang(
++        Substring(locale, 0, dash >= 0 ? uint32_t(dash) : locale.Length()));
++    for (const nsAutoString& key : {lang, nsAutoString()}) {
++      uint32_t known;
++      if (!best.Get(key, &known) ||
++          Compare(aList[known].mLocale, locale) > 0) {
++        best.InsertOrUpdate(key, i);
++      }
++    }
++  }
++  for (const auto& region : kRegions) {
++    uint32_t index;
++    if (best.Get(nsDependentString(region[1]), &index)) {
++      best.InsertOrUpdate(nsDependentString(region[0]), index);
++    }
++  }
++  for (const auto& entry : best) {
++    aList[entry.GetData()].mLanguageDefaults.AppendElement(entry.GetKey());
++  }
++}
++
+ NS_IMETHODIMP
+ EnumVoicesRunnable::Run() {
+   NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
+@@ -305,6 +351,8 @@ EnumVoicesRunnable::Run() {
+     list.AppendElement(item);
+   }
+ 
++  MarkLanguageDefaults(list);
++
+   RefPtr<RegisterVoicesRunnable> runnable =
+       new RegisterVoicesRunnable(mSpeechService, list);
+   NS_DispatchAndSpinEventLoopUntilComplete("EnumVoicesRunnable"_ns,
+diff --git a/dom/media/webspeech/synth/ipc/PSpeechSynthesis.ipdl b/dom/media/webspeech/synth/ipc/PSpeechSynthesis.ipdl
+index 171bf8e..251be2c 100644
+--- a/dom/media/webspeech/synth/ipc/PSpeechSynthesis.ipdl
++++ b/dom/media/webspeech/synth/ipc/PSpeechSynthesis.ipdl
+@@ -16,6 +16,11 @@ struct RemoteVoice {
+   bool queued;
+ };
+ 
++struct LanguageDefaultVoice {
++  nsString lang;
++  nsString voiceURI;
++};
++
+ sync protocol PSpeechSynthesis
+ {
+   manager PContent;
+@@ -28,6 +33,7 @@ child:
+     async VoiceRemoved(nsString aUri);
+ 
+     async SetDefaultVoice(nsString aUri, bool aIsDefault);
++    async SetLanguageDefaultVoice(nsString aLang, nsString aUri);
+ 
+     async IsSpeakingChanged(bool aIsSpeaking);
+ 
+@@ -36,6 +42,7 @@ child:
+     async NotifyVoicesError(nsString aError);
+ 
+     async InitialVoicesAndState(RemoteVoice[] aVoices, nsString[] aDefaults,
++                                LanguageDefaultVoice[] aLanguageDefaults,
+                                 bool aIsSpeaking);
+ 
+ parent:
+diff --git a/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.cpp b/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.cpp
+index 64612a7..200bf25 100644
+--- a/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.cpp
++++ b/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.cpp
+@@ -18,8 +18,10 @@ SpeechSynthesisChild::~SpeechSynthesisChild() {
+ 
+ mozilla::ipc::IPCResult SpeechSynthesisChild::RecvInitialVoicesAndState(
+     nsTArray<RemoteVoice>&& aVoices, nsTArray<nsString>&& aDefaults,
++    nsTArray<LanguageDefaultVoice>&& aLanguageDefaults,
+     const bool& aIsSpeaking) {
+   nsSynthVoiceRegistry::RecvInitialVoicesAndState(aVoices, aDefaults,
++                                                  aLanguageDefaults,
+                                                   aIsSpeaking);
+   return IPC_OK();
+ }
+@@ -42,6 +44,12 @@ mozilla::ipc::IPCResult SpeechSynthesisChild::RecvSetDefaultVoice(
+   return IPC_OK();
+ }
+ 
++mozilla::ipc::IPCResult SpeechSynthesisChild::RecvSetLanguageDefaultVoice(
++    const nsAString& aLang, const nsAString& aUri) {
++  nsSynthVoiceRegistry::RecvSetLanguageDefaultVoice(aLang, aUri);
++  return IPC_OK();
++}
++
+ mozilla::ipc::IPCResult SpeechSynthesisChild::RecvIsSpeakingChanged(
+     const bool& aIsSpeaking) {
+   nsSynthVoiceRegistry::RecvIsSpeakingChanged(aIsSpeaking);
+diff --git a/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.h b/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.h
+index edd22d2..ee2bbc2 100644
+--- a/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.h
++++ b/dom/media/webspeech/synth/ipc/SpeechSynthesisChild.h
+@@ -24,6 +24,7 @@ class SpeechSynthesisChild : public PSpeechSynthesisChild {
+ 
+   mozilla::ipc::IPCResult RecvInitialVoicesAndState(
+       nsTArray<RemoteVoice>&& aVoices, nsTArray<nsString>&& aDefaults,
++      nsTArray<LanguageDefaultVoice>&& aLanguageDefaults,
+       const bool& aIsSpeaking);
+ 
+   mozilla::ipc::IPCResult RecvVoiceAdded(const RemoteVoice& aVoice);
+@@ -32,6 +33,8 @@ class SpeechSynthesisChild : public PSpeechSynthesisChild {
+ 
+   mozilla::ipc::IPCResult RecvSetDefaultVoice(const nsAString& aUri,
+                                               const bool& aIsDefault);
++  mozilla::ipc::IPCResult RecvSetLanguageDefaultVoice(const nsAString& aLang,
++                                                      const nsAString& aUri);
+ 
+   mozilla::ipc::IPCResult RecvIsSpeakingChanged(const bool& aIsSpeaking);
+ 
+diff --git a/dom/media/webspeech/synth/moz.build b/dom/media/webspeech/synth/moz.build
+index e1bf345..6918626 100644
+--- a/dom/media/webspeech/synth/moz.build
++++ b/dom/media/webspeech/synth/moz.build
+@@ -7,6 +7,8 @@ MOCHITEST_MANIFESTS += [
+     "test/startup/mochitest.toml",
+ ]
+ 
++BROWSER_CHROME_MANIFESTS += ["test/browser.toml"]
++
+ XPIDL_MODULE = "dom_webspeechsynth"
+ 
+ XPIDL_SOURCES += ["nsISpeechService.idl", "nsISynthVoiceRegistry.idl"]
+diff --git a/dom/media/webspeech/synth/nsISynthVoiceRegistry.idl b/dom/media/webspeech/synth/nsISynthVoiceRegistry.idl
+index df343bf..27620de 100644
+--- a/dom/media/webspeech/synth/nsISynthVoiceRegistry.idl
++++ b/dom/media/webspeech/synth/nsISynthVoiceRegistry.idl
+@@ -50,6 +50,23 @@ interface nsISynthVoiceRegistry : nsISupports
+    */
+   void setDefaultVoice(in AString aUri, in boolean aIsDefault);
+ 
++  /**
++   * Set the voice the platform makes default when its language is aLang, a
++   * BCP 47 tag ("ja-JP", "fr"), or "" for a language with none of its own. An
++   * empty aUri removes it. A tab with a language override reports this voice
++   * as the default one.
++   *
++   * @param aLang a BCP 47 language tag, or "".
++   * @param aUri  a unique identifier of an existing voice, or "".
++   */
++  void setLanguageDefaultVoice(in AString aLang, in AString aUri);
++
++  /**
++   * The voice set for aLocale, else for its language and region, else for its
++   * language, else for "", else "".
++   */
++  AString getLanguageDefaultVoice(in AString aLocale);
++
+   readonly attribute uint32_t voiceCount;
+ 
+   AString getVoice(in uint32_t aIndex);
+diff --git a/dom/media/webspeech/synth/nsSynthVoiceRegistry.cpp b/dom/media/webspeech/synth/nsSynthVoiceRegistry.cpp
+index 75aaa24..0c4e0c1 100644
+--- a/dom/media/webspeech/synth/nsSynthVoiceRegistry.cpp
++++ b/dom/media/webspeech/synth/nsSynthVoiceRegistry.cpp
+@@ -197,11 +197,19 @@ bool nsSynthVoiceRegistry::SendInitialVoicesAndState(
+     defaults.AppendElement(mDefaultVoices[i]->mUri);
+   }
+ 
+-  return aParent->SendInitialVoicesAndState(voices, defaults, IsSpeaking());
++  nsTArray<LanguageDefaultVoice> languageDefaults;
++  for (const auto& entry : mLanguageDefaultVoices) {
++    languageDefaults.AppendElement(
++        LanguageDefaultVoice(nsString(entry.GetKey()), entry.GetData()));
++  }
++
++  return aParent->SendInitialVoicesAndState(voices, defaults, languageDefaults,
++                                            IsSpeaking());
+ }
+ 
+ void nsSynthVoiceRegistry::RecvInitialVoicesAndState(
+     const nsTArray<RemoteVoice>& aVoices, const nsTArray<nsString>& aDefaults,
++    const nsTArray<LanguageDefaultVoice>& aLanguageDefaults,
+     const bool& aIsSpeaking) {
+   // We really should have a local instance since this is a directed response to
+   // an Init() call.
+@@ -218,6 +226,11 @@ void nsSynthVoiceRegistry::RecvInitialVoicesAndState(
+     gSynthVoiceRegistry->SetDefaultVoice(aDefaults[i], true);
+   }
+ 
++  for (const LanguageDefaultVoice& entry : aLanguageDefaults) {
++    gSynthVoiceRegistry->mLanguageDefaultVoices.InsertOrUpdate(
++        entry.lang(), entry.voiceURI());
++  }
++
+   gSynthVoiceRegistry->mIsSpeaking = aIsSpeaking;
+ 
+   if (aVoices.Length()) {
+@@ -258,6 +271,15 @@ void nsSynthVoiceRegistry::RecvSetDefaultVoice(const nsAString& aUri,
+   gSynthVoiceRegistry->SetDefaultVoice(aUri, aIsDefault);
+ }
+ 
++void nsSynthVoiceRegistry::RecvSetLanguageDefaultVoice(const nsAString& aLang,
++                                                       const nsAString& aUri) {
++  // Without a local instance yet, the initial state will carry it.
++  if (!gSynthVoiceRegistry) {
++    return;
++  }
++  gSynthVoiceRegistry->SetLanguageDefaultVoice(aLang, aUri);
++}
++
+ void nsSynthVoiceRegistry::RecvIsSpeakingChanged(bool aIsSpeaking) {
+   // If we dont have a local instance of the registry yet, we will get the
+   // speaking state on construction.
+@@ -424,6 +446,62 @@ nsSynthVoiceRegistry::SetDefaultVoice(const nsAString& aUri, bool aIsDefault) {
+   return NS_OK;
+ }
+ 
++NS_IMETHODIMP
++nsSynthVoiceRegistry::SetLanguageDefaultVoice(const nsAString& aLang,
++                                              const nsAString& aUri) {
++  if (aUri.IsEmpty()) {
++    mLanguageDefaultVoices.Remove(aLang);
++  } else {
++    mLanguageDefaultVoices.InsertOrUpdate(aLang, nsString(aUri));
++  }
++
++  if (XRE_IsParentProcess()) {
++    nsTArray<SpeechSynthesisParent*> ssplist;
++    GetAllSpeechSynthActors(ssplist);
++    for (uint32_t i = 0; i < ssplist.Length(); ++i) {
++      (void)ssplist[i]->SendSetLanguageDefaultVoice(aLang, aUri);
++    }
++  }
++
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++nsSynthVoiceRegistry::GetLanguageDefaultVoice(const nsAString& aLocale,
++                                              nsAString& aRetval) {
++  // aLocale, its language and region ("zh-TW" for "zh-Hant-TW"), its
++  // language, then "".
++  AutoTArray<nsString, 4> keys;
++  keys.AppendElement(aLocale);
++  nsAutoString lang;
++  uint32_t index = 0;
++  for (const auto& subtag : aLocale.Split(u'-')) {
++    if (index++ == 0) {
++      lang = subtag;
++      continue;
++    }
++    if (index == 2 && subtag.Length() == 4) {
++      continue;  // a script subtag
++    }
++    if (subtag.Length() == 2 || subtag.Length() == 3) {
++      keys.AppendElement(lang + u"-"_ns + subtag);
++    }
++    break;
++  }
++  keys.AppendElement(lang);
++  keys.AppendElement(u""_ns);
++
++  for (const nsString& key : keys) {
++    nsString uri;
++    if (mLanguageDefaultVoices.Get(key, &uri) && mUriVoiceMap.Contains(uri)) {
++      aRetval = uri;
++      return NS_OK;
++    }
++  }
++  aRetval.Truncate();
++  return NS_OK;
++}
++
+ NS_IMETHODIMP
+ nsSynthVoiceRegistry::GetVoiceCount(uint32_t* aRetval) {
+   *aRetval = mVoices.Length();
+diff --git a/dom/media/webspeech/synth/nsSynthVoiceRegistry.h b/dom/media/webspeech/synth/nsSynthVoiceRegistry.h
+index fa2f305..9ceb594 100644
+--- a/dom/media/webspeech/synth/nsSynthVoiceRegistry.h
++++ b/dom/media/webspeech/synth/nsSynthVoiceRegistry.h
+@@ -7,6 +7,7 @@
+ 
+ #include "nsISynthVoiceRegistry.h"
+ #include "nsRefPtrHashtable.h"
++#include "nsTHashMap.h"
+ #include "nsTArray.h"
+ 
+ class nsISpeechService;
+@@ -14,6 +15,7 @@ class nsISpeechService;
+ namespace mozilla::dom {
+ 
+ class RemoteVoice;
++class LanguageDefaultVoice;
+ class SpeechSynthesisUtterance;
+ class SpeechSynthesisChild;
+ class SpeechSynthesisParent;
+@@ -51,6 +53,8 @@ class nsSynthVoiceRegistry final : public nsISynthVoiceRegistry {
+ 
+   static void RecvInitialVoicesAndState(const nsTArray<RemoteVoice>& aVoices,
+                                         const nsTArray<nsString>& aDefaults,
++                                        const nsTArray<LanguageDefaultVoice>&
++                                            aLanguageDefaults,
+                                         const bool& aIsSpeaking);
+ 
+   static void RecvRemoveVoice(const nsAString& aUri);
+@@ -58,6 +62,8 @@ class nsSynthVoiceRegistry final : public nsISynthVoiceRegistry {
+   static void RecvAddVoice(const RemoteVoice& aVoice);
+ 
+   static void RecvSetDefaultVoice(const nsAString& aUri, bool aIsDefault);
++  static void RecvSetLanguageDefaultVoice(const nsAString& aLang,
++                                          const nsAString& aUri);
+ 
+   static void RecvIsSpeakingChanged(bool aIsSpeaking);
+ 
+@@ -84,6 +90,8 @@ class nsSynthVoiceRegistry final : public nsISynthVoiceRegistry {
+   nsTArray<RefPtr<VoiceData>> mDefaultVoices;
+ 
+   nsRefPtrHashtable<nsStringHashKey, VoiceData> mUriVoiceMap;
++  // Language tag (or "") -> the voice the platform makes default for it.
++  nsTHashMap<nsStringHashKey, nsString> mLanguageDefaultVoices;
+ 
+   RefPtr<SpeechSynthesisChild> mSpeechSynthChild;
+ 
+diff --git a/dom/media/webspeech/synth/test/browser.toml b/dom/media/webspeech/synth/test/browser.toml
+new file mode 100644
+index 0000000..11e6c3e
+--- /dev/null
++++ b/dom/media/webspeech/synth/test/browser.toml
+@@ -0,0 +1,3 @@
++[DEFAULT]
++
++["browser_geospoof_default_voice.js"]
+diff --git a/dom/media/webspeech/synth/test/browser_geospoof_default_voice.js b/dom/media/webspeech/synth/test/browser_geospoof_default_voice.js
+new file mode 100644
+index 0000000..7d4f708
+--- /dev/null
++++ b/dom/media/webspeech/synth/test/browser_geospoof_default_voice.js
+@@ -0,0 +1,113 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// A tab with a language override reports, as its one default voice, the voice
++// the speech service says the platform makes default for the override's
++// locale: the locale's own, else its language's, else the one for "" (a
++// language with no voice of its own); with none of those, or no override, the
++// stock default. The fake service's voices (media.webspeech.synth.test) stand
++// in for the platform's, with Bob (en-JM) its stock default.
++
++const URL = "https://example.com/";
++const BOB = "urn:moz-tts:fake:bob";
++const AMY = "urn:moz-tts:fake:amy";
++const CELINE = "urn:moz-tts:fake:celine";
++const ZANETTA = "urn:moz-tts:fake:zanetta";
++
++const registry = Cc["@mozilla.org/synth-voice-registry;1"].getService(
++  Ci.nsISynthVoiceRegistry
++);
++
++function setLanguageDefaults(defaults) {
++  for (const [lang, uri] of Object.entries(defaults)) {
++    registry.setLanguageDefaultVoice(lang, uri);
++  }
++}
++
++// The voices the page marks default, once the page's default is `expected`
++// (the registry's changes reach the content process asynchronously).
++function pageDefaults(browser, expected) {
++  return SpecialPowers.spawn(browser, [expected], async uri => {
++    const defaults = () =>
++      content.speechSynthesis
++        .getVoices()
++        .filter(v => v.default)
++        .map(v => v.voiceURI);
++    await ContentTaskUtils.waitForCondition(
++      () => defaults().includes(uri),
++      `${uri} is a default voice`
++    );
++    return defaults();
++  });
++}
++
++registerCleanupFunction(() => {
++  setLanguageDefaults({ "fr-CA": "", fr: "", "en-GB": "", "": "" });
++});
++
++add_task(async function test_default_voice_follows_override() {
++  await BrowserTestUtils.withNewTab(URL, async browser => {
++    const bc = browser.browsingContext;
++    Assert.deepEqual(await pageDefaults(browser, BOB), [BOB], "stock default");
++
++    // Set while the page's process already has its voices.
++    setLanguageDefaults({ "fr-CA": CELINE, fr: CELINE, "en-GB": AMY });
++    Assert.deepEqual(
++      await pageDefaults(browser, BOB),
++      [BOB],
++      "no override: the stock default"
++    );
++
++    bc.languageOverride = "fr-CA|fr-CA,fr,en-US,en";
++    Assert.deepEqual(
++      await pageDefaults(browser, CELINE),
++      [CELINE],
++      "fr-CA: its own voice, and only it"
++    );
++    bc.languageOverride = "fr-BE|fr-BE,fr,en-US,en";
++    Assert.deepEqual(
++      await pageDefaults(browser, CELINE),
++      [CELINE],
++      "fr-BE: the language's voice"
++    );
++    bc.languageOverride = "en-GB";
++    Assert.deepEqual(await pageDefaults(browser, AMY), [AMY], "en-GB");
++
++    bc.languageOverride = "ja-JP|ja,en-US,en";
++    Assert.deepEqual(
++      await pageDefaults(browser, BOB),
++      [BOB],
++      "ja-JP with no voice set for it or for '': the stock default"
++    );
++    setLanguageDefaults({ "": ZANETTA });
++    Assert.deepEqual(
++      await pageDefaults(browser, ZANETTA),
++      [ZANETTA],
++      "ja-JP: the voice for a language with none of its own"
++    );
++
++    bc.languageOverride = "";
++    Assert.deepEqual(
++      await pageDefaults(browser, BOB),
++      [BOB],
++      "override cleared: the stock default"
++    );
++  });
++});
++
++add_task(async function test_new_process_gets_language_defaults() {
++  setLanguageDefaults({ "fr-CA": CELINE });
++  await BrowserTestUtils.withNewTab(
++    { gBrowser, url: URL, forceNewProcess: true },
++    async browser => {
++      browser.browsingContext.languageOverride = "fr-CA|fr-CA,fr";
++      Assert.deepEqual(
++        await pageDefaults(browser, CELINE),
++        [CELINE],
++        "a new content process gets the language defaults with its voices"
++      );
++    }
++  );
++});

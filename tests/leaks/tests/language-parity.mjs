@@ -22,6 +22,12 @@
 // (ua-widget-locale) and the Fluent strings (browser-strings-fluent). Each surface is spoofed only
 // when both places equal their reference and each reference differs from stock English. The
 // French build's language list and Intl locale are reported in the values, not compared.
+//
+// The default speech voice (docs/gap-audit.md rank 5, speech-default-voice): the name and lang of
+// the voice speechSynthesis.getVoices() marks default, at Tokyo against R1b (R1 launched with the
+// Mac's language and region Japanese, -AppleLanguages '(ja-JP)' -AppleLocale ja_JP, a launch of its
+// own) and at Paris against the French ESR. The voice names (speech-voice-names) are compared the
+// same way: macOS names voices in the language of the build, so they are reported as their own surface.
 import { configure, JA_REFERENCE, launch, PLACES, REFERENCES, STOCK_ESR } from "../lib/session.mjs";
 import fs from "node:fs";
 
@@ -62,6 +68,13 @@ const FLUENT_FIELDS = {
   "XML pretty-print height": r => r.strings?.prettyPrintHeight,
 };
 
+/** The speech voices a new tab gets, as [name, lang, default] (server.mjs window.voices()). */
+export async function readVoices(ctx, bidi, tag) {
+  const port = ctx.server.address().port;
+  const tab = await bidi.newTab();
+  await bidi.navigate(tab, `http://b.test:${port}/probe.html?lp=voices-${tag}`);
+  return JSON.parse(await bidi.evaluate(tab, "window.voices()"));
+}
 /** Open the probe page in a new tab and read window.languages(), plus the navigation's Accept-Language. */
 export async function probe(ctx, bidi, tag) {
   const port = ctx.server.address().port;
@@ -84,11 +97,13 @@ export async function run(ctx) {
     ctx.error("language-parity", "setup", `no Japanese (R1) or French Firefox ESR reference at ${JA_REFERENCE}, ${REFERENCES.fr}; run scripts/fetch-references.sh`);
     return { cases, surfaces, setupFailed: true };
   }
-  let ref, ours, stock, refFr, oursFr;
+  let ref, ours, stock, refFr, oursFr, refJaMac;
+  const voices = {};
   {
     const { browser, bidi } = await launch(ctx, { bin: STOCK_ESR, kind: "stock ESR", env: { TZ: PLACES.tokyo.tz } });
     try {
       stock = await probe(ctx, bidi, "stock");
+      voices.stock = await readVoices(ctx, bidi, "stock");
     } finally {
       await browser.stop();
     }
@@ -102,11 +117,21 @@ export async function run(ctx) {
     }
   }
   {
+    const { browser, bidi } = await launch(ctx, { bin: JA_REFERENCE, kind: "Japanese ESR on a Japanese Mac (R1b)", env: { TZ: PLACES.tokyo.tz }, args: ["-AppleLanguages", "(ja-JP)", "-AppleLocale", "ja_JP"] });
+    try {
+      refJaMac = await probe(ctx, bidi, "r1b");
+      voices.r1b = await readVoices(ctx, bidi, "r1b");
+    } finally {
+      await browser.stop();
+    }
+  }
+  {
     const { browser, bidi } = await launch(ctx);
     try {
       const addon = await configure(ctx, "language-parity", bidi, { main: PLACES.tokyo, locale: { mode: "match" } });
       if (!addon) return { cases, surfaces, setupFailed: true };
       ours = await probe(ctx, bidi, "geospoof");
+      voices.ours = await readVoices(ctx, bidi, "geospoof");
     } finally {
       await browser.stop();
     }
@@ -115,6 +140,7 @@ export async function run(ctx) {
     const { browser, bidi } = await launch(ctx, { bin: REFERENCES.fr, kind: "French ESR", env: { TZ: PLACES.paris.tz }, args: ["-AppleLanguages", "(fr-FR)", "-AppleLocale", "fr_FR"] });
     try {
       refFr = await probe(ctx, bidi, "fr");
+      voices.fr = await readVoices(ctx, bidi, "fr");
     } finally {
       await browser.stop();
     }
@@ -125,6 +151,7 @@ export async function run(ctx) {
       const addon = await configure(ctx, "language-parity", bidi, { main: PLACES.paris, locale: { mode: "match" } });
       if (!addon) return { cases, surfaces, setupFailed: true };
       oursFr = await probe(ctx, bidi, "geospoof-paris");
+      voices.oursFr = await readVoices(ctx, bidi, "geospoof-paris");
     } finally {
       await browser.stop();
     }
@@ -202,6 +229,44 @@ export async function run(ctx) {
   stringsGroup(PROPERTIES_FIELDS, "browser-strings-properties", "page-visible .properties strings");
   stringsGroup(WIDGET_FIELDS, "ua-widget-locale", "date and time widget widths");
   stringsGroup(FLUENT_FIELDS, "browser-strings-fluent", "page-visible Fluent strings");
+  // Gap rank 5: the default voice, and the voice names, at Tokyo against R1b and at Paris against the
+  // French ESR; each reference must differ from stock English, or this Mac can't tell them apart.
+  ctx.log(`language-parity: R1b page ${JSON.stringify(refJaMac?.page)}`);
+  const defaults = list => Array.isArray(list) ? list.filter(v => v[2]).map(v => [v[0], v[1]]) : list;
+  const names = list => Array.isArray(list) ? list.map(v => v[0]) : list;
+  const voicePlaces = [["Tokyo", "R1b", voices.r1b, voices.ours], ["Paris", "the French ESR", voices.fr, voices.oursFr]];
+  check("Every build listed speech voices", Object.values(voices).every(v => Array.isArray(v) && v.length > 0),
+    Object.entries(voices).map(([k, v]) => `${k} ${Array.isArray(v) ? v.length : JSON.stringify(v)}`).join(", "));
+  for (const [place, , , o] of voicePlaces) {
+    check(`${place}: GeoSpoof Browser marks exactly one voice default`, Array.isArray(o) && defaults(o).length === 1, JSON.stringify(defaults(o)));
+  }
+  const voiceSurface = (surface, read, what, show) => {
+    const off = [];
+    let meaningful = true;
+    for (const [place, refName, r, o] of voicePlaces) {
+      const a = JSON.stringify(read(r));
+      const s = JSON.stringify(read(voices.stock));
+      const b = JSON.stringify(read(o));
+      meaningful &&= a !== s;
+      check(`${place}: ${refName} differs from stock English ESR in its ${what} (else this Mac can't tell the languages apart)`, a !== s, `${refName} ${show(r)}, stock ${show(voices.stock)}`);
+      if (a !== b) {
+        off.push(`${place}: ${refName} ${show(r)}, GeoSpoof Browser ${show(o)}`);
+        ctx.log(`language-parity: ${surface}: ${place} differs: ${refName} ${a}, GeoSpoof Browser ${b}`);
+      }
+    }
+    surfaces[surface] = {
+      measured: off.length === 0 && meaningful ? "spoofed" : "known-gap",
+      value: `${off.length === 0
+        ? `equal the references at Tokyo (R1b) and Paris (French ESR): ${voicePlaces.map(([p, , , o]) => `${p} ${show(o)}`).join("; ")}`
+        : `${off.length} of ${voicePlaces.length} place(s) differ: ${off.join("; ")}`}; stock English ${show(voices.stock)}`,
+    };
+  };
+  voiceSurface("speech-default-voice", defaults, "default voice", l => JSON.stringify(defaults(l)));
+  voiceSurface("speech-voice-names", names, "voice names", l => {
+    if (!Array.isArray(l)) return JSON.stringify(l);
+    const other = names(l).filter((n, i) => n !== names(voices.stock)?.[i]);
+    return `${l.length} voices, ${other.length} named differently from stock English${other.length ? ` (first ${JSON.stringify(other[0])})` : ""}`;
+  });
   const fields = Object.keys(FIELDS).length;
   surfaces["language-list-firefox-default"] = {
     measured: diffs.length === 0 ? "spoofed" : "known-gap",
@@ -209,5 +274,5 @@ export async function run(ctx) {
       ? `${fields} fields equal R1: navigator.languages ${JSON.stringify(ours.page.languages)}, Intl ${ours.page.intlLocale}, Accept-Language ${ours.navigation}`
       : `${diffs.length} of ${fields} fields differ from R1: ${diffs.join("; ")}`,
   };
-  return { cases, surfaces, ref, ours, stock, refFr, oursFr };
+  return { cases, surfaces, ref, ours, stock, refFr, oursFr, refJaMac, voices };
 }

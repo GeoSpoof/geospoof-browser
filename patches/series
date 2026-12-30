@@ -29,3 +29,4 @@ engine/0012-ua-widget-locale.patch
 engine/0013-fluent-page-strings.patch
 engine/0014-geolocation-without-prompt.patch
 engine/0015-webtransport-accept-language.patch
+engine/0016-default-speech-voice.patch

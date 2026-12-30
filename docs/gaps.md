@@ -30,7 +30,7 @@ an unusual server can see.
 | [The first location answer is fast](#the-first-location-answer-is-fast) | Sites that time it | Always | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
-| [The default speech voice](#the-default-speech-voice-stays-your-macs) | Sites that read voices | Reported Language on | Measured |
+| [Speech voice names are in English](#speech-voice-names-stay-in-english) | Sites that read voices | Reported Language on | Measured |
 | [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
 | [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
 | [Shared workers with path filters](#a-shared-worker-keeps-the-first-tabs-setting) | That site | Rare setups | Read |
@@ -106,15 +106,19 @@ shown it yet. **Inferred** means we worked it out from other results.
   differ by, so one run can't say whether the gap is closed. CreepJS and TorZillaPrint haven't been
   run on 0.1 yet.
 
-### The default speech voice stays your Mac's
+<a id="the-default-speech-voice-stays-your-macs"></a>
+### Speech voice names stay in English
 
-- **What differs:** with **Reported Language** on, pages see your Mac's default speech voice and voice
-  order. Mozilla's Japanese Firefox on a Mac set to Japanese picks a Japanese voice; GeoSpoof Browser
-  set to Tokyo picks your Mac's (for example the US English one).
-- **When it matters:** only with Reported Language on, on sites that compare the voice with the
-  language. It is a weak signal: a real Japanese Firefox on an English Mac shows the same mismatch.
+- **What differs:** with **Reported Language** on, pages see your Mac's speech voices with their
+  English names. Mozilla's Japanese Firefox on a Mac set to Japanese shows most of them in Japanese
+  (120 of 184 on our Mac, "Bells" as "ベル"), and the French one on a Mac set to French renames 121.
+  The default voice does follow the place you picked: Kyoko for Tokyo and Thomas for Paris, as in
+  Mozilla's Firefox there.
+- **When it matters:** only with Reported Language on, on sites that read voice names and know how
+  macOS translates them. A real Japanese Firefox on an English Mac shows English names too.
 - **What you can do:** set Reported Language to **Off (use real)** if this matters to you.
-- **How we know:** measured, Tokyo against Mozilla's Japanese Firefox (2026-12-27).
+- **How we know:** measured, at Tokyo and Paris against Mozilla's Japanese and French Firefox on a
+  Mac set to that language (2026-12-30).
 
 ### Searches carry no partner code
 

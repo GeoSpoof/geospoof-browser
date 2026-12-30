@@ -127,7 +127,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 2 | Coordinates have only the configured digits | all | measured | **fixed 2026-12-28** (engine module natural positions) |
 | 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **fixed 2026-12-30** for the 37 country locales in languages Firefox isn't localized in (`sw-KE` as the `en-GB` build with Swahili added, `Intl` `en-KE`; measured at Nairobi and Manila), see below |
 | 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended); **fixed 2026-12-30** for a service worker's update check, on an imported script's redirect hop (E7; measured in Mozilla's harness and by `runtime-switch`), see below |
-| 5 | Default speech voice stays the computer's | language on | measured with R1b | medium |
+| 5 | Default speech voice stays the computer's | language on | measured with R1b | **fixed 2026-12-30** for the default voice (E16; measured at Tokyo and Paris); the voice names stay in the build's language, see below |
 | 6 | The first position arrives at once | all | measured against the network provider | small, needs a measurement first |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
 | 8 | Recursion depth of our build | all | measured | build config |
@@ -329,15 +329,45 @@ entry `sw-update-redirect-accept-language`). E7 grew by 38 lines of code, to 352
 ### 5. Default speech voice stays the computer's (language on)
 
 Measured: the default voice follows the Mac's language. In R1b, with Japanese as the process's
-language, it was Kyoko (`ja-JP`); in R1, R2 and every GeoSpoof Browser run it was Samantha (`en-US`).
-The order of the 184 voices changes with the language too: CreepJS's hash of the voice list was
-`b4f0082a` in R1b and `31471b75` everywhere else. CreepJS compares the default voice's language with
-the `Intl` locale and records a mismatch (`voiceLangMismatch` in its `src/speech/index.ts`, read). On
-its own that is weak, because a real Japanese Firefox on an English Mac (R1) mismatches too.
+language, it was Kyoko (`ja-JP`); in R1, R2 and every GeoSpoof Browser run it was Samantha
+(`en-US`). CreepJS's hash of the voice list was `b4f0082a` in R1b and `31471b75` everywhere else;
+round five found that the names differ, not the order (below). CreepJS compares the default voice's
+language with the `Intl` locale and records a mismatch (`voiceLangMismatch` in its
+`src/speech/index.ts`, read). On its own that is weak, because a real Japanese Firefox on an English
+Mac (R1) mismatches too.
 
 Fix: an engine patch in `dom/media/webspeech/synth` so that the document's language override picks the
 default voice, and orders the list the way macOS orders it for that language. Medium: 60–120 lines.
 The macOS ordering rule must be measured first, with R1b for each language.
+
+**Round five (2026-12-30): the default voice is measured and fixed** (`docs/decisions.md`, "The
+default speech voice follows the language override (E16)"). Measured: every launch listed the same
+184 voices in the same order, whatever the process language (stock ESR with no arguments, `ja-JP`,
+`fr-FR`, `en-AU`, `en-KE` and `sw-KE`, R1, R1b and the French ESR with `fr-FR`; two repeats gave the
+same list), so the order needs no fix. What changes is the default voice and, in a build with that
+localization, the names: R1b renames 120 of the 184 ("Bells" as "ベル") and the French ESR with
+`fr-FR` 121; stock English ESR with the same arguments renames none. The default is
+`NSSpeechSynthesizer.defaultVoice`, which follows the process language. Launched under 398 language
+tags (`-AppleLanguages`), it was the `com.apple.voice.compact` voice of the tag's locale when there
+is one; else the language's own (`en-US` for English, except `en-GB` for `en-SG`; `es-ES`, `fr-FR`,
+`nl-NL`, `pt-PT`, `zh-CN`; the only one for the other languages); else, for a language with no
+compact voice (Icelandic, Swahili, Kazakh and Lithuanian, whose voices are of other kinds), Maged
+(`ar-001`), the compact voice whose locale sorts first. That rule gives all 398 answers.
+`AVSpeechSynthesisVoice(language:)` doesn't: from an English process it differs for 66 of them
+(`fr-BE` gives Amélie, `fr-CA`, where the default is Thomas), and its identifiers name other voice
+files (`super-compact`). E16 records the rule's answers in the macOS speech service and reports, in
+a tab with a language override, the voice for the override's locale as the one default. The leak
+suite's `language-parity` (leak-matrix entry `speech-default-voice`) measured Samantha (`en-US`) at
+Tokyo and Paris before (20:45:03Z) and Kyoko (`ja-JP`) and Thomas (`fr-FR`) after, as in R1b and the
+French ESR (21:33:24Z). Still open: the names (`speech-voice-names`, known-gap). `NSVoiceName` comes
+in the process's own localization (read), so an English build can't give a page the Japanese names;
+a fix would need macOS's names for each voice in each language, which no API gives one process
+(inferred). So GeoSpoof Browser at Tokyo now shows Kyoko as the default with English names, a
+combination neither R1 (Samantha, English names) nor R1b (Kyoko, Japanese names) shows. Inferred
+from the rule being measured on one Mac: a Mac with enhanced or premium voices downloaded, or a
+system voice chosen in Settings, may get another default; and the voice an utterance with no voice
+and no `lang` speaks in follows the app's language, not the override (read: `FindBestMatch`), which
+a page hears but doesn't read.
 
 ### 6. The first position arrives at once (all modes)
 
@@ -559,10 +589,10 @@ G1 against R1b, G2 against R2, unless it says otherwise:
 ## What the references can't reproduce
 
 - **A Mac whose language is Japanese.** R1b changes the language for one process only. It moved the
-  default voice and the voice order, and nothing else the probe reads. Read: Firefox doesn't show pages
-  the OS's regional formats (`intl.regional_prefs.use_os_locales` is false by default). But a Mac set
-  up in Japanese may differ in ways one process can't show, such as voices or fonts downloaded for
-  Japanese.
+  default voice and the voice names (not their order, round five), and nothing else the probe reads.
+  Read: Firefox doesn't show pages the OS's regional formats (`intl.regional_prefs.use_os_locales`
+  is false by default). But a Mac set up in Japanese may differ in ways one process can't show, such
+  as voices or fonts downloaded for Japanese.
 - **A Mac whose region is another country, for a page.** `-AppleLocale` reaches the reference's
   parent process only: its content processes read the real Mac's region, so a reference page's `Intl`
   locale is what a Mac set to the United States gives (`en-US` in the English builds, the build's own
