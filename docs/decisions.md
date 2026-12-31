@@ -2126,6 +2126,37 @@ Browsing: the options").
   addition fixes one measured page-visible difference.
 - **Evidence:** 1,924 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,798
   before. The largest patch, E7, is 352; E17 is 239.
+## 2026-12-31: Download checksums are signed with OpenPGP
+
+- **Decision:** each release publishes `SHA256SUMS.asc`, an ASCII-armored detached OpenPGP signature
+  over `SHA256SUMS`, made with GnuPG by an Ed25519 key, "GeoSpoof Browser Releases
+  <browser@geospoof.com>", valid for 3 years. The maintainer creates and holds the key
+  (`scripts/checksum-key.sh`, in its own GnuPG home `~/.config/geospoof-browser/gnupg`, under a
+  passphrase) and signs each release in a terminal (`scripts/sign-checksums.sh`, `publish-steps.md`
+  step 0). The public key is `config/checksum-key.asc` and its fingerprint is in
+  `docs/verify-download.md`, the user guide. `SHA256SUMS` and its signature go beside the files of
+  each release and, for the stable download link, at `browser/SHA256SUMS` and
+  `browser/SHA256SUMS.asc`. Signing is a separate step: `scripts/release.sh` runs in the background
+  and can't ask for a passphrase, and the key then never has to be unlocked during a build.
+- **Reason:** the maintainer decided to sign the checksums (2026-12-31). OpenPGP is what this kind
+  of download uses: Mozilla signs Firefox's `SHA512SUMS` as `SHA512SUMS.asc` with a key published
+  beside it as `KEY`, which `scripts/fetch-source.sh` already checks, and Mullvad's guide to
+  verifying its downloads uses `gpg --verify` on a `.asc` signature, so people who check a
+  Firefox-based browser are likely to have the tool and the habit (inferred). The others considered: minisign or signify (smaller keys and output,
+  but neither is installed on a Mac either, and they aren't what these users' guides use); Sigstore
+  (keyless signing tied to a CI identity, which contradicts the maintainer holding the key, and
+  needs its own client to verify); Apple's notarization alone (it covers the app on a Mac that
+  checks it, not the checksum list, and depends on Apple). Ed25519 is GnuPG's default and gives
+  short signatures; the 3-year expiry and the revocation certificate gpg writes bound the damage of
+  a lost key.
+- **Evidence:** measured on 2026-12-31 with a throwaway key in `/tmp/gsb-*` (gpg 2.5.24): created
+  through `scripts/checksum-key.sh`, signed through `scripts/sign-checksums.sh`, verified with
+  `gpgv` and, as the guide says, with `gpg --verify` in a fresh keyring. A changed `SHA256SUMS` gave
+  `BAD signature`, a changed DMG matched no line and made the script refuse, a signature by another
+  key and a guide showing another fingerprint failed, and a wrong passphrase left no signature.
+  Read: Mozilla's release folder (`KEY`, `SHA512SUMS.asc`, `config/upstream.toml`) and Mullvad's
+  guide (https://mullvad.net/en/help/verifying-signatures, 2026-12-31).
+
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

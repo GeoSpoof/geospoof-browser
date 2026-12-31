@@ -33,7 +33,8 @@ From a clean commit, in the background (log in `$GSB_WORK/logs/release-<time>.lo
    (`scripts/source-tarball.sh`), `publish-steps.md` (`scripts/publish-steps.sh`), and
    `scripts/check-key-absent.sh` on the log and the output folder.
 
-It never uploads, tags or pushes. Output: `$GSB_WORK/release/<label slug>-<build id>/`, or `--out`.
+It never uploads, tags or pushes, and it doesn't sign `SHA256SUMS`: that takes the checksum signing
+key's passphrase, which a background job can't ask for (`publish-steps.md` step 0). Output: `$GSB_WORK/release/<label slug>-<build id>/`, or `--out`.
 `--pgo-profile <merged.profdata> --pgo-jarlog <en-US.log>` reuses an earlier build's PGO profile
 (the update test's second build); a shipped release runs the full PGO. `--package-only` signs and
 packages the release build already in the objdir again, after a failure past the build; it refuses
@@ -67,6 +68,9 @@ from (`obj-macos-release/gsb-release-build.json`), and `release.json` records bo
       from the template under "Release notes" below, in the release PR.
 - [ ] A separate reviewer reads the PR with `release.json`, the log's Gatekeeper lines, the
       check-app and update-test output, the leak-suite summary and the release notes.
+- [ ] **The maintainer:** sign the checksums, `publish-steps.md` step 0
+      (`scripts/sign-checksums.sh <the release dir>`, in a terminal). It must print
+      `SHA256SUMS.asc verified`.
 - [ ] **The maintainer's go-ahead:** publish, by `publish-steps.md` in the release folder, in its order:
       source archive first, then the DMG and MAR, the stable download link, the feed, the
       invalidation and the checks. Each command uses the `geospoof-prod` admin profile.
@@ -84,7 +88,8 @@ titled with `release.version` ("0.1"), the version customers see on geospoof.com
 prerelease while the label says beta.
 
 The notes live in `docs/release-notes/<label slug>.md`. Step 8 adds a `## Downloads` section after
-them, with the DMG, its SHA-256, `SHA256SUMS` and the source archive on cdn.geospoof.com, because
+them, with the DMG, its SHA-256, `SHA256SUMS`, its signature `SHA256SUMS.asc`, a link to
+`docs/verify-download.md` and the source archive on cdn.geospoof.com, because
 those paths carry the build id, which isn't known until the build. The site reads Highlights up to
 the next heading: write paragraphs, not bullet lists (it joins a paragraph's lines into one), with
 inline links, and keep the `**Upgrade impact:**` line inside the section. Customers read it, so no
@@ -142,6 +147,36 @@ into every copy (patch B4). Made once by `scripts/mar-keys.sh` (2026-12-29):
 - **Losing both keys** means no installed copy can ever be updated again: each would need a manual
   download of a build that trusts new keys. Exposing one means someone else could sign updates our
   feed would never offer, but a tampered feed could; rotate with the other key at once.
+
+## The checksum signing key
+
+Each release's `SHA256SUMS` is signed with GeoSpoof LLC's OpenPGP key, as `SHA256SUMS.asc`, and
+`docs/verify-download.md` tells users how to check a download with it (`docs/decisions.md`,
+"Download checksums are signed with OpenPGP"). Only the maintainer holds it; agents never create,
+read or copy the private key.
+
+- **Create it once** (the maintainer, in a terminal): `scripts/checksum-key.sh`. gpg asks for a
+  passphrase; keep it in your password manager. It makes an Ed25519 key,
+  `GeoSpoof Browser Releases <browser@geospoof.com>`, valid for 3 years, in its own GnuPG home,
+  `~/.config/geospoof-browser/gnupg` (folder 0700), never `~/.gnupg`. It writes the public key to
+  `config/checksum-key.asc` and the fingerprint into `docs/verify-download.md`: commit both in a PR
+  before the first release. Whether it exists yet: `ls config/checksum-key.asc`.
+- **Back it up** with the two commands the script prints: the private key, exported under its
+  passphrase, and the revocation certificate gpg wrote to `openpgp-revocs.d/`. Keep both offline (an
+  encrypted drive, or your password manager's attachments) and delete them from the Desktop.
+- **Sign** each release with `scripts/sign-checksums.sh <release dir>` (`publish-steps.md` step 0).
+  It checks the files against `SHA256SUMS`, signs, then verifies with `gpgv` against
+  `config/checksum-key.asc` alone and refuses unless `docs/verify-download.md` shows that key's
+  fingerprint. `--verify` checks without the private key; step 3 runs it before uploading.
+- **Before it expires** (3 years after creation; `gpg --homedir ~/.config/geospoof-browser/gnupg -K`
+  shows the date): `gpg --homedir ~/.config/geospoof-browser/gnupg --quick-set-expire <fingerprint> 3y`,
+  then `scripts/checksum-key.sh --export` and a PR with `config/checksum-key.asc`. The fingerprint
+  doesn't change.
+- **If it is lost**, make a new one (move the old GnuPG home aside first) and say so in the next
+  release's notes: users can only trust the new key through its fingerprint in this repository.
+  **If it is exposed**, also import the revocation certificate into the GnuPG home
+  (`gpg --homedir ~/.config/geospoof-browser/gnupg --import <the .rev file>`), run
+  `scripts/checksum-key.sh --export`, and publish the revoked key before the new one.
 
 ## Known limits of the 0.1 release
 
