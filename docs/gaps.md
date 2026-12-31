@@ -13,8 +13,8 @@ shows up in pages. What a website can still notice today:
 
 - **Your IP address.** This is the biggest one: every website sees it.
 - **Passkeys.** A login page can see that passkeys saved on your Mac aren't available.
-- **Location timing.** The first location answer arrives faster than in Firefox, and a tab in the
-  background gets an answer where Firefox waits.
+- **Location in a background tab.** A tab you aren't looking at gets a location answer where
+  Firefox waits.
 - **Switching cities on an open page.** A page that stays open sees its time zone change.
 - **Small build differences** that only fingerprinting scripts look for.
 - **With Reported Language on**, a few language details, listed below.
@@ -28,7 +28,6 @@ an unusual server can see.
 | --- | --- | --- | --- |
 | [Your IP address](#your-ip-address) | Every website | Always | Measured |
 | [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
-| [The first location answer is fast](#the-first-location-answer-is-fast) | Sites that time it | Always | Measured |
 | [A background tab gets its location](#a-tab-in-the-background-gets-its-location-at-once) | Sites with location access | When the tab is in the background | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
@@ -68,18 +67,6 @@ shown it yet. **Inferred** means we worked it out from other results.
   [issue #2](https://github.com/GeoSpoof/geospoof-browser/issues/2).
 - **How we know:** measured on the 0.1 release app, 2026-12-30 (leak-matrix entry
   `webauthn-platform-authenticator`, [leak report](leak-report.md)).
-
-### The first location answer is fast
-
-- **What differs:** when a site that has location access asks for your location, the first answer
-  arrives in 9–14 ms.
-  Mozilla's Firefox, asking its network location service, took 229–298 ms. Later answers are as fast
-  in both.
-- **When it matters:** only on a site that times its first location request. No public test we know
-  of does this today.
-- **What you can do:** nothing yet.
-- **How we know:** measured on a development build, three launches each (2026-12-27). How long a Mac's
-  own location service (Core Location) takes is not measured yet, so the right delay isn't known.
 
 ### A tab in the background gets its location at once
 
@@ -169,8 +156,10 @@ shown it yet. **Inferred** means we worked it out from other results.
 
 A difference could hide in any of these. We list them so you know where our tests stop.
 
-- **Your Mac's own location service (Core Location):** how fast it answers, its accuracy and its
-  altitude. Testing it means asking macOS for location access.
+- **Your Mac's own location service (Core Location) after a long idle spell.** We measured how fast
+  it answers and the format of its answer on one Mac that had just had a location fix (2026-12-30),
+  and GeoSpoof Browser now answers in the same time and format. A Mac that hasn't had a fix for a
+  while may answer more slowly, and other Macs may differ.
 - **Fingerprinting sites on the current build:** CreepJS, TorZillaPrint and
   [geospoof.com/test](https://geospoof.com/test) were last run on 2026-12-27, before most fixes, and
   always under test automation.

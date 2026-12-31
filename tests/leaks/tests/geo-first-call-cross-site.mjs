@@ -7,13 +7,19 @@
 // page's first script calls getCurrentPosition at once and again 1 s later. Both must give the
 // new site's point, and each position's timestamp must be fresh at delivery (under 50 ms old),
 // as a real device's is. Main location Paris, a site location for a.test in Tokyo.
-// geo-coordinate-precision: the delivered position isn't the configured digits with a whole-metre
-// accuracy (gap ranks 2 and 11): at least 7 decimals in both coordinates, a fractional accuracy,
-// within 1 m of the set point, and the page's two calls agree.
+// geo-coordinate-precision: the delivered position isn't the configured digits (gap ranks 2 and
+// 11) and has Core Location's format: at least 7 decimals in both coordinates, an accuracy in
+// whole metres (39 of 39 Core Location answers, measured 2026-12-30), within 1 m of the set point,
+// and the page's two calls agree.
+// geo-answer-latency: each call waits as long as Core Location takes to answer
+// (GeolocationTiming.sys.mjs): every call within the measured range and the median within its
+// middle half, each plus SLACK_MS for the harness (its own overhead was 3-65 ms with no delay).
 import { configure, launch, near, PLACES } from "../lib/session.mjs";
 import { sleep } from "../lib/bidi.mjs";
+import { ANSWER_DELAYS_MS } from "../../../additions/browser/components/geospoof/GeolocationTiming.sys.mjs";
 
 const MAX_AGE_MS = 50;
+const SLACK_MS = 100;
 
 export async function run(ctx) {
   const port = ctx.server.address().port;
@@ -70,13 +76,27 @@ export async function run(ctx) {
     return Math.hypot(dLat, dLon);
   };
   const answered = rows.filter(r => typeof r.lat === "number");
-  const natural = answered.filter(r => decimals(r.lat) >= 7 && decimals(r.lon) >= 7 && typeof r.acc === "number" && !Number.isInteger(r.acc) && metres(r) < 1);
+  const natural = answered.filter(r => decimals(r.lat) >= 7 && decimals(r.lon) >= 7 && Number.isInteger(r.acc) && metres(r) < 1);
   const pairs = first.map(f => [f, rows.find(r => r.k === "geo-later" && r.run === f.run)]);
   const agree = pairs.filter(([f, l]) => l && f.lat === l.lat && f.lon === l.lon && f.acc === l.acc).length;
   const sample = answered[0];
   surfaces["geo-coordinate-precision"] = {
     measured: answered.length === rows.length && natural.length === rows.length && agree === pairs.length ? "spoofed" : "known-gap",
-    value: `${natural.length}/${rows.length} positions unrounded (>=7 decimals), fractional accuracy and within 1 m of the set point; ${agree}/${pairs.length} first and later calls agree${sample ? `; e.g. ${sample.host} offset ${metres(sample).toFixed(2)} m, ${decimals(sample.lat)}/${decimals(sample.lon)} decimals, accuracy ${sample.acc}` : ""}`,
+    value: `${natural.length}/${rows.length} positions unrounded (>=7 decimals), whole-metre accuracy and within 1 m of the set point; ${agree}/${pairs.length} first and later calls agree${sample ? `; e.g. ${sample.host} offset ${metres(sample).toFixed(2)} m, ${decimals(sample.lat)}/${decimals(sample.lon)} decimals, accuracy ${sample.acc}` : ""}`,
+  };
+  const cl = [...ANSWER_DELAYS_MS].sort((a, b) => a - b);
+  const at = (xs, q) => xs[Math.floor((xs.length - 1) * q)];
+  const [lo, hi, q1, q3] = [cl[0], cl.at(-1), at(cl, 0.25), at(cl, 0.75)];
+  const waits = rows.map(r => r.waitMs).filter(w => typeof w === "number").sort((a, b) => a - b);
+  const inRange = waits.filter(w => w >= lo && w <= hi + SLACK_MS).length;
+  const median = at(waits, 0.5);
+  const span = k => {
+    const w = rows.filter(r => r.k === k && typeof r.waitMs === "number").map(r => r.waitMs).sort((a, b) => a - b);
+    return w.length ? `${k} ${w[0]}-${w.at(-1)} ms (median ${at(w, 0.5)})` : `${k} none`;
+  };
+  surfaces["geo-answer-latency"] = {
+    measured: waits.length === rows.length && inRange === rows.length && median >= q1 && median <= q3 + SLACK_MS ? "spoofed" : "known-gap",
+    value: `${inRange}/${rows.length} calls answered in ${lo}-${hi + SLACK_MS} ms, median ${median} ms (Core Location ${lo}-${hi} ms, middle half ${q1}-${q3}, plus ${SLACK_MS} for the harness); ${span("geo-first")}, ${span("geo-later")}`,
   };
   const ages = rows.map(r => r.ageMs).filter(a => typeof a === "number");
   const fresh = ages.filter(a => a < MAX_AGE_MS).length;

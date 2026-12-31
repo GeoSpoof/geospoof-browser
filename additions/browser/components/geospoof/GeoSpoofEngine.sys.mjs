@@ -714,8 +714,10 @@ function policyFile(name = POLICY_FILE) {
 
 /**
  * Raw "latitude,longitude,accuracy" → the position pages get for it this session (gap ranks 2
- * and 11). A real fix has unrounded coordinates and a fractional accuracy, so the configured
- * digits and whole metres would stand out. Drawn once per raw value, so every call agrees; the
+ * and 11). A real fix has unrounded coordinates, so the configured digits would stand out; its
+ * accuracy is whole metres, as Firefox's macOS provider gives it (Core Location: 39 of 39 answers,
+ * measured 2026-12-30, docs/decisions.md "Delivered accuracy is whole metres, as Core Location's
+ * is"). Drawn once per raw value, so every call agrees; the
  * extension's precision period changes the raw point, which brings a new draw. Holds only the
  * current policy's values. Math.random is fine: this is parent-process code no page can observe.
  */
@@ -744,11 +746,7 @@ function drawNaturalPosition({ latitude, longitude, accuracy }) {
   } else if (lon < -180) {
     lon += 360;
   }
-  let acc;
-  do {
-    const f = openFraction();
-    acc = accuracy + f > MAX_ACCURACY_M ? accuracy - f : accuracy + f;
-  } while (Number.isInteger(acc) || acc <= 0);
+  const acc = Math.min(Math.max(Math.round(accuracy), 1), MAX_ACCURACY_M);
   return { latitude: lat, longitude: lon, accuracy: acc };
 }
 /**

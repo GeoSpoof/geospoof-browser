@@ -1833,6 +1833,86 @@ Browsing: the options").
 - **Evidence:** measured: runtime-switch 2026-12-30 22:46:49Z (78/78 cases; also 22:37:46Z) (`document.hidden` true, Tokyo's position at once).
   The one-off script of the follow-up above, two launches: GeoSpoof Browser with GeoSpoof on answered
   a background tab with the spoofed position after 12 and 17 ms, where stock ESR timed out after 8.1 s.
+## 2026-12-30: A spoofed position waits as long as Core Location's answer (E17)
+- **Decision:** engine patch E17 (`engine/0017-geolocation-answer-delay`).
+  `BrowsingContext.setGeolocationServiceOverride` takes a third, optional `answerDelaysMs` list. Each
+  request the tab's override answers (`getCurrentPosition`, a watch's first callback) waits a delay
+  picked uniformly at random from the list, with the page's `timeout` running (`timeout: 0` times
+  out at once), unless the page's `maximumAge` accepts the override's last answer, as Firefox's
+  position cache does. The waiting request is held with the page's other requests, so a change of
+  the override answers it at once, as a new device position does, and clearing the override hands
+  it to the real device, or ends it when it was answered without a prompt (E14). The timer is armed
+  for eight ninths of the delay and then for what is left, because a timer may fire up to an eighth
+  of its delay late (`TimerThread::ComputeAcceptableFiringDelay`). An empty list answers at once.
+  The list is `ANSWER_DELAYS_MS` in the engine module's `GeolocationTiming.sys.mjs`, all 39 answer
+  times measured from Core Location; `GeoSpoofGeoChild` passes it. Every request waits, not only the
+  first after a quiet spell.
+- **Reason:** stock Firefox on a Mac asks Core Location (`geo.provider.use_corelocation`), which took
+  5-164 ms to answer a page (median 66), where GeoSpoof's override answered in 0-17 ms (median 3):
+  a page that times its request could tell. The plan was a delay only for a cold request (none
+  answered within `geo.timeout`, no watch). The measurement contradicts it: Core Location's call 1 s
+  after an answer took 12-89 ms (median 64), the same spread as the cold calls (5-164, median 66),
+  so a warm call answered at once would have been a new tell. One pooled list therefore serves every
+  request. A delay drawn from the network provider's 229-298 ms would have been wrong for a Mac.
+  Samples are used as measured, uniformly at random, never one fixed value. The measured times
+  include Firefox's own steps, which the override path also takes (0-17 ms, median 3, on 0.1), so a
+  spoofed answer is about 3 ms slower at the median than the samples: left as it is. The delay
+  stays out of the hidden-tab case (`geo-hidden-tab`), which needs its own design.
+- **Evidence:** measured. Core Location through GeoSpoof Browser 0.1 with GeoSpoof off, Location
+  Services allowed, on a MacBook Air (M4) with macOS 27.0.1, 2026-12-30: 10 launches with a fresh
+  profile, `getCurrentPosition` right after load (A), 1 s later (B), after 10 s idle (C) and a
+  `watchPosition` after another 10 s (D), 39 answers (one watch gave none in 30 s). GeoSpoof on, the
+  same protocol: 0-17 ms. The patch test `browser_geospoof_answer_delay.js` failed before E17 (27
+  passed, 24 failed) and passes with it (51 of 51), and `dom/geolocation/test/browser` passes (128 of
+  128, E4's and E14's tests included). The add-on's `browser_geospoof_geo_timing.js` failed with the
+  actor passing no list (37 passed, 1 failed: 12 answers in 4-14 ms) and passes with it; the
+  directory passes (226 of 226). The same A-D protocol on the development build with E17 gave
+  A-D 21-177 ms (40 calls, median 78) against 8-19 ms on that build without the list, which is
+  slower than the release build by about 13 ms; before the timer was re-armed it gave a median of 91.
+  `geo-answer-latency`: known-gap on 0.1 (2026-12-30 23:52:03Z, median 18 ms), spoofed with E17
+  (2026-12-31 00:37:42Z and 00:38:38Z, medians 80 and 84 ms, every call in range). `geo-prompt`
+  10/10 and `runtime-switch` 78/78 pass with it (00:39:06Z, 00:39:51Z). E17 is 95 lines of code and
+  243 of test. Unmeasured: a Mac whose Location Services had no recent fix (the runs followed a
+  fresh one, so a cold Mac is likely slower), other Macs, and a request while a watch runs (a
+  second measurement on 2026-12-30 got no Core Location answer within 20 s in 10 launches, so it
+  couldn't be run).
+## 2026-12-30: Delivered accuracy is whole metres, as Core Location's is
+- **Decision:** the engine module's natural positions keep the unrounded point (under 0.5 m from
+  the set one) and give the accuracy in whole metres, the configured value rounded, at least 1 m.
+  This amends "2026-12-28: Delivered positions are unrounded, with a fractional accuracy", and
+  `geo-coordinate-precision` now requires a whole-metre accuracy instead of a fractional one.
+- **Reason:** that entry targeted "unrounded and fractional" because Core Location's format was
+  unmeasured; the fraction came from the network provider (9026.353602623592). Firefox on a Mac uses
+  Core Location, whose accuracy was a whole number in all 39 answers, while GeoSpoof's was
+  fractional in all 40. Changing the matrix entry's criterion corrects the oracle to the measured
+  format; it doesn't loosen the test. Decimals already matched (Core Location 13-15 for latitude and
+  13-14 for longitude, GeoSpoof 12-15), and altitude, altitudeAccuracy, heading and speed were null
+  in both, so nothing else changes.
+- **Evidence:** measured, 2026-12-30, the Core Location runs in the entry above (only the format
+  was recorded, never a value). `test_geospoof_engine.js` failed with the old module (111 of 112:
+  `accuracy in whole metres - 30.79691916840015 == 30`) and passes with the new one (the directory 5
+  of 5). `geo-coordinate-precision`: known-gap under the new criterion on 0.1 (2026-12-30 23:52:03Z,
+  0/40, accuracy 56.77314588881072), spoofed on the development build (2026-12-31 00:37:42Z, 40/40,
+  accuracy 42, 20/20 first and later calls agree).
+## 2026-12-30: A new leak-matrix entry: geo-answer-latency
+- **Decision:** `geo-first-call-cross-site` reads the time from each `getCurrentPosition` to its
+  answer (the first call after a cross-site navigation and one 1 s later, 40 calls). Spoofed means
+  every call lies within Core Location's measured range and the median within its middle half, each
+  widened by 100 ms for the harness, which took 3-69 ms with no delay at all (0.1, 2026-12-30
+  23:52:03Z). Known-gap otherwise.
+- **Reason:** the gap had no case in the suite, and a range check alone would pass an override that
+  answers in 13 ms (Core Location's range starts at 5); the median is what a page that times its
+  requests sees moving.
+- **Evidence:** known-gap on 0.1 without E17 (median 18 ms), spoofed with E17 (medians 80 and 84
+  ms), the runs in the E17 entry.
+## 2026-12-30: The engine patch budget is 1,800 lines
+- **Decision:** engine patches may total 1,800 changed lines of code, tests excluded (1,700 since
+  earlier today). No single patch over 400, as before.
+- **Reason:** E17 (95 lines) fixes a difference a page can measure, `geo-answer-latency`, and took
+  the total past 1,700. As with the last raise, each addition fixes one measured page-visible
+  difference.
+- **Evidence:** 1,780 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,685
+  before E17. The largest patch, E7, is 352.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

@@ -8,6 +8,9 @@ support-files = ["file_geospoof_geo.html"]
 
 ["browser_geospoof_defaults.js"]
 
+["browser_geospoof_geo_timing.js"]
+support-files = ["file_geospoof_geo.html"]
+
 ["browser_geospoof_look.js"]
 
 ["browser_geospoof_popup.js"]
