@@ -2023,8 +2023,9 @@ Browsing: the options").
   163 passed (3 todo), the engine module's browser tests 240 (1 todo), its xpcshell tests 5 of 5.
   `geo-first-call-cross-site` before (07:21:33Z, build 20261231000351): `geo-answer-frame` and
   `geo-hidden-tab-shown` known-gap; after (07:29:21Z, build 20261231022501): spoofed, and
-  `geo-hidden-tab` spoofed in `runtime-switch`. E17 is now 114 lines of code and 337 of test; the
-  engine total is 1,799 of 1,800.
+  `geo-hidden-tab` spoofed in `runtime-switch`; the full suite then passed on build 20261231024743
+  from a freshly prepared work tree (07:49:30Z, 283 of 283 cases). E17 is now 114 lines of code and
+  337 of test; the engine total is 1,799 of 1,800.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

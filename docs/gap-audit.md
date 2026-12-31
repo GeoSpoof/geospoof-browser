@@ -46,7 +46,10 @@ development build:
   answer time is delivered once, as a device update is, to the tab's shown documents, so a background
   tab waits for a later answer as with Core Location (`geo-hidden-tab` and `geo-hidden-tab-shown`,
   known-gap before, spoofed after). Found while measuring it: Core Location calls a watch 2 or 3 times
-  after a request starts it, the override once (`geo-watch-repeat`, known-gap, open).
+  after a request starts it, the override once (`geo-watch-repeat`, known-gap, open). The full leak
+  suite then passed on a build from a freshly prepared work tree with the Safe Browsing key (build
+  20261231024743, 2026-12-31 07:49:30Z, 283 of 283 cases in 11 tests, look-size's 13 with the screen
+  unlocked), after E17's test (86 of 86) and the add-on's geo timing test (52 of 52) passed on it.
 The full leak suite then measured every fix again on one build with all of them, made from a fresh
 work tree (27 patches) into an emptied objdir with the Safe Browsing key (build 20261230210218,
 2026-12-31 02:08:53Z, 281 of 281 cases in 11 tests, 12 minutes; `docs/leak-report.md`), after each
