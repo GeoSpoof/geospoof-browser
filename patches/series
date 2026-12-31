@@ -14,6 +14,8 @@ product/0008-hide-mozilla-promos.patch
 product/0009-package-page-strings.patch
 product/0010-update-url.patch
 product/0011-report-broken-site-hidden.patch
+product/0012-newtab-wallpapers-without-firefox-category.patch
+product/0013-data-collection-description.patch
 engine/0001-keep-overrides-on-restore.patch
 engine/0002-document-dates-in-override-zone.patch
 engine/0003-emulation-policy-navigation-hook.patch

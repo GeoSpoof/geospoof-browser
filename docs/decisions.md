@@ -2170,3 +2170,45 @@ Browsing: the options").
   key is on GitHub".
 - **Reason:** the maintainer decided it (2026-12-31); GeoSpoof's iOS and GPS apps release this way.
 - **Evidence:** read the environment's protection rules and its secret names with `gh` (2026-12-31).
+## 2026-12-31: Help links go to GeoSpoof's help
+- **Decision:** `app.support.baseURL` and `app.feedback.baseURL` default to
+  `https://geospoof.com/support/browser/` (`branding/geospoof-prefs.js`), so every "Learn more"
+  link, the Help menu, the About dialog's help link and "Share ideas and feedback" open GeoSpoof's
+  help rather than support.mozilla.org and ideas.mozilla.org. The full Mozilla URLs in other prefs
+  stay (`docs/mozilla-services.md`, "Help links").
+- **Reason:** the maintainer approved it (2026-12-31). Mozilla's support pages describe Firefox,
+  not this build. Neither pref is page-visible.
+- **Evidence:** measured 2026-12-31: `browser_geospoof_defaults.js` `help_links_go_to_geospoof`
+  failed before (Mozilla's two URLs) and passes after.
+## 2026-12-31: The new tab doesn't offer Mozilla's "firefox" wallpapers (B12)
+- **Decision:** product patch B12 (`product/0012-newtab-wallpapers-without-firefox-category`)
+  leaves the "firefox" category out of the wallpapers and categories `WallpaperFeed.sys.mjs` sends
+  to the new tab. The other categories stay.
+- **Reason:** the category's title is `{ -brand-product-name }`, so it read "GeoSpoof Browser" over
+  Mozilla's artwork. Retitling it would still show Firefox's mascot and Mozilla's sponsor in this
+  browser, and the title is a string in Mozilla's `newtab.ftl`. Turning wallpapers off
+  (`newtabWallpapers.enabled`) would also remove the abstracts, celestial, photographs and colour
+  categories, which carry no product name. Hiding one category is a 3-line change to a module
+  that isn't bundled. The new tab could get a newer WallpaperFeed only through a Nimbus train-hop,
+  and Nimbus is off (inferred from `AboutNewTab.sys.mjs`).
+- **Evidence:** measured 2026-12-31: the bundled `newtab-wallpapers-v2` list has 17 wallpapers in
+  the category; four attachments fetched from Mozilla's CDN showed Firefox's fox, its tail, an
+  orange gradient and Wrexham AFC's crest. `browser_geospoof_defaults.js`
+  `newtab_wallpapers_without_firefox_category` failed before (79 wallpapers offered, the category
+  listed) and passes after (62, not listed).
+## 2026-12-31: Settings says the build sends no telemetry (B13)
+- **Decision:** product patch B13 (`product/0013-data-collection-description`) replaces the en-US
+  description of Settings > Privacy's data collection section, "We strive to provide you with
+  choices and collect only the minimal data necessary to improve { -brand-product-name } for
+  everyone", with "{ -brand-product-name } doesn’t send telemetry, usage pings or crash reports."
+  The message id stays.
+- **Reason:** the maintainer approved fixing it (2026-12-31). With the product name set, Mozilla's
+  sentence reads as GeoSpoof's statement about collection it doesn't do. The new one names only
+  what the build measurably doesn't send: telemetry and usage uploads are off
+  (`branding/geospoof-prefs.js`, and no request to a telemetry host on the release build,
+  `tests/release/check-app.mjs`) and there is no crash reporter (`--disable-crashreporter`). It
+  makes no claim about the services the build still uses (`docs/mozilla-services.md`,
+  "Services"). Keeping the id keeps the patch to one line; the cost, for other interface
+  languages, is in `docs/mozilla-services.md`, "Open".
+- **Evidence:** measured 2026-12-31: `browser_geospoof_defaults.js` `data_collection_description`
+  read Mozilla's sentence in about:preferences#privacy before and the new one after.

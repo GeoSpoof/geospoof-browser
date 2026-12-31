@@ -117,3 +117,9 @@ pref("userChrome.icon.global_menu", true);
 // them at nightly.mozilla.org, which generate.sh drops. Only builds with the updater use them.
 pref("app.update.url.manual", "https://geospoof.com/browser");
 pref("app.update.url.details", "https://geospoof.com/browser");
+// Help links: every "Learn more" link, the Help menu and the About dialog's help link open
+// app.support.baseURL followed by a topic name, and "Share ideas and feedback" opens
+// app.feedback.baseURL. Mozilla's support.mozilla.org and ideas.mozilla.org are about Firefox, so
+// both go to GeoSpoof's help (docs/mozilla-services.md, "Help links"). Neither is page-visible.
+pref("app.support.baseURL", "https://geospoof.com/support/browser/");
+pref("app.feedback.baseURL", "https://geospoof.com/support/browser/");
