@@ -1,19 +1,24 @@
 #!/bin/bash
 # Prints publish-steps.md for a release folder (scripts/release.sh writes it there): the
 # ready-to-run commands that publish the release on cdn.geospoof.com/browser/, each with what it
-# does. Nothing here runs them. Every command with the geospoof-prod admin profile, the tag and the
-# config/releases.json change need the maintainer's go-ahead (AGENTS.md; docs/release.md).
+# does. Nothing here runs them. Every command with the geospoof-prod admin profile, the tag, the
+# config/releases.json change and the GitHub Release need the maintainer's go-ahead (AGENTS.md;
+# docs/release.md). The release notes come from docs/release-notes/<label slug>.md.
 #   scripts/publish-steps.sh <release dir> > <release dir>/publish-steps.md
 . "$(dirname "$0")/lib.sh"
 dir=${1:?usage: scripts/publish-steps.sh <release dir>}
 [ -f "$dir/release.json" ] || die "publish-steps: no release.json in $dir"
-python3 - "$dir" <<'PY'
+python3 - "$dir" "$GSB_REPO" <<'PY'
 import json, os, sys
-d = sys.argv[1]
+d, repo = sys.argv[1], sys.argv[2]
 r = json.load(open(os.path.join(d, "release.json")))
 slug, label, bid = r["slug"], r["label"], r["build_id"]
 dmg, mar = r["dmg"]["file"], r["mar"]["file"]
 tag = f"browser-v{r['firefox_version']}-{r['number']}"
+notes_rel = "docs/release-notes/" + label.replace(" ", "-") + ".md"
+notes = os.path.join(repo, notes_rel)
+prerelease = " --prerelease" if any(w in label.lower() for w in ("alpha", "beta")) else ""
+cdn = "https://cdn.geospoof.com/browser"
 src = sorted(os.listdir(os.path.join(d, "source")))
 feed_root = os.path.join(d, "feed", "browser", "update")
 feed = sorted(os.path.relpath(os.path.join(p, f), os.path.join(d, "feed"))
@@ -22,7 +27,8 @@ print(f"""# Publishing {r['product']} {label} (build {bid})
 
 Written by `scripts/publish-steps.sh` from `release.json`. **Nothing here has been run.** Each step
 needs the maintainer's go-ahead: steps 2-6 write to the production CDN with the `geospoof-prod` admin
-profile, and step 7 changes the repository. Run them in order, from this folder:
+profile, step 7 changes the repository, and step 8 publishes the release notes on GitHub. Run them in
+order, from this folder:
 
 ```sh
 cd "{os.path.abspath(d)}"
@@ -130,6 +136,31 @@ release commit:
 ```sh
 git -C <checkout> tag -s {tag} {r['commit']} -m "{r['product']} {label}"
 git -C <checkout> push origin {tag}
+```
+## 8. The GitHub Release (the release notes)
+geospoof.com/changelog/browser shows the `## Highlights` section of each GitHub Release and drops a
+release without one (`docs/release.md`, "Release notes"). After the tag is pushed, this publishes
+`{notes_rel}` with the download links below added, titled `{r['version']}`{" and marked as a prerelease" if prerelease else ""}.
+{"" if os.path.isfile(notes) else f"**`{notes_rel}` isn't in this checkout yet.** Write it from the template in `docs/release.md` and merge it before this step."}
+```sh
+NOTES="{notes}"
+if [ -s "$NOTES" ]; then
+  {{ cat "$NOTES"; cat <<'EOF'
+
+## Downloads
+
+- [{dmg}]({cdn}/releases/{slug}/{dmg}), for macOS on Apple silicon, notarized by Apple.
+  SHA-256 `{r['dmg']['sha256']}`.
+- [SHA256SUMS]({cdn}/releases/{slug}/SHA256SUMS), for the DMG and the update.
+- The source code, MPL-2.0 ([what it holds](https://geospoof.com/browser/source)): {", ".join(f"[{f}]({cdn}/source/{slug}/{f})" for f in src)}.
+
+Installed copies update themselves.
+EOF
+  }} > release-notes.md && gh release create "{tag}" --repo GeoSpoof/geospoof-browser --verify-tag{prerelease} \\
+    --title "{r['version']}" --notes-file release-notes.md
+else
+  echo "ERROR step 8: no release notes at $NOTES"
+fi
 ```
 
 ## Not covered here

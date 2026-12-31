@@ -1913,6 +1913,18 @@ Browsing: the options").
   difference.
 - **Evidence:** 1,780 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,685
   before E17. The largest patch, E7, is 352.
+## 2026-12-31: Release notes are GitHub Releases, written in docs/release-notes/
+- **Decision:** each release gets a GitHub Release on its tag (`publish-steps.md` step 8, with the
+  maintainer's go-ahead), titled with `release.version` and marked as a prerelease while the label
+  says beta. The notes are written in `docs/release-notes/<label slug>.md`, from the template in
+  `docs/release.md`, and open with `## Highlights`; step 8 adds the download links, whose paths
+  carry the build id.
+- **Reason:** geospoof.com's `/changelog/browser` is built from this repo's GitHub Releases and
+  shows only a release's Highlights section, and the security runbook requires notes that link
+  Mozilla's advisory. Notes in the repo get reviewed in the release PR.
+- **Evidence:** read the site's `scripts/fetch-changelog.mjs` and `parse-release-notes.mjs`; step 8
+  run with `gh` stubbed on the 0.1 beta build folder, and its notes parsed by the site's parser into
+  two Highlights paragraphs and the Upgrade impact line (2026-12-31).
 ## 2026-12-31: A daily check opens an issue for each new Firefox ESR version
 - **Decision:** `.github/workflows/esr-check.yml` runs `scripts/esr-check.sh` daily at 21:17 UTC.
   It lists ESR versions newer than `config/upstream.toml` from Mozilla's product-details
