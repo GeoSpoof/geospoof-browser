@@ -128,12 +128,12 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **fixed 2026-12-30** for the 37 country locales in languages Firefox isn't localized in (`sw-KE` as the `en-GB` build with Swahili added, `Intl` `en-KE`; measured at Nairobi and Manila), see below |
 | 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended); **fixed 2026-12-30** for a service worker's update check, on an imported script's redirect hop (E7; measured in Mozilla's harness and by `runtime-switch`), see below |
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | **fixed 2026-12-30** for the default voice (E16; measured at Tokyo and Paris); the voice names stay in the build's language, see below |
-| 6 | The first position arrives at once | all | measured against the network provider | small, needs a measurement first |
+| 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits one of Core Location's 39 measured answer times; measured by `geo-answer-latency`), see below |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
 | 8 | Recursion depth of our build | all | measured | build config |
 | 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
-| 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser; real values partly inferred | **fixed 2026-12-28** (with gap 2) |
+| 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser and Core Location | **fixed 2026-12-28** (with gap 2) with a fractional accuracy; **corrected 2026-12-30** to whole metres, Core Location's format, see below |
 | 12 | WebTransport sends the real `Accept-Language` | language on | measured | **fixed 2026-12-30** (E15; measured in Mozilla's harness and by `nav-accept-language`) |
 | 13 | A background tab gets a position at once | all | measured | open, found 2026-12-30; an E4 change, not designed yet (see below) |
 
@@ -222,8 +222,9 @@ a test. It must not change the extension's precision rules (`buildPagePayload`).
 **Fixed 2026-12-28** (`docs/decisions.md`, "Delivered positions are unrounded, with a fractional
 accuracy"): the engine module's `install()` draws, once per raw position per session, an unrounded
 point under 0.5 m away and a fractional accuracy. Measured by `geo-coordinate-precision` in the leak
-matrix: 40/40 positions with 13-14 decimals after, 0/40 before. Whether this matches CoreLocation's
-own format is still unmeasured (gap 6).
+matrix: 40/40 positions with 13-14 decimals after, 0/40 before. Core Location's own format was
+measured on 2026-12-30 (rank 6): its decimals overlap ours (13-15 for latitude, 13-14 for
+longitude), and its accuracy is whole metres (rank 11).
 
 ### 3. The language list doesn't look like Firefox's (language on)
 
@@ -385,6 +386,19 @@ Fix: E4 or the engine module delays the first answer for each document or sessio
 measured CoreLocation times. The code is small, 30–50 lines. Measuring CoreLocation needs the built
 app to have location permission, which is the maintainer's call.
 
+**Measured and fixed 2026-12-30** (`docs/decisions.md`, "A spoofed position waits as long as Core
+Location's answer (E17)"). Core Location through the 0.1 release app with GeoSpoof off and
+Location Services allowed (the maintainer allowed it), 10 launches on one Mac: the first call right
+after load, one 1 s later, one after 10 s idle and a watch's first callback took 5-164 ms (39
+answers, median 66); the 1 s-later call alone took 12-89 ms (median 64), so a warm call is as slow
+as a cold one. GeoSpoof's override answered the same protocol in 0-17 ms (median 3). Engine patch
+E17 makes each request the override answers wait one of the 39 times, picked at random
+(`GeolocationTiming.sys.mjs`), with the page's `timeout` running and `maximumAge` honoured.
+`geo-answer-latency` measures it: known-gap on 0.1 (median 18 ms in the leak harness), spoofed with
+E17 (medians 80 and 84 ms; the harness itself adds 3-69 ms). Still unmeasured: a Mac whose Location
+Services had no recent fix (these runs followed a fresh one), other Macs, and a request while a
+watch runs.
+
 ### 7. Branding wordmark size (all modes)
 
 Measured: TorZillaPrint reads the size of the about-dialog wordmark. It is 300 × 42 in GeoSpoof
@@ -453,7 +467,11 @@ the order equals R1's. Upstream's ignored `lang` attribute is left as stock.
 Measured: GeoSpoof Browser's accuracy was 39–95, always whole metres, chosen by the extension's
 automatic accuracy. The real network provider's was 9026.353602623592. Whether CoreLocation on a Mac
 gives fractions is **unchecked**. Fix: tiny, together with gap 2. **Fixed 2026-12-28** with gap 2:
-the accuracy gets a fraction in (0, 1) on top of the extension's value.
+the accuracy gets a fraction in (0, 1) on top of the extension's value. **Corrected 2026-12-30**
+(`docs/decisions.md`, "Delivered accuracy is whole metres, as Core Location's is"): Core Location,
+which Firefox uses on a Mac, gave a whole number in all 39 answers measured under rank 6, and
+GeoSpoof a fraction in all 40, so the delivered accuracy is now the configured value rounded to
+whole metres. Altitude, altitudeAccuracy, heading and speed were null in both.
 
 ### 12. WebTransport sends the real `Accept-Language` (language on)
 Read, not measured (it needs an HTTP/3 WebTransport server): `WebTransportSessionProxy::AsyncConnect`
@@ -488,7 +506,8 @@ answered with the spoofed position after 12 and 17 ms. `runtime-switch` measures
 background tab. Fix, not designed: hold an override's answer for a hidden document as Firefox holds
 the device's, with its timeout running, and answer once the tab is shown. Firefox answers then with
 the device's next position, and how long that takes with Core Location isn't measured, so the delay
-to use isn't known (as for rank 6).
+to use isn't known (as for rank 6). Core Location's answer to a request in a tab in front was
+measured on 2026-12-30 (rank 6); its answer when a hidden tab is shown wasn't.
 ### Passkeys: no macOS platform authenticator (all modes; a signing limit, not a location tell)
 Measured (leak-matrix `webauthn-platform-authenticator`): `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`
 is `false` in GeoSpoof Browser and `true` in stock ESR on the same Mac, while
@@ -590,8 +609,9 @@ G1 against R1b, G2 against R2, unless it says otherwise:
 
 ## Not checked
 
-- **CoreLocation**, a Mac's real location source: its first-call time, accuracy, decimals and
-  altitude (gaps 6 and 11). Running it asks macOS for location permission.
+- **CoreLocation** on a Mac without a recent fix, on other Macs, and for a request while a watch
+  runs. Its answer time and format on one Mac with a recent fix were measured on 2026-12-30 (gaps 6
+  and 11).
 - **Any place or language other than Tokyo and Japanese**, in this audit. Since 2026-12-28 the leak
   suite also measures Paris against Mozilla's French ESR (the strings, the widgets, the language
   list) and seven regional places against the build in their language (the language list only,

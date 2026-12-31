@@ -191,9 +191,10 @@ add_task(async function test_bad_file_renamed() {
   }
 });
 
-// Gap ranks 2 and 11: a page never gets the configured digits and a whole-metre accuracy. Each
-// raw position becomes an unrounded point under 0.5 m away with a fractional accuracy, drawn
-// once per raw value per session; the saved file keeps the raw values.
+// Gap ranks 2 and 11: a page never gets the configured digits. Each raw position becomes an
+// unrounded point under 0.5 m away, drawn once per raw value per session, with the accuracy in
+// whole metres, as Core Location gives it (measured 2026-12-30); the saved file keeps the raw
+// values.
 const M_PER_DEG = 111320;
 function decimals(x) {
   return (String(x).split(".")[1] ?? "").length;
@@ -207,12 +208,7 @@ function assertNatural(got, raw, label) {
     0.5 / (M_PER_DEG * Math.cos((raw.latitude * Math.PI) / 180)),
     `${label}: longitude within 0.5 m`
   );
-  Assert.ok(!Number.isInteger(got.accuracy), `${label}: accuracy ${got.accuracy} is not whole metres`);
-  if (raw.accuracy + 1 > 100000) {
-    Assert.ok(got.accuracy > raw.accuracy - 1 && got.accuracy <= raw.accuracy, `${label}: accuracy in (raw - 1, raw] at the cap`);
-  } else {
-    Assert.ok(got.accuracy >= raw.accuracy && got.accuracy < raw.accuracy + 1, `${label}: accuracy in [raw, raw + 1)`);
-  }
+  Assert.equal(got.accuracy, Math.max(Math.round(raw.accuracy), 1), `${label}: accuracy in whole metres`);
 }
 add_task(async function test_natural_positions() {
   Engine._resetForTesting();
@@ -235,6 +231,12 @@ add_task(async function test_natural_positions() {
   cap.identities.main.position.accuracy = 100000;
   await Engine.setPolicy(cap, ADDON);
   assertNatural(Engine.resolve("https://b.test/").position, cap.identities.main.position, "at the accuracy cap");
+  for (const [accuracy, n] of [[30.6, 54], [0.3, 55]]) {
+    const fractional = goodPolicy(n);
+    fractional.identities.main.position.accuracy = accuracy;
+    await Engine.setPolicy(fractional, ADDON);
+    assertNatural(Engine.resolve("https://b.test/").position, fractional.identities.main.position, `accuracy ${accuracy}`);
+  }
 });
 add_task(async function test_emulation_policy_service() {
   await Engine.setPolicy(goodPolicy(40), ADDON);

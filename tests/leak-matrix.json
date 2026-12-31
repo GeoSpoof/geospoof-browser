@@ -269,11 +269,19 @@
     },
     {
       "id": "geo-coordinate-precision",
-      "surface": "Digits and accuracy of a delivered position: a real fix has unrounded coordinates and a fractional accuracy; a position with the configured 4 decimals and a whole-metre accuracy stands out (gap ranks 2 and 11)",
+      "surface": "Digits and accuracy of a delivered position: a real fix has unrounded coordinates, and Firefox's macOS provider (Core Location) gives the accuracy in whole metres (39 of 39 answers, measured 2026-12-30); a position with the configured 4 decimals, or a fractional accuracy, stands out (gap ranks 2 and 11)",
       "expected": "spoofed",
-      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr with engine patches E1-E7 and product patches B1-B3, B6-B8, natural positions in GeoSpoofEngine.sys.mjs install(), 2026-12-28 06:42Z, 2/2 cases: 40/40 positions unrounded (>=7 decimals), fractional accuracy and within 1 m of the set point; 20/20 first and later calls agree; e.g. a.test offset 0.23 m, 14/13 decimals, accuracy 76.07433964614563. Before: known-gap (measured on the same build without them, 2026-12-28 06:41Z: 0/40 positions; e.g. a.test offset 0.00 m, 4/4 decimals, accuracy 90). Before: new entry",
+      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr (the development objdir build, engine patches E1-E17, whole-metre accuracy in GeoSpoofEngine.sys.mjs), 2026-12-31 00:37:42Z, 2/2 cases: 40/40 positions unrounded (>=7 decimals), whole-metre accuracy and within 1 m of the set point; 20/20 first and later calls agree; e.g. a.test offset 0.30 m, 14/14 decimals, accuracy 42. Before: known-gap under Core Location's format (the 0.1 beta release app, 2026-12-30 23:52:03Z: 0/40, a fractional accuracy, e.g. 56.77314588881072). Earlier: spoofed for unrounded digits with a fractional accuracy (2026-12-28 06:42Z; docs/decisions.md, \"Delivered accuracy is whole metres, as Core Location's is\")",
       "test": "geo-first-call-cross-site",
       "fixedBy": "engine module natural positions (install)"
+    },
+    {
+      "id": "geo-answer-latency",
+      "surface": "Time from getCurrentPosition to its answer, first call after a cross-site navigation and 1 s later: Firefox's macOS provider (Core Location) took 5-164 ms (39 answers, measured 2026-12-30); an override that answers in a few milliseconds stands out",
+      "expected": "spoofed",
+      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr (the development objdir build, engine patches E1-E17, GeolocationTiming.sys.mjs), 2026-12-31 00:37:42Z, 2/2 cases: 40/40 calls answered in 5-264 ms, median 80 ms (Core Location 5-164 ms, middle half 61-73, plus 100 for the harness); geo-first 73-185 ms (median 81), geo-later 20-187 ms (median 75). Before: known-gap (the 0.1 beta release app, without E17, 2026-12-30 23:52:03Z: 35/40 calls in range, median 18 ms; geo-first 14-50 ms, geo-later 3-69 ms). Before: new entry",
+      "test": "geo-first-call-cross-site",
+      "fixedBy": "E17"
     },
     {
       "id": "geo-watch-position",
