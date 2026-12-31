@@ -72,6 +72,92 @@ add_task(async function promo_prefs_off_by_default() {
     is(defaults.getBoolPref(name, true), false, `${name} defaults to false`);
   }
 });
+// Help links (docs/mozilla-services.md, "Help links"): every "Learn more" link, the Help menu and
+// the About dialog's "GeoSpoof Browser Help" open app.support.baseURL followed by a topic name,
+// and the Help menu's "Share ideas and feedback" opens app.feedback.baseURL. Mozilla's
+// support.mozilla.org and ideas.mozilla.org are about Firefox, so both go to GeoSpoof's help.
+const HELP_URL = "https://geospoof.com/support/browser/";
+add_task(async function help_links_go_to_geospoof() {
+  const defaults = Services.prefs.getDefaultBranch("");
+  for (const name of ["app.support.baseURL", "app.feedback.baseURL"]) {
+    const value = defaults.getStringPref(name, "");
+    is(value, HELP_URL, `${name} defaults to ${HELP_URL}`);
+    // The harness gives app.support.baseURL a user value, so the default is formatted here.
+    is(Services.urlFormatter.formatURL(value), HELP_URL, `${name} has no placeholder to fill`);
+  }
+});
+// The new tab's wallpapers (product/0012-newtab-wallpapers-without-firefox-category): Mozilla's
+// "firefox" category, titled with -brand-product-name and so "GeoSpoof Browser" here, holds
+// Firefox's own artwork (its fox) and Wrexham AFC's crest, so it isn't offered. The other
+// categories are. Fed the list this build bundles, which still has the category.
+add_task(async function newtab_wallpapers_without_firefox_category() {
+  const { WallpaperFeed } = ChromeUtils.importESModule(
+    "resource://newtab/lib/Wallpapers/WallpaperFeed.sys.mjs"
+  );
+  const { Utils } = ChromeUtils.importESModule(
+    "resource://services-settings/Utils.sys.mjs"
+  );
+  const { sinon } = ChromeUtils.importESModule(
+    "resource://testing-common/Sinon.sys.mjs"
+  );
+  const records = (
+    await (
+      await fetch("resource://app/defaults/settings/main/newtab-wallpapers-v2.json")
+    ).json()
+  ).data;
+  const firefox = records.filter(record => record.category == "firefox");
+  Assert.greater(firefox.length, 0, "the bundled wallpaper list has a firefox category");
+  const sandbox = sinon.createSandbox();
+  sandbox.stub(Utils, "baseAttachmentsURL").resolves("https://example.invalid/");
+  const feed = new WallpaperFeed();
+  const sent = [];
+  feed.store = { dispatch: action => sent.push(action) };
+  feed.wallpaperClient = { get: async () => records };
+  try {
+    await feed.updateWallpapers();
+  } finally {
+    sandbox.restore();
+  }
+  const data = type => sent.find(action => action.type == type)?.data;
+  const wallpapers = data("WALLPAPERS_SET");
+  const categories = data("WALLPAPERS_CATEGORY_SET");
+  Assert.deepEqual(
+    wallpapers.filter(wallpaper => wallpaper.category == "firefox").map(w => w.title),
+    [],
+    "no wallpaper in the firefox category is offered"
+  );
+  is(
+    wallpapers.length,
+    records.length - firefox.length,
+    "every other wallpaper is offered"
+  );
+  ok(!categories.includes("firefox"), "the firefox category isn't listed");
+  ok(categories.includes("abstracts"), "the other categories are");
+});
+// Settings > Privacy, "GeoSpoof data collection and use"
+// (product/0013-data-collection-description): Mozilla's "We strive to provide you with choices and
+// collect only the minimal data necessary…" would read as GeoSpoof's statement. It says what the
+// build does instead: telemetry and usage pings aren't sent (branding/geospoof-prefs.js) and there
+// is no crash reporter (mozconfigs/common.mozconfig).
+const DATA_COLLECTION_DESCRIPTION =
+  "GeoSpoof Browser doesn’t send telemetry, usage pings or crash reports.";
+add_task(async function data_collection_description() {
+  await BrowserTestUtils.withNewTab("about:preferences#privacy", async browser => {
+    const doc = browser.contentDocument;
+    await BrowserTestUtils.waitForMutationCondition(
+      doc.documentElement,
+      { childList: true, subtree: true },
+      () => doc.querySelector('[data-l10n-id="data-collection"]')
+    );
+    const fieldset = doc.querySelector('[data-l10n-id="data-collection"]');
+    await doc.l10n.translateElements([fieldset]);
+    is(
+      fieldset.getAttribute("description"),
+      DATA_COLLECTION_DESCRIPTION,
+      "Settings says what this build sends"
+    );
+  });
+});
 // Mozilla's and Google's services this build turns off or changes (docs/mozilla-services.md,
 // "Services"): Mozilla-account Sync, the Terms of Use prompt with its preonboarding modal, and
 // Safe Browsing. Safe Browsing is on exactly when the build has a Google Safe Browsing key

@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Thu, 31 Dec 2026 13:13:56 -0500
+Subject: [PATCH] [product] Settings says this build sends no telemetry
+
+GeoSpoof-Patch: product/0013-data-collection-description
+Why: Settings > Privacy's data collection section said "We strive to provide you with choices and
+ collect only the minimal data necessary to improve { -brand-product-name } for everyone", which
+ with the product name set reads as GeoSpoof's statement about Mozilla's collection. It now says
+ what the build does: no telemetry or usage pings are sent (branding/geospoof-prefs.js) and there
+ is no crash reporter (--disable-crashreporter). en-US only, like the brand terms.
+Upstream: none
+Tests: browser/components/geospoof/test/browser/browser_geospoof_defaults.js
+Leak-matrix: none
+---
+ browser/locales/en-US/browser/preferences/preferences.ftl | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
+index a890aeb..321559b 100644
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -2062,7 +2062,7 @@ permissions-addon-exceptions2 =
+ # The search keyword isn't shown to users but is used to find relevant settings in about:preferences.
+ data-collection =
+     .label = { -brand-short-name } data collection and use
+-    .description = We strive to provide you with choices and collect only the minimal data necessary to improve { -brand-product-name } for everyone.
++    .description = { -brand-product-name } doesn’t send telemetry, usage pings or crash reports.
+     .searchkeywords = telemetry
+ data-collection-link = View Privacy Notice
+ data-collection-preferences-across-profiles =

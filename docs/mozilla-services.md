@@ -36,6 +36,8 @@ How a message is resolved:
   `browser/components/geospoof/test/browser/browser_geospoof_defaults.js`.
 - **Hidden by a patch**: false, and no pref hides it, so `product/0008-hide-mozilla-promos`
   removes it from the UI. Test: `browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js`.
+  Since 2026-12-31 also `product/0012` (the wallpaper category) and `product/0013` (a rewritten
+  sentence), both tested in `browser_geospoof_defaults.js`.
 - **Unreachable**: its feature is off (Sync, the crash reporter, Nimbus), so nothing shows it.
 - **Still shown**: listed under "Open" at the end.
 
@@ -44,7 +46,7 @@ How a message is resolved:
 | `browser/extensions/newtab/webext-glue/locales/en-US/browser/newtab/newtab.ftl` and `browser/locales/en-US/browser/newtab/newtab.ftl` (the same 14 messages) | "Recommended stories: exceptional content curated by the GeoSpoof Browser family" (`newtab-custom-stories-toggle`, `home-prefs-stories-header2`): false, Mozilla curates them | Hidden: `feeds.system.topstories` false (the toggles' `pocketRegion` / `systemTopstories` gate in `ContentSection.jsx` and `AboutPreferences.sys.mjs`), and `feeds.section.topstories` false |
 | | "Download GeoSpoof Browser for mobile", its QR code text and body (`newtab-download-mobile-highlight-*`): false, there is no mobile GeoSpoof Browser | Hidden by Mozilla's default: `mobileDownloadModal.enabled` false (`ActivityStream.sys.mjs` 368) |
 | | "Support GeoSpoof Browser" (`home-prefs-support-firefox-header-srd`): false, sponsored content pays Mozilla | Hidden by `product/0008` |
-| | `newtab-wallpaper-category-title-firefox` = "GeoSpoof Browser": the title of Mozilla's "firefox" wallpaper category | Still shown (Open) |
+| | `newtab-wallpaper-category-title-firefox` = "GeoSpoof Browser": the title of Mozilla's "firefox" wallpaper category, 17 wallpapers in the bundled list. Measured 2026-12-31 (four attachments fetched from Mozilla's CDN): Firefox's fox and its tail, an orange gradient, and Wrexham AFC's crest, so the title presented Mozilla's artwork as this browser's | Hidden by `product/0012-newtab-wallpapers-without-firefox-category`: `WallpaperFeed.sys.mjs` leaves the category out; the other categories stay. The category's other 13 images were not fetched |
 | | "Make GeoSpoof Browser yours" (wallpapers, `newtab-promo-card-title-addons`), "Keep your day in play with GeoSpoof Browser widgets", "Keep your day flowing with GeoSpoof Browser widgets" | True |
 | | `newtab-promo-card-title` "Support GeoSpoof Browser", `newtab-custom-wallpaper-subtitle`, `newtab-activation-window-message-values-focus-message` | No reference; Nimbus is off (`nimbus.rollouts.enabled`, `messaging-system.rsexperimentloader.enabled` false). Inferred unreachable |
 | `browser/locales/en-US/browser/aboutDialog.ftl` | "GeoSpoof Browser Help"; `community-2` "GeoSpoof is designed by Mozilla, a global community…", `community-exp` | Help: true (its link goes to support.mozilla.org, below). `community-2` and `community-exp` are no longer in the dialog (`product/0006-about-geospoof`); the strings stay in the file, unused |
@@ -69,7 +71,7 @@ How a message is resolved:
 | `browser/locales/en-US/browser/preferences/fxaPairDevice.ftl` | "Sync GeoSpoof Browser on your phone or tablet", "Open GeoSpoof Browser on your mobile device" (false) | Unreachable once Sync is off |
 | `browser/locales/en-US/browser/preferences/moreFromMozilla.ftl` | "More from Mozilla", "GeoSpoof Browser for Mobile" (false) | Hidden: `browser.preferences.moreFromMozilla` false (the `moreFromMozilla` Nimbus feature's fallback pref, read in `preferences.js` 434) |
 | `browser/locales/en-US/browser/preferences/preferences.ftl` | `home-prefs-recommended-by-description-generic` "curated by the GeoSpoof Browser family"; `home-prefs-support-firefox-header` "Support GeoSpoof Browser" (the legacy settings layout) | Hidden: `feeds.system.topstories` false; `product/0008` (both layouts) |
-| | `data-collection` "…collect only the minimal data necessary to improve GeoSpoof Browser for everyone"; `data-collection-health-report*` "Send technical and interaction data to Mozilla" | Still shown (Open). The checkbox label is true; with no `MOZ_TELEMETRY_REPORTING` the `-disabled` variant shows ("Data reporting is disabled for this build configuration", `permissions-data.mjs` 348-351) |
+| | `data-collection` "We strive to provide you with choices and collect only the minimal data necessary to improve GeoSpoof Browser for everyone" (read as GeoSpoof's statement); `data-collection-health-report*` "Send technical and interaction data to Mozilla" | `data-collection`'s description is rewritten by `product/0013-data-collection-description` (en-US): "GeoSpoof Browser doesn’t send telemetry, usage pings or crash reports." The checkbox label is true; with no `MOZ_TELEMETRY_REPORTING` the `-disabled` variant shows ("Data reporting is disabled for this build configuration", `permissions-data.mjs` 348-351) |
 | | `privacy-segmentation-radio-off` "Use GeoSpoof Browser recommendations" | Hidden by Mozilla's default: `browser.privacySegmentation.preferences.show` false (`firefox.js` 967) |
 | `browser/locales/en-US/browser/preonboarding.ftl` | "Welcome to GeoSpoof Browser… you agree to the GeoSpoof Browser Terms of Use" (Mozilla's terms; false) | Hidden: the Terms of Use prompt is off with `termsofuse.bypassNotification` true (the default without `MOZILLA_OFFICIAL`; FEAT-002 sets it for release) and `browser.preonboarding.enabled` false (FEAT-002) |
 | `browser/locales/en-US/browser/protections.ftl` | `mobile-app-links` "GeoSpoof Browser Browser for Android and iOS" (false); `passwords-header-content` | Mobile: hidden, `browser.contentblocking.report.show_mobile_app` false. Passwords: true. The VPN card: `browser.vpn_promo.enabled` false |
@@ -93,24 +95,32 @@ window's new tab), `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.ad
 `ui.new-webcompat-reporter.enabled`, and the new tab's weather box,
 `browser.newtabpage.activity-stream.showWeather` and `.widgets.weather.enabled` (2026-12-29).
 
-### Help links that go to Mozilla
+### Help links
 
-These stay for now (legal research: truthful, but Mozilla's support doesn't cover this build;
-inferred). `app.support.baseURL` is `https://support.mozilla.org/1/firefox/%VERSION%/%OS%/%LOCALE%/`
-(`firefox.js` 1561), so every "Learn more" link, the About dialog's "GeoSpoof Browser Help", the
-Help menu and the migration wizard's extension link open support.mozilla.org's Firefox pages.
-Replace them when geospoof.com has a help section for the browser.
+Since 2026-12-31 `app.support.baseURL` and `app.feedback.baseURL` default to
+`https://geospoof.com/support/browser/` (`branding/geospoof-prefs.js`; `docs/decisions.md`, "Help
+links go to GeoSpoof's help"). Mozilla's were
+`https://support.mozilla.org/1/firefox/%VERSION%/%OS%/%LOCALE%/` and `https://ideas.mozilla.org/`
+(`firefox.js` 1561 and 1564; branding prefs load after `firefox.js`, so ours win). Every "Learn
+more" link, the About dialog's "GeoSpoof Browser Help", the Help menu and the migration wizard's
+extension link open that URL followed by Mozilla's topic name (for example
+`https://geospoof.com/support/browser/tracking-protection`), and the Help menu's "Share ideas and
+feedback" opens it as it is. Neither pref is page-visible. Test: `browser_geospoof_defaults.js`
+`help_links_go_to_geospoof` (failing before).
+
+Still Mozilla's, each a full URL in its own pref rather than a topic under the base URL (read in
+`firefox.js` and `all.js`, 2026-12-31): `browser.lna.warning.infoURL`, `identity.sendtabpromo.url`
+and `identity.sendtab.deviceissues.url` (Sync, off), the protections report's
+`browser.contentblocking.report.*.url` (six), `app.normandy.shieldLearnMoreUrl` (studies, off),
+and `signon.firefoxRelay.learn_more_url`. Settings' "View Privacy Notice" opens
+`toolkit.datacollection.infoURL`, Mozilla's Firefox privacy notice.
 
 ### Open
 
-- **The wallpaper category titled "GeoSpoof Browser"** (`newtab-wallpaper-category-title-firefox`)
-  names a category of Mozilla's wallpapers, downloaded from Remote Settings. Whether its images
-  carry Firefox artwork is unmeasured. Fix: retitle or hide that category (a patch to
-  `WallpaperCategories.jsx`), or turn wallpapers off.
-- **Settings > Privacy, "data collection and use"**: "We strive to… collect only the minimal data
-  necessary to improve GeoSpoof Browser for everyone" now reads as GeoSpoof's statement. With
-  every upload off it is not false about what the build does, but GeoSpoof collects nothing, so it
-  should say so. Belongs with the release step's privacy policy.
+- **Mozilla's full support URLs and its privacy notice** (the list under "Help links" above).
+- **The data-collection sentence in other languages**: `product/0013` changes the en-US value
+  only and keeps the message id, so a Mozilla language pack for the interface would show
+  Mozilla's sentence in its language (inferred; whether one installs on this build is unmeasured).
 - **The app's vendor is still Mozilla** (measured 2026-12-28: `application.ini` has
   `Vendor=Mozilla`, and `geospoof --version` prints "Mozilla GeoSpoof 153.9.0esr"). It comes from
   `MOZ_APP_VENDOR` in `browser/moz.configure`, an implied option like B1's. No page can read it

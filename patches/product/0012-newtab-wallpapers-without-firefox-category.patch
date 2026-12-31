@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Thu, 31 Dec 2026 13:13:53 -0500
+Subject: [PATCH] [product] The new tab doesn't offer Mozilla's "firefox"
+ wallpaper category
+
+GeoSpoof-Patch: product/0012-newtab-wallpapers-without-firefox-category
+Why: The new tab's wallpaper picker titles Mozilla's "firefox" category with
+ -brand-product-name, so it read "GeoSpoof Browser" over Firefox's own artwork: 17 wallpapers in
+ the bundled newtab-wallpapers-v2 list, among them Firefox's fox and Wrexham AFC's crest
+ (measured 2026-12-31, attachments fetched from Mozilla's CDN). WallpaperFeed now leaves that
+ category out of the wallpapers and categories it sends; the others are unchanged. Mozilla's
+ test_WallpaperFeed.js expected the category in its order check and no longer does.
+Upstream: none
+Tests: browser/components/geospoof/test/browser/browser_geospoof_defaults.js,
+ browser/extensions/newtab/test/xpcshell/test_WallpaperFeed.js
+Leak-matrix: none
+---
+ .../extensions/newtab/lib/Wallpapers/WallpaperFeed.sys.mjs    | 4 +++-
+ browser/extensions/newtab/test/xpcshell/test_WallpaperFeed.js | 2 +-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/browser/extensions/newtab/lib/Wallpapers/WallpaperFeed.sys.mjs b/browser/extensions/newtab/lib/Wallpapers/WallpaperFeed.sys.mjs
+index 2a3468c..29c7d9e 100644
+--- a/browser/extensions/newtab/lib/Wallpapers/WallpaperFeed.sys.mjs
++++ b/browser/extensions/newtab/lib/Wallpapers/WallpaperFeed.sys.mjs
+@@ -176,8 +176,10 @@ export class WallpaperFeed {
+       );
+     }
+ 
++    // GeoSpoof Browser: the "firefox" category is Firefox's own artwork and its sponsors', and its
++    // title is the product name, so here it would present them as this browser's. Not offered.
+     const wallpapers = [
+-      ...records.map(record => {
++      ...records.filter(record => record.category !== "firefox").map(record => {
+         return {
+           ...record,
+           ...(record.attachment
+diff --git a/browser/extensions/newtab/test/xpcshell/test_WallpaperFeed.js b/browser/extensions/newtab/test/xpcshell/test_WallpaperFeed.js
+index 15d9594..b13ff8f 100644
+--- a/browser/extensions/newtab/test/xpcshell/test_WallpaperFeed.js
++++ b/browser/extensions/newtab/test/xpcshell/test_WallpaperFeed.js
+@@ -240,9 +240,9 @@ add_task(async function test_updateWallpapers_category_order() {
+     .find(call => call.args[0].type === actionTypes.WALLPAPERS_CATEGORY_SET);
+ 
+   Assert.ok(categoryCall, "Expected a WALLPAPERS_CATEGORY_SET dispatch call");
++  // GeoSpoof Browser: the "firefox" category isn't offered.
+   Assert.deepEqual(categoryCall.args[0].data, [
+     "custom-wallpaper",
+-    "firefox",
+     "abstracts",
+     "celestial",
+     "photographs",
