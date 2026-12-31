@@ -29,8 +29,8 @@ code (blueprint section 3):
 10. **Runbooks are checklists** (`docs/rebase.md`, `docs/security-releases.md`), copied into the PR
     and ticked.
 11. **Safety on the build Mac**: never touch the maintainer's own Firefox or its profile; throwaway profiles in
-    `/tmp/gsb-*`; kill only PIDs you started; long builds in the background; no signing
-    keys or other secrets in GitHub Actions; signed commits; gitleaks pre-commit, never `--no-verify`.
+    `/tmp/gsb-*`; kill only PIDs you started; long builds in the background; signing keys and
+    release secrets go only in GitHub's protected `release` environment; signed commits; gitleaks pre-commit, never `--no-verify`.
 12. **Undetectable inside the browser is the goal** (`docs/decisions.md`, "The goal is no tell inside the browser"), not a claim
     about a build. Say what the leak suite measured, and keep measured, read and inferred apart.
 

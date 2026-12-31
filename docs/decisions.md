@@ -2098,3 +2098,12 @@ Browsing: the options").
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,
   "based on Firefox" wording), Widevine, Mozilla services a fork uses by default.
+
+## 2026-12-31: Releases move to GitHub Actions; their secrets live in the protected release environment
+- **Decision:** releases will be built, signed and published from GitHub Actions. Signing keys and
+  other release secrets may be stored only as secrets of the `release` environment, which needs the
+  maintainer's approval and deploys only from `main` and `browser-v*` tags. Until a release runs
+  there, releases stay on the build Mac, including the checksum signature. This replaces "no signing
+  key is on GitHub".
+- **Reason:** the maintainer decided it (2026-12-31); GeoSpoof's iOS and GPS apps release this way.
+- **Evidence:** read the environment's protection rules and its secret names with `gh` (2026-12-31).
