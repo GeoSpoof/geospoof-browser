@@ -91,14 +91,14 @@ Files: {", ".join(f"`{f}`" for f in src)}.
 
 ## 3. The DMG, the complete update and the signed checksums
 
-The first command checks step 0's signature again, without the private key; the checksum uploads run
-only if it passed.
+The first command checks step 0's signature again, without the private key; every upload below runs
+only if it passed, so the DMG and MAR never reach their immutable paths without their checksums.
 
 ```sh
 SUMS=; "{sign}" --verify . && SUMS=SHA256SUMS
-aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{dmg}" \\
+: "${{SUMS:?sign the checksums, step 0}}" && aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{dmg}" \\
   --content-type application/x-apple-diskimage --cache-control "public, max-age=31536000, immutable"
-aws s3 cp --profile geospoof-prod "{mar}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{mar}" \\
+: "${{SUMS:?sign the checksums, step 0}}" && aws s3 cp --profile geospoof-prod "{mar}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{mar}" \\
   --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
 aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/SHA256SUMS" \\
   --content-type text/plain --cache-control "public, max-age=31536000, immutable"
@@ -111,15 +111,16 @@ aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}.asc" "s
 `https://cdn.geospoof.com/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg` always serves the newest release
 (what geospoof.com/browser links to), and `browser/SHA256SUMS` with `browser/SHA256SUMS.asc` beside it
 are the newest release's, which `docs/verify-download.md` checks it against. Short cache, invalidated
-in step 6. `$SUMS` is step 3's.
+in step 6. `$SUMS` is step 3's. The checksums go first and the DMG only if `$SUMS` is set, so the
+stable DMG never changes without them.
 
 ```sh
-aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg" \\
-  --content-type application/x-apple-diskimage --cache-control "public, max-age=300"
 aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}" "s3://${{BUCKET:?run step 1}}/browser/SHA256SUMS" \\
   --content-type text/plain --cache-control "public, max-age=300"
 aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}.asc" "s3://${{BUCKET:?run step 1}}/browser/SHA256SUMS.asc" \\
   --content-type application/pgp-signature --cache-control "public, max-age=300"
+: "${{SUMS:?sign the checksums, step 0}}" && aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg" \\
+  --content-type application/x-apple-diskimage --cache-control "public, max-age=300"
 ```
 
 ## 5. The update feed
