@@ -10,7 +10,8 @@
 // geo-coordinate-precision: the delivered position isn't the configured digits (gap ranks 2 and
 // 11) and has Core Location's format: at least 7 decimals in both coordinates, an accuracy in
 // whole metres (39 of 39 Core Location answers, measured 2026-12-30), within 1 m of the set point,
-// and the page's two calls agree.
+// and the page's later call is at a new position with the same accuracy: Core Location's next
+// fixes after an answer move it (every one of 72, measured 2026-12-31).
 // geo-answer-latency: each call waits as long as Core Location takes to answer
 // (GeolocationTiming.sys.mjs): every call within the measured range plus SLACK_MS, and the median
 // within its middle half plus MEDIAN_SLACK_MS. The harness's own overhead, measured on the 0.1
@@ -18,8 +19,8 @@
 // geo-answer-together: two requests made in one task are answered within TOGETHER_MS of each
 // other, as one device update answers every pending request in Firefox (Geolocation::Update). A
 // third, 30 ms later, is reported: it joins them when it was still waiting.
-// geo-answer-frame: a new frame in the page is not a new position. A running watch isn't called
-// again when two frames load, and a request with a frame added 3 ms after it still waits: every
+// geo-answer-frame: a new frame in the page is not a new position. Two frames loading add no call
+// to a running watch beyond the device's own (at most 3 for one start, WATCH_CALLS), and a request with a frame added 3 ms after it still waits: every
 // wait within the measured range plus SLACK_MS, and the median within its middle half plus
 // MEDIAN_SLACK_MS. Before the fix, each frame's window set the tab's override again.
 // geo-hidden-tab-shown: with the tab in the background, a getCurrentPosition, a watch and a
@@ -30,9 +31,11 @@
 // answer reaches the held request and the watch with it (6 of 6). Spoofed: the 1 s request times out, nothing
 // else is answered while hidden or in the 1.5 s after the tab is shown, and the next request
 // waits within the measured range and is answered within TOGETHER_MS of the held two.
-// geo-watch-repeat: how often that answer calls the watch in the next 700 ms. Core Location
-// called it 2 or 3 times in 6 of 6 launches (twice more 4-12 ms later in 4, once more about
-// 500 ms later in 2, measured 2026-12-31); spoofed means at least twice.
+// geo-watch-repeat: how often that answer calls the watch in the next 700 ms, and whether the
+// later calls are at new positions. Core Location (measured 2026-12-31, 25 launches, 161 starts
+// of the device with a watch running): 3 calls in 143 (two fixes 0-77 ms after the answer, the
+// second within 3 ms of the first), 2 in 18 (one fix 479-569 ms after it), each later call at a
+// new position (72 of 72); spoofed means 2 or 3 calls, all after the first at new positions.
 import { configure, launch, near, PLACES } from "../lib/session.mjs";
 import { sleep } from "../lib/bidi.mjs";
 import { ANSWER_DELAYS_MS } from "../../../additions/browser/components/geospoof/GeolocationTiming.sys.mjs";
@@ -41,6 +44,7 @@ const MAX_AGE_MS = 50;
 const SLACK_MS = 100;
 const MEDIAN_SLACK_MS = 21;
 const TOGETHER_MS = 10;
+const WATCH_CALLS = [2, 3];
 
 export async function run(ctx) {
   const port = ctx.server.address().port;
@@ -115,11 +119,11 @@ export async function run(ctx) {
   const answered = rows.filter(r => typeof r.lat === "number");
   const natural = answered.filter(r => decimals(r.lat) >= 7 && decimals(r.lon) >= 7 && Number.isInteger(r.acc) && metres(r) < 1);
   const pairs = first.map(f => [f, rows.find(r => r.k === "geo-later" && r.run === f.run)]);
-  const agree = pairs.filter(([f, l]) => l && f.lat === l.lat && f.lon === l.lon && f.acc === l.acc).length;
+  const moved = pairs.filter(([f, l]) => l && (f.lat !== l.lat || f.lon !== l.lon) && f.acc === l.acc).length;
   const sample = answered[0];
   surfaces["geo-coordinate-precision"] = {
-    measured: answered.length === rows.length && natural.length === rows.length && agree === pairs.length ? "spoofed" : "known-gap",
-    value: `${natural.length}/${rows.length} positions unrounded (>=7 decimals), whole-metre accuracy and within 1 m of the set point; ${agree}/${pairs.length} first and later calls agree${sample ? `; e.g. ${sample.host} offset ${metres(sample).toFixed(2)} m, ${decimals(sample.lat)}/${decimals(sample.lon)} decimals, accuracy ${sample.acc}` : ""}`,
+    measured: answered.length === rows.length && natural.length === rows.length && moved === pairs.length ? "spoofed" : "known-gap",
+    value: `${natural.length}/${rows.length} positions unrounded (>=7 decimals), whole-metre accuracy and within 1 m of the set point; ${moved}/${pairs.length} later calls at a new position with the same accuracy${sample ? `; e.g. ${sample.host} offset ${metres(sample).toFixed(2)} m, ${decimals(sample.lat)}/${decimals(sample.lon)} decimals, accuracy ${sample.acc}` : ""}`,
   };
   const cl = [...ANSWER_DELAYS_MS].sort((a, b) => a - b);
   const at = (xs, q) => xs[Math.floor((xs.length - 1) * q)];
@@ -144,11 +148,11 @@ export async function run(ctx) {
   };
   const fWaits = framed.map(f => f.waitMs).filter(w => typeof w === "number").sort((a, b) => a - b);
   const fMedian = at(fWaits, 0.5);
-  const oneCall = framed.filter(f => f.watchCalls === 1).length;
+  const oneCall = framed.filter(f => f.watchCalls >= 1 && f.watchCalls <= WATCH_CALLS.at(-1)).length;
   const fInRange = fWaits.filter(w => w >= lo && w <= hi + SLACK_MS).length;
   surfaces["geo-answer-frame"] = {
     measured: oneCall === framed.length && fInRange === framed.length && fMedian >= q1 && fMedian <= q3 + MEDIAN_SLACK_MS ? "spoofed" : "known-gap",
-    value: `a watch called once while two frames loaded ${oneCall}/${framed.length}; a request with a frame added 3 ms later answered in ${lo}-${hi + SLACK_MS} ms ${fInRange}/${framed.length}, waits ${fWaits[0]}-${fWaits.at(-1)} ms, median ${fMedian}`,
+    value: `a watch called 1-${WATCH_CALLS.at(-1)} times while two frames loaded ${oneCall}/${framed.length} (${[...new Set(framed.map(f => f.watchCalls))].sort().join(", ")}); a request with a frame added 3 ms later answered in ${lo}-${hi + SLACK_MS} ms ${fInRange}/${framed.length}, waits ${fWaits[0]}-${fWaits.at(-1)} ms, median ${fMedian}`,
   };
   const h = hidden;
   const together3 = h && typeof h.kick === "number" && h.get.length === 1 && h.watch.length >= 1 &&
@@ -159,9 +163,10 @@ export async function run(ctx) {
     measured: !h ? "other" : quiet && together3 && h.kickWaitMs >= lo && h.kickWaitMs <= hi + SLACK_MS ? "spoofed" : "known-gap",
     value: h ? `hidden ${h.hidden}; answered while hidden ${h.whileHidden}, 1.5 s after shown ${h.afterShown} (request, watch); 1 s request ${h.timedOut === 3 ? "timed out" : h.timedOut}; next request waited ${h.kickWaitMs} ms and reached the held request ${typeof h.get[0] === "number" ? Math.round(h.get[0] - h.kick) : h.get[0]} ms and the watch ${typeof h.watch[0] === "number" ? Math.round(h.watch[0] - h.kick) : h.watch[0]} ms from it` : "not run",
   };
+  const allMoved = h && h.moved.length === h.watch.length - 1 && h.moved.every(Boolean);
   surfaces["geo-watch-repeat"] = {
-    measured: !h ? "other" : h.watch.length >= 2 ? "spoofed" : "known-gap",
-    value: h ? `the watch was called ${h.watch.length} time(s) in the 700 ms after the next request's answer${h.watch.length > 1 ? `, ${h.watch.slice(1).map(t => Math.round(t - h.watch[0])).join(", ")} ms after the first` : ""}` : "not run",
+    measured: !h ? "other" : WATCH_CALLS.includes(h.watch.length) && allMoved ? "spoofed" : "known-gap",
+    value: h ? `the watch was called ${h.watch.length} time(s) in the 700 ms after the next request's answer${h.watch.length > 1 ? `, ${h.watch.slice(1).map(t => Math.round(t - h.watch[0])).join(", ")} ms after the first, ${h.moved.filter(Boolean).length}/${h.moved.length} at a new position` : ""}` : "not run",
   };
   const ages = rows.map(r => r.ageMs).filter(a => typeof a === "number");
   const fresh = ages.filter(a => a < MAX_AGE_MS).length;

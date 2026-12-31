@@ -36,74 +36,94 @@ Why: an override answered getCurrentPosition and a watch's first callback
  (E14). A timer may fire up to an eighth of its delay late (TimerThread
  coalescing), which added 8 ms at the median, so the wait is armed for most
  of the delay and then for the rest. An empty list answers at once, as
- before.
+ before. A maximumAge hit answers with the last position as it was
+ delivered, its timestamp unchanged, as Firefox's cache does (it had been
+ restamped, so the cache never aged).
+ After an answer Core Location called a running watch once or twice more,
+ each at a new position (measured 2026-12-31, 161 starts of the device over
+ 25 launches: two more fixes in 143, 0-77 ms after the answer and within
+ 3 ms of each other, one more in 18, 479-569 ms after; 98 of 98 fixes
+ moved, most by under 3 cm); the override had called it once. An optional
+ answerRepeatsMs list of time pairs and answerStepsUm list of step lengths
+ bring those fixes: each answer picks a pair, and each fix is a step drawn
+ between neighbouring lengths in a random direction, kept within the
+ longest of them of the set position. A request made before they come
+ starts the device again, as in Firefox: they aren't delivered, and the
+ position it is answered with has moved on by them.
 Upstream: none
 Tests: dom/geolocation/test/browser/browser_geospoof_answer_delay.js
-Leak-matrix: geo-answer-latency, geo-answer-together, geo-hidden-tab, geo-hidden-tab-shown
+Leak-matrix: geo-answer-latency, geo-answer-together, geo-hidden-tab, geo-hidden-tab-shown, geo-watch-repeat
 ---
- docshell/base/BrowsingContext.cpp             |   3 +-
- docshell/base/BrowsingContext.h               |   2 +-
- dom/chrome-webidl/BrowsingContext.webidl      |   4 +-
- dom/geolocation/Geolocation.cpp               |  88 ++++-
- dom/geolocation/Geolocation.h                 |  17 +
+ docshell/base/BrowsingContext.cpp             |   5 +-
+ docshell/base/BrowsingContext.h               |   3 +-
+ dom/chrome-webidl/BrowsingContext.webidl      |   7 +-
+ dom/geolocation/Geolocation.cpp               | 193 +++++++-
+ dom/geolocation/Geolocation.h                 |  31 ++
  dom/geolocation/test/browser/browser.toml     |   3 +
- .../browser/browser_geospoof_answer_delay.js  | 334 ++++++++++++++++++
- 7 files changed, 447 insertions(+), 4 deletions(-)
+ .../browser/browser_geospoof_answer_delay.js  | 441 ++++++++++++++++++
+ 7 files changed, 679 insertions(+), 4 deletions(-)
  create mode 100644 dom/geolocation/test/browser/browser_geospoof_answer_delay.js
 
 diff --git a/docshell/base/BrowsingContext.cpp b/docshell/base/BrowsingContext.cpp
-index 369a77b..6645ec7 100644
+index 369a77b..c24a844 100644
 --- a/docshell/base/BrowsingContext.cpp
 +++ b/docshell/base/BrowsingContext.cpp
-@@ -3830,7 +3830,7 @@ RefPtr<nsGeolocationService> BrowsingContext::GetGeolocationServiceOverride() {
+@@ -3830,7 +3830,8 @@ RefPtr<nsGeolocationService> BrowsingContext::GetGeolocationServiceOverride() {
  
  void BrowsingContext::SetGeolocationServiceOverride(
      const Optional<nsIDOMGeoPosition*>& aGeolocationOverride,
 -    bool aWithoutPrompt) {
-+    bool aWithoutPrompt, const Sequence<uint32_t>& aAnswerDelaysMs) {
++    bool aWithoutPrompt, const Sequence<uint32_t>& aAnswerDelaysMs,
++    const Sequence<uint32_t>& aRepeatsMs, const Sequence<uint32_t>& aStepsUm) {
    MOZ_ASSERT(
        IsTop(),
        "Should only set GeolocationServiceOverride in the top browsing context");
-@@ -3849,6 +3849,7 @@ void BrowsingContext::SetGeolocationServiceOverride(
+@@ -3849,7 +3850,9 @@ void BrowsingContext::SetGeolocationServiceOverride(
        }
      }
      mGeolocationServiceOverride->SetAnswersWithoutPrompt(aWithoutPrompt);
 +    mGeolocationServiceOverride->SetAnswerDelays(aAnswerDelaysMs);
      mGeolocationServiceOverride->Update(aGeolocationOverride.Value());
++    mGeolocationServiceOverride->SetAnswerRepeats(aRepeatsMs, aStepsUm);
    } else if (RefPtr<nsGeolocationService> serviceOverride =
                   mGeolocationServiceOverride.forget()) {
+     // Create an original service and move the locators.
 diff --git a/docshell/base/BrowsingContext.h b/docshell/base/BrowsingContext.h
-index d70642d..1a661bd 100644
+index d70642d..52c4916 100644
 --- a/docshell/base/BrowsingContext.h
 +++ b/docshell/base/BrowsingContext.h
-@@ -723,7 +723,7 @@ class BrowsingContext : public nsILoadContext,
+@@ -723,7 +723,8 @@ class BrowsingContext : public nsILoadContext,
  
    void SetGeolocationServiceOverride(
        const Optional<nsIDOMGeoPosition*>& aGeolocationOverride,
 -      bool aWithoutPrompt);
-+      bool aWithoutPrompt, const Sequence<uint32_t>& aAnswerDelaysMs);
++      bool aWithoutPrompt, const Sequence<uint32_t>& aAnswerDelaysMs,
++      const Sequence<uint32_t>& aRepeatsMs, const Sequence<uint32_t>& aStepsUm);
  
    dom::TouchEventsOverride TouchEventsOverride() const;
    bool TargetTopLevelLinkClicksToBlank() const;
 diff --git a/dom/chrome-webidl/BrowsingContext.webidl b/dom/chrome-webidl/BrowsingContext.webidl
-index 4655f59..d40210e 100644
+index 4655f59..a00fe8b 100644
 --- a/dom/chrome-webidl/BrowsingContext.webidl
 +++ b/dom/chrome-webidl/BrowsingContext.webidl
-@@ -230,9 +230,11 @@ interface BrowsingContext {
+@@ -230,9 +230,14 @@ interface BrowsingContext {
    // before the watcher is started.
    // withoutPrompt: the tab's location requests are answered with no permission
    // prompt while this override is set, unless the user decided for the site.
 +  // answerDelaysMs: each request waits a delay picked at random from the list.
++  // answerRepeatsMs, answerStepsUm: the device's next fixes after an answer.
    undefined setGeolocationServiceOverride(
        optional nsIDOMGeoPosition position,
 -      optional boolean withoutPrompt = false);
 +      optional boolean withoutPrompt = false,
-+      optional sequence<unsigned long> answerDelaysMs = []);
++      optional sequence<unsigned long> answerDelaysMs = [],
++      optional sequence<unsigned long> answerRepeatsMs = [],
++      optional sequence<unsigned long> answerStepsUm = []);
  
    // The watchedByDevTools flag indicates whether or not DevTools are currently
    // debugging this browsing context.
 diff --git a/dom/geolocation/Geolocation.cpp b/dom/geolocation/Geolocation.cpp
-index e1c2859..2490661 100644
+index e1c2859..db1af85 100644
 --- a/dom/geolocation/Geolocation.cpp
 +++ b/dom/geolocation/Geolocation.cpp
 @@ -11,6 +11,7 @@
@@ -114,7 +134,15 @@ index e1c2859..2490661 100644
  #include "mozilla/Services.h"
  #include "mozilla/StaticPrefs_geo.h"
  #include "mozilla/StaticPtr.h"
-@@ -124,6 +125,8 @@ class nsGeolocationRequest final : public ContentPermissionRequestBase,
+@@ -37,6 +38,7 @@
+ #include "nsPIDOMWindowInlines.h"
+ #include "nsServiceManagerUtils.h"
+ #include "nsThreadUtils.h"
++#include <numbers>
+ #include "nsXULAppAPI.h"
+ 
+ class nsIPrincipal;
+@@ -124,6 +126,8 @@ class nsGeolocationRequest final : public ContentPermissionRequestBase,
      mShutdown = true;
      StopTimeoutTimer();
    }
@@ -123,7 +151,7 @@ index e1c2859..2490661 100644
  
    void SetPromptBehavior(
        geolocation::SystemGeolocationPermissionBehavior aBehavior) {
-@@ -174,6 +177,8 @@ class nsGeolocationRequest final : public ContentPermissionRequestBase,
+@@ -174,6 +178,8 @@ class nsGeolocationRequest final : public ContentPermissionRequestBase,
    bool mShutdown;
    bool mSeenAnySignal = false;
    bool mAllowedWithoutPrompt = false;
@@ -132,7 +160,7 @@ index e1c2859..2490661 100644
    nsCOMPtr<nsIEventTarget> mMainThreadSerialEventTarget;
  
    SystemGeolocationPermissionBehavior mBehavior;
-@@ -497,13 +502,34 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+@@ -497,11 +503,31 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
      // okay, we can return a cached position
      // getCurrentPosition requests serviced by the cache
      // will now be owned by the RequestSendLocationEvent
@@ -160,15 +188,12 @@ index e1c2859..2490661 100644
      // An override stands for the device's current position, so it is stamped
      // when it is delivered rather than when it was set.
      nsCOMPtr<nsIDOMGeoPositionCoords> coords;
-     if (isOverride && position &&
+-    if (isOverride && position &&
++    if (isOverride && !gs->AnswersAfterDelay() && position &&
          NS_SUCCEEDED(position->GetCoords(getter_AddRefs(coords))) && coords) {
--      position = new nsGeoPosition(coords, PR_Now() / PR_USEC_PER_MSEC);
-+      position = new nsGeoPosition(coords, now);
-+      gs->mAnsweredAtMs = now;
+       position = new nsGeoPosition(coords, PR_Now() / PR_USEC_PER_MSEC);
      }
-     Update(position);
- 
-@@ -550,6 +576,49 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+@@ -550,6 +576,48 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
    return NS_OK;
  }
  
@@ -211,42 +236,147 @@ index e1c2859..2490661 100644
 +    return;
 +  }
 +  gs->mDeliveredAt = mAnswerAt;
-+  gs->mAnsweredAtMs = PR_Now() / PR_USEC_PER_MSEC;
-+  gs->Update(new nsGeoPosition(coords, gs->mAnsweredAtMs));
++  gs->Deliver(std::exchange(gs->mStepsAhead, 0), true);
 +}
 +
  void nsGeolocationRequest::SetTimeoutTimer() {
    MOZ_ASSERT(!mShutdown, "set timeout after shutdown");
  
-@@ -913,6 +982,23 @@ CachedPositionAndAccuracy nsGeolocationService::GetCachedPosition() {
+@@ -913,6 +981,129 @@ CachedPositionAndAccuracy nsGeolocationService::GetCachedPosition() {
    return mLastPosition;
  }
  
++static double Uniform() {
++  return double(RandomUint64OrDie() >> 11) / double(1ULL << 53);
++}
++
++// Between two neighbouring values of a sorted list, so draws spread as a
++// device's do.
++static double DrawBetween(const nsTArray<uint32_t>& d) {
++  const size_t last = d.Length() - 1;
++  const double u = Uniform() * last;
++  const size_t i = size_t(u);
++  return i >= last ? d[last] : d[i] + (u - i) * (d[i + 1] - d[i]);
++}
++
 +TimeStamp nsGeolocationService::NextAnswerAt() {
 +  const TimeStamp now = TimeStamp::Now();
 +  if (!mNextAnswerAt.IsNull() && mNextAnswerAt > now &&
 +      mNextAnswerAt != mDeliveredAt) {
 +    return mNextAnswerAt;
 +  }
-+  // Between two neighbouring times, so answers spread as a device's do.
-+  const nsTArray<uint32_t>& d = mAnswerDelaysMs;
-+  const size_t last = d.Length() - 1;
-+  const double u =
-+      double(RandomUint64OrDie() >> 11) / double(1ULL << 53) * last;
-+  const size_t i = size_t(u);
-+  const double ms = i >= last ? d[last] : d[i] + (u - i) * (d[i + 1] - d[i]);
-+  mNextAnswerAt = now + TimeDuration::FromMilliseconds(ms);
++  // The request starts the device again: fixes still to come aren't
++  // delivered, but the position it answers with has moved on by them.
++  if (mRepeatTimer) {
++    mRepeatTimer->Cancel();
++    mRepeatTimer = nullptr;
++    mStepsAhead += std::exchange(mRepeatsLeft, 0);
++  }
++  mNextAnswerAt =
++      now + TimeDuration::FromMilliseconds(DrawBetween(mAnswerDelaysMs));
 +  return mNextAnswerAt;
++}
++
++void nsGeolocationService::SetAnswerRepeats(
++    const FallibleTArray<uint32_t>& aRepeatsMs,
++    const FallibleTArray<uint32_t>& aStepsUm) {
++  mAnswerRepeatsMs.Assign(aRepeatsMs);
++  mAnswerStepsUm.Assign(aStepsUm);
++  mAnswerStepsUm.Sort();
++  if (mRepeatTimer) {
++    mRepeatTimer->Cancel();
++    mRepeatTimer = nullptr;
++  }
++  mRepeatsLeft = mStepsAhead = 0;
++  nsCOMPtr<nsIDOMGeoPositionCoords> c;
++  if (mLastPosition.position &&
++      NS_SUCCEEDED(mLastPosition.position->GetCoords(getter_AddRefs(c))) &&
++      c) {
++    c->GetLatitude(&mSetLat);
++    c->GetLongitude(&mSetLon);
++  }
++}
++
++void nsGeolocationService::Deliver(uint32_t aSteps, bool aAnswer) {
++  nsCOMPtr<nsIDOMGeoPositionCoords> c;
++  if (!mLastPosition.position ||
++      NS_FAILED(mLastPosition.position->GetCoords(getter_AddRefs(c))) || !c) {
++    return;
++  }
++  double lat, lon, alt, acc, altAcc, heading, speed;
++  c->GetLatitude(&lat);
++  c->GetLongitude(&lon);
++  c->GetAltitude(&alt);
++  c->GetAccuracy(&acc);
++  c->GetAltitudeAccuracy(&altAcc);
++  c->GetHeading(&heading);
++  c->GetSpeed(&speed);
++  const double perDeg = 111320;
++  const double cosLat = std::max(std::cos(lat * std::numbers::pi / 180), 1e-9);
++  for (; aSteps && !mAnswerStepsUm.IsEmpty(); aSteps--) {
++    // A listed length in a random direction that stays within the longest
++    // length of the set position, else halfway back to it.
++    const double m = DrawBetween(mAnswerStepsUm) / 1e6;
++    const double toY = (mSetLat - lat) * perDeg;
++    const double toX = (mSetLon - lon) * perDeg * cosLat;
++    double dy = toY / 2, dx = toX / 2;
++    for (int i = 0; i < 8; i++) {
++      const double dir = 2 * std::numbers::pi * Uniform();
++      if (std::hypot(m * std::cos(dir) - toY, m * std::sin(dir) - toX) * 1e6 <=
++          mAnswerStepsUm.LastElement()) {
++        dy = m * std::cos(dir);
++        dx = m * std::sin(dir);
++        break;
++      }
++    }
++    lat += dy / perDeg;
++    lon += dx / (perDeg * cosLat);
++  }
++  mAnsweredAtMs = PR_Now() / PR_USEC_PER_MSEC;
++  Update(new nsGeoPosition(lat, lon, alt, acc, altAcc, heading, speed,
++                           mAnsweredAtMs));
++  if (aAnswer && !mAnswerRepeatsMs.IsEmpty()) {
++    const size_t i =
++        std::min(size_t(Uniform() * (mAnswerRepeatsMs.Length() / 2)),
++                 mAnswerRepeatsMs.Length() / 2 - 1);
++    const uint32_t first = mAnswerRepeatsMs[2 * i];
++    const uint32_t second = mAnswerRepeatsMs[2 * i + 1];
++    mRepeatsLeft = second ? 2 : 1;
++    mRepeatGapMs = second ? second - first : 0;
++    ArmRepeat(TimeDuration::FromMilliseconds(first + Uniform()));
++  }
++}
++
++void nsGeolocationService::ArmRepeat(TimeDuration aDelay) {
++  mRepeatAt = TimeStamp::Now() + aDelay;
++  // A timer may fire up to an eighth of its delay late (TimerThread).
++  NS_NewTimerWithCallback(
++      getter_AddRefs(mRepeatTimer),
++      [self = RefPtr{this}](nsITimer*) {
++        const TimeDuration left = self->mRepeatAt - TimeStamp::Now();
++        if (left > TimeDuration::FromMilliseconds(1)) {
++          self->ArmRepeat(left);
++          return;
++        }
++        self->mRepeatTimer = nullptr;
++        if (--self->mRepeatsLeft) {
++          self->ArmRepeat(
++              TimeDuration::FromMilliseconds(self->mRepeatGapMs + Uniform()));
++        }
++        self->Deliver(1, false);
++      },
++      aDelay.MultDouble(8.0 / 9), nsITimer::TYPE_ONE_SHOT,
++      "nsGeolocationService::ArmRepeat"_ns);
 +}
 +
  nsresult nsGeolocationService::StartDevice() {
    if (!StaticPrefs::geo_enabled()) {
      return NS_ERROR_NOT_AVAILABLE;
 diff --git a/dom/geolocation/Geolocation.h b/dom/geolocation/Geolocation.h
-index e9c0a8a..6b1b88d 100644
+index e9c0a8a..2473681 100644
 --- a/dom/geolocation/Geolocation.h
 +++ b/dom/geolocation/Geolocation.h
-@@ -79,6 +79,21 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+@@ -79,6 +79,29 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
    // An override that answers its tab's requests with no permission prompt.
    void SetAnswersWithoutPrompt(bool aValue) { mAnswersWithoutPrompt = aValue; }
    bool AnswersWithoutPrompt() const { return mAnswersWithoutPrompt; }
@@ -265,15 +395,29 @@ index e9c0a8a..6b1b88d 100644
 +  // time it last delivered.
 +  EpochTimeStamp mAnsweredAtMs = 0;
 +  mozilla::TimeStamp mDeliveredAt;
++  // An answer brings the device's next fixes at one of these pairs of times
++  // after it (the second 0 for one fix), each a step of a length drawn from
++  // aStepsUm from the last, within the longest of them of the set position.
++  void SetAnswerRepeats(const FallibleTArray<uint32_t>& aRepeatsMs,
++                        const FallibleTArray<uint32_t>& aStepsUm);
++  // Delivers the position aSteps fixes on, stamped now; an answer plans more.
++  MOZ_CAN_RUN_SCRIPT_BOUNDARY void Deliver(uint32_t aSteps, bool aAnswer);
++  uint32_t mStepsAhead = 0;
  
    void SetCachedPosition(nsIDOMGeoPosition* aPosition);
    CachedPositionAndAccuracy GetCachedPosition();
-@@ -123,6 +138,8 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+@@ -123,6 +146,14 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
    // accuracy.
    mozilla::Maybe<bool> mStarting;
    bool mAnswersWithoutPrompt = false;
 +  nsTArray<uint32_t> mAnswerDelaysMs;
 +  mozilla::TimeStamp mNextAnswerAt;
++  void ArmRepeat(mozilla::TimeDuration aDelay);
++  nsTArray<uint32_t> mAnswerRepeatsMs, mAnswerStepsUm;
++  nsCOMPtr<nsITimer> mRepeatTimer;
++  mozilla::TimeStamp mRepeatAt;
++  uint32_t mRepeatsLeft = 0, mRepeatGapMs = 0;
++  double mSetLat = 0, mSetLon = 0;
  };
  
  namespace mozilla::dom {
@@ -293,10 +437,10 @@ index a9d0ccb..48db87e 100644
  
 diff --git a/dom/geolocation/test/browser/browser_geospoof_answer_delay.js b/dom/geolocation/test/browser/browser_geospoof_answer_delay.js
 new file mode 100644
-index 0000000..43186db
+index 0000000..16ba495
 --- /dev/null
 +++ b/dom/geolocation/test/browser/browser_geospoof_answer_delay.js
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,441 @@
 +/* Any copyright is dedicated to the Public Domain.
 +   http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -312,7 +456,10 @@ index 0000000..43186db
 +// device position does; clearing it sends a waiting request to the real
 +// device. An answer is one device update: it reaches every request and watch
 +// of the tab's shown documents, and a hidden document waits for a later one.
-+// An empty list answers at once.
++// An empty list answers at once. With answerRepeatsMs, an answer brings the
++// device's next fixes at one of the listed pairs of times after it, each a
++// listed step from the last; the next request starts the device again, so
++// fixes still to come move the position it is answered with instead.
 +
 +requestLongerTimeout(3);
 +
@@ -372,7 +519,7 @@ index 0000000..43186db
 +            )
 +          );
 +        content.navigator.geolocation.getCurrentPosition(
-+          p => done({ lat: p.coords.latitude }),
++          p => done({ lat: p.coords.latitude, ts: p.timestamp }),
 +          e => done({ error: e.code }),
 +          options
 +        );
@@ -380,13 +527,13 @@ index 0000000..43186db
 +  });
 +}
 +
-+function setOverride(browser, position, withoutPrompt, delays) {
++function setOverride(browser, position, withoutPrompt, delays, repeats = [], steps = []) {
 +  return SpecialPowers.spawn(
 +    browser,
-+    [position, withoutPrompt, delays],
-+    (o, flag, d) => {
++    [position, withoutPrompt, delays, repeats, steps],
++    (o, flag, d, r, st) => {
 +      if (o) {
-+        content.browsingContext.setGeolocationServiceOverride(o, flag, d);
++        content.browsingContext.setGeolocationServiceOverride(o, flag, d, r, st);
 +      } else {
 +        content.browsingContext.setGeolocationServiceOverride();
 +      }
@@ -551,9 +698,14 @@ index 0000000..43186db
 +    await setOverride(browser, override(10, 20), false, [1000]);
 +    const first = await ask(browser);
 +    Assert.greaterOrEqual(first.ms, 995, "the first request waited");
++    await new Promise(r => setTimeout(r, 300));
 +    const cached = await ask(browser, { maximumAge: 60000 });
 +    is(cached.lat, 10, "maximumAge: the override's position");
 +    Assert.less(cached.ms, 500, `maximumAge accepts the last answer (${cached.ms} ms)`);
++    // As Firefox's cache: the cached position keeps the time it was answered.
++    is(cached.ts, first.ts, "a cache hit keeps the answer's timestamp");
++    const aged = await ask(browser, { maximumAge: 200 });
++    Assert.greaterOrEqual(aged.ms, 995, `the last answer aged past maximumAge (${aged.ms} ms)`);
 +    const late = await ask(browser, { maximumAge: 0, timeout: 100 });
 +    is(late.error, 3, "a timeout shorter than the delay times out");
 +    const none = await ask(browser, { maximumAge: 0, timeout: 0 });
@@ -628,6 +780,105 @@ index 0000000..43186db
 +    r = await ask(browser);
 +    is(r.lat, 11, "no list: the override's position");
 +    Assert.less(r.ms, 500, `no list: at once (${r.ms} ms)`);
++    await setOverride(browser, null);
++  });
++});
++
++// Metres between two [lat, lon] points, for steps under a metre.
++function metres(a, b) {
++  const dy = (b[0] - a[0]) * 111320;
++  const dx = (b[1] - a[1]) * 111320 * Math.cos((a[0] * Math.PI) / 180);
++  return Math.hypot(dx, dy);
++}
++
++// In content: a watch for `ms`, then a request; the watch's calls and the answer.
++function watchThenAsk(browser, ms, askAfterFirst = false) {
++  return SpecialPowers.spawn(browser, [ms, askAfterFirst], async (wait, early) => {
++    const geo = content.navigator.geolocation;
++    const t0 = content.performance.now();
++    const seen = [];
++    let asked = null;
++    const ask = () =>
++      new content.Promise(res => {
++        const at = content.performance.now();
++        geo.getCurrentPosition(
++          p => res({ ms: content.performance.now() - at, at: at - t0, pos: [p.coords.latitude, p.coords.longitude] }),
++          e => res({ error: e.code })
++        );
++      });
++    const id = geo.watchPosition(p => {
++      seen.push({ at: content.performance.now() - t0, pos: [p.coords.latitude, p.coords.longitude], acc: p.coords.accuracy });
++      if (early && !asked) {
++        asked = ask();
++      }
++    });
++    await new content.Promise(res => content.setTimeout(res, wait));
++    const next = early ? await asked : await ask();
++    geo.clearWatch(id);
++    return { seen, next };
++  });
++}
++
++add_task(async function test_an_answer_brings_two_more_fixes() {
++  await withGeoTab(async browser => {
++    await setOverride(browser, override(10, 20), false, [200], [20, 25], [100000, 200000]);
++    const { seen, next } = await watchThenAsk(browser, 1000);
++    is(seen.length, 3, `the watch was called 3 times (${seen.map(c => Math.round(c.at))})`);
++    const gaps = seen.slice(1).map((c, i) => c.at - seen[i].at);
++    Assert.ok(gaps[0] >= 19 && gaps[0] < 45, `the first fix came 20 ms after the answer (${gaps[0]})`);
++    Assert.ok(gaps[1] >= 4 && gaps[1] < 25, `the second 5 ms after it (${gaps[1]})`);
++    for (let i = 1; i < seen.length; i++) {
++      const d = metres(seen[i - 1].pos, seen[i].pos);
++      Assert.ok(d > 0.099 && d < 0.201, `fix ${i} moved a listed step (${d} m)`);
++      is(seen[i].acc, 20, `fix ${i} keeps the accuracy`);
++    }
++    Assert.deepEqual(next.pos, seen[2].pos, "the next answer is the last fix");
++    await setOverride(browser, null);
++  });
++});
++
++add_task(async function test_an_answer_brings_one_later_fix() {
++  await withGeoTab(async browser => {
++    await setOverride(browser, override(10, 20), false, [200], [400, 0], [100000, 200000]);
++    const { seen } = await watchThenAsk(browser, 1200);
++    is(seen.length, 2, `the watch was called 2 times (${seen.map(c => Math.round(c.at))})`);
++    const gap = seen[1]?.at - seen[0]?.at;
++    Assert.ok(gap >= 399 && gap < 460, `one fix 400 ms after the answer (${gap})`);
++    await setOverride(browser, null);
++  });
++});
++
++add_task(async function test_a_new_request_moves_the_fixes_still_to_come() {
++  await withGeoTab(async browser => {
++    await setOverride(browser, override(10, 20), false, [200], [100, 105], [100000, 200000]);
++    const { seen, next } = await watchThenAsk(browser, 1000, true);
++    const answerAt = next.at + next.ms;
++    const between = seen.filter(c => c.at > seen[0].at + 10 && c.at < answerAt - 5);
++    is(between.length, 0, `no fix before the new request's answer (${seen.map(c => Math.round(c.at))})`);
++    Assert.greaterOrEqual(next.ms, 195, `the new request waited (${next.ms} ms)`);
++    const d = metres(seen[0].pos, next.pos);
++    Assert.ok(d > 0 && d < 0.401, `its answer moved by the two fixes it replaced (${d} m)`);
++    await setOverride(browser, null);
++  });
++});
++
++add_task(async function test_fixes_stay_near_the_set_point() {
++  await withGeoTab(async browser => {
++    await setOverride(browser, override(10, 20), false, [5], [2, 3], [100000, 200000]);
++    const positions = await SpecialPowers.spawn(browser, [], async () => {
++      const geo = content.navigator.geolocation;
++      const out = [];
++      const id = geo.watchPosition(p => out.push([p.coords.latitude, p.coords.longitude]));
++      for (let i = 0; i < 40; i++) {
++        await new content.Promise(res => geo.getCurrentPosition(res, res));
++        await new content.Promise(res => content.setTimeout(res, 30));
++      }
++      geo.clearWatch(id);
++      return out;
++    });
++    Assert.greater(positions.length, 80, `many fixes (${positions.length})`);
++    const far = Math.max(...positions.map(p => metres([10, 20], p)));
++    Assert.less(far, 0.2001, `every fix within the longest step of the set point (${far} m)`);
 +    await setOverride(browser, null);
 +  });
 +});

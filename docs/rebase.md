@@ -50,7 +50,7 @@ the steps below are done by hand with `prepare-tree.sh` and `export-patches.sh`.
 - [ ] Each patch's own test with `./mach test <path>`; the engine module's xpcshell tests.
 - [ ] Full leak suite, `node tests/leaks/run.mjs`, against the new stock ESR as the oracle. Any
       change in `tests/leak-matrix.json` carries the run as evidence.
-- [ ] Patch budgets still hold (engine patches under 1,800 changed code lines, none over 400), or a
+- [ ] Patch budgets still hold (engine patches under 1,950 changed code lines, none over 400), or a
       decision is written.
 - [ ] A separate reviewer reads the range-diff, the leak report and the matrix diff.
 - [ ] The maintainer's go-ahead before anything is released.

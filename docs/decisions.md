@@ -1968,7 +1968,7 @@ Browsing: the options").
   1,793 of 1,800.
 - **Limit (added 2026-12-31, the second review):** requests are joined only within one tab's
   override in one content process. A page and a cross-site frame in another process draw separate
-  times, where stock's one position update reaches both (likely, not measured). Recorded with the
+  times, where stock's one position update reaches both (read in the source, not measured). Recorded with the
   frame and background-tab change, "A new frame isn't a new position, and an answer reaches the tab
   as one device update".
 ## 2026-12-31: A new leak-matrix entry: geo-answer-together
@@ -2010,7 +2010,7 @@ Browsing: the options").
   background tab after its delay and called no other watch.
 - **Known limits, not fixed:** the override is per tab and per process. A page and a cross-site
   frame in another process each draw their own answer time, where stock's one update reaches both
-  (likely, not measured), and a request in one tab doesn't reach another tab's watch as stock's
+  (read in the source, not measured), and a request in one tab doesn't reach another tab's watch as stock's
   does. After a request starts the device, Core Location called a watch 2 or 3 times (twice more
   4-12 ms later in 4 launches, once more 494-499 ms later in 2); the override calls it once
   (`geo-watch-repeat`). Six launches don't give a distribution to copy.
@@ -2063,6 +2063,69 @@ Browsing: the options").
 - **Reason:** decided by the maintainer (2026-12-31); GitHub's community profile
   reported no security policy, issue templates or contributing guide.
 - **Evidence:** GitHub's guidance on security policies.
+## 2026-12-31: A maximumAge hit keeps the answer's timestamp (E17)
+- **Decision:** with answer delays set, a request whose `maximumAge` accepts the override's last
+  answer gets that position as it was delivered, timestamp unchanged, and the override's age
+  reference stays the time it was answered. Without delays the old restamp stays (E4).
+- **Reason:** the round-five review's third pass (LOW): E17 stamped a hit with the current time and
+  restarted the cache's age, so repeated `maximumAge` calls never aged out, and a hit's timestamp
+  was now where Firefox's cache returns the cached fix with its own (`nsGeolocationRequest::Allow`).
+- **Evidence:** `browser_geospoof_answer_delay.js` gained two assertions in
+  `test_maximum_age_and_timeout`: 86 passed and 2 failed before (the hit was stamped 353 ms after the
+  answer; a `maximumAge: 200` request 300 ms later still hit, after 5 ms), 88 of 88 after. E17 lost one line of code.
+## 2026-12-31: A watch gets Core Location's next fixes after an answer (E17)
+- **Decision:** E17's `setGeolocationServiceOverride` takes two more optional lists, filled by the
+  engine module from `GeolocationTiming.sys.mjs`: `answerRepeatsMs`, Core Location's 144 measured
+  pairs of times after an answer at which it called a running watch again (second 0 for one more
+  call), and `answerStepsUm`, 76 step lengths from its measured distribution under 30 cm. Each
+  answer picks a pair; each fix moves a length drawn between neighbouring values in a random
+  direction, kept within the longest of them of the position set. A request made before the fixes
+  come cancels them, and the position it is answered with has moved on by them. `geo-watch-repeat`
+  is spoofed. Two leak cases now judge against Core Location's behaviour instead of a single
+  callback: `geo-answer-frame` lets a watch be called up to 3 times while frames load (frames
+  still add none), and `geo-coordinate-precision` requires the page's later call to be at a new
+  position with the same accuracy instead of agreeing with the first. The engine-module test
+  `a_new_frame_is_not_a_new_position` allows the same 3 calls.
+- **Reason:** the maintainer's standing instruction to fix a measured, regular difference from
+  stock Firefox (2026-12-31). The earlier entry left it open with six launches. Measured through
+  GeoSpoof Browser 0.1 with GeoSpoof off (Core Location allowed, timings, counts and distance
+  ranges only, never a position), 2026-12-31: 25 launches with a watch running in a tab in front
+  and a `getCurrentPosition` every 4 s, 161 starts of the device. 143 called the watch 3 times
+  (two new fixes, the first 0-77 ms after the answer, mostly 3-13, the second within 3 ms of it)
+  and 18 twice (one new fix 479-569 ms after). The answer itself was the last fix again, with a new
+  timestamp, in 99 of 100 (18 launches where it was read); every new fix moved latitude and longitude (72 of 72), and accuracy
+  changed twice in 98. Steps (98 fixes, 8 launches): under 0.1 mm 29, 0.1 mm-3 cm 29, 3-30 cm 18,
+  30 cm-1 m 9, 1-30 m 13. In 6 launches of 12 back-to-back requests each waited 5-144 ms (13 of 72
+  under 16), so a request made before the fixes come is not answered by them: Firefox's provider
+  restarts Core Location for each request (`CoreLocationLocationProvider::Startup`), and those
+  answers were at a new position in 53 of 66.
+- **Limits, not copied:** steps of 30 cm or more (22 of 98 on this Mac, up to tens of metres; they
+  depend on the Wi-Fi around the Mac and would move the position more than 1 m from the one set),
+  listed in `docs/gaps.md` as "Location updates move less". After the 17 answers faster than 30 ms
+  (an answer before Core Location's own), both fixes came 56-84 ms later; the pairs listed are from
+  the other 144, so a fast answer here is followed by fixes about 10 ms later. One Mac, one place.
+- **Evidence:** `browser_geospoof_answer_delay.js` gained four tasks: 91 passed and 8 failed before
+  (the watch was called once, the position never moved), 103 of 103 after, five runs in a row
+  (build 20261231111920). A run before the last change found a fix landing exactly on the set
+  point (a step toward it as long as the distance); the step is now redrawn, or halves the
+  distance. `browser_geospoof_geo_timing.js` gained `an_answer_brings_core_locations_next_fixes`:
+  65 passed and 6 failed with the new lists and the old actor, 101 of 101 with the new actor.
+  `dom/geolocation/test/browser` 180 passed (3 todo), the engine module's browser tests 286 (1
+  todo), xpcshell 5 of 5.
+  `geo-first-call-cross-site` on build 20261231111920, 16:33:21Z: `geo-watch-repeat` spoofed (3
+  calls, 14 and 15 ms after the first, both at new positions), the other seven cases spoofed; the
+  full suite on the same build, 16:35:18Z, 281 of 281 cases (look-size 11, its full-screen cases
+  fell back as before), `geo-watch-repeat` 3 calls, 9 and 12 ms after the first. E17 is
+  now 239 lines of code and 444 of test; the engine total is 1,924.
+## 2026-12-31: The engine patch budget is 1,950 lines
+- **Decision:** engine patches may total 1,950 changed lines of code, tests excluded (1,800 since
+  2026-12-30). No single patch over 400, as before.
+- **Reason:** E17's next fixes (126 lines, the entry above) fix `geo-watch-repeat`, a difference a
+  page can measure, and the delivery has to be in C++: a fix the engine module set would answer a
+  waiting request, which a cancelled Core Location fix doesn't. As with the last raises, the
+  addition fixes one measured page-visible difference.
+- **Evidence:** 1,924 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,798
+  before. The largest patch, E7, is 352; E17 is 239.
 ## 2026-12-31: Download checksums are signed with OpenPGP
 
 - **Decision:** each release publishes `SHA256SUMS.asc`, an ASCII-armored detached OpenPGP signature

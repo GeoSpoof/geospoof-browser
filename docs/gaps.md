@@ -14,15 +14,16 @@ shows up in pages. What a website can still notice today:
 
 - **Your IP address.** This is the biggest one: every website sees it.
 - **Passkeys.** A login page can see that passkeys saved on your Mac aren't available.
-- **How often a location watch fires.** A page watching your location gets one update where
-  Firefox usually gets two or three.
+- **How far your location moves between updates.** On a Mac it sometimes jumps by metres; in
+  GeoSpoof Browser it stays within about a metre of the place you picked.
 - **Switching cities on an open page.** A page that stays open sees its time zone change.
 - **Small build differences** that only fingerprinting scripts look for.
 - **With Reported Language on**, the names of your Mac's speech voices.
 
-Each one is explained under [The list](#the-list). The list also has three that few can see: a
+Each one is explained under [The list](#the-list). The list also has four that few can see: a
 missing search partner code (only the search engine), downloads not checked against Google's list
-(only the site serving the file), and shared workers on sites you filter by path.
+(only the site serving the file), shared workers on sites you filter by path, and location answers
+in another site's frame or another tab.
 
 ## At a glance
 
@@ -30,13 +31,14 @@ missing search partner code (only the search engine), downloads not checked agai
 | --- | --- | --- | --- |
 | [Your IP address](#your-ip-address) | Every website | Always | Measured |
 | [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
-| [A location watch fires once per update](#a-location-watch-fires-once-per-update) | Sites with location access | When a page watches your location | Measured |
+| [Location updates move less](#location-updates-move-less) | Sites with location access | When a page watches your location for a while | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured |
 | [Speech voice names are in English](#speech-voice-names-stay-in-english) | Sites that read voices | Reported Language on | Measured |
 | [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
 | [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
 | [Shared workers with path filters](#a-shared-worker-keeps-the-first-tabs-setting) | That site | Rare setups | Read |
+| [Location answers in another site's frame or another tab](#location-answers-in-another-sites-frame-or-another-tab) | Sites with location access in both places | When both ask at once | Read |
 
 **Measured** means a test showed it. **Read** means we found it in the source code but no test has
 shown it yet. **Inferred** means we worked it out from other results.
@@ -71,18 +73,19 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **How we know:** measured on the 0.1 release app, 2026-12-30 (leak-matrix entry
   `webauthn-platform-authenticator`, [leak report](leak-report.md)).
 
-### A location watch fires once per update
-- **What differs:** when a page that is watching your location asks for it again, Firefox on a Mac
-  usually calls the page's watch two or three times within half a second. GeoSpoof Browser calls it
-  once.
+### Location updates move less
+- **What differs:** each time Firefox on a Mac gets your location, the Mac's location service sends
+  one or two more updates, each at a slightly different position. GeoSpoof Browser sends them too,
+  at the same times, but it moves each one by less than 30 cm and keeps it within about a metre of
+  the place you picked. On our Mac, about one move in five was 30 cm or more, up to tens of metres.
 - **When it matters:** only on a site that has location access, watches your location
-  (`watchPosition`) and counts the updates.
-- **What you can do:** nothing yet.
-- **Why it stays:** we measured it on one Mac in six tries (two more calls 4 to 12 ms later in four,
-  one more about half a second later in two). That is too few to copy without the copy becoming a
-  pattern of its own. It needs more measurements first.
+  (`watchPosition`) for a while and measures how far each update moves.
+- **What you can do:** nothing.
+- **Why it stays:** the longer moves depend on the Wi-Fi networks around the Mac, and copying them
+  would take your location away from the place you picked.
 - **How we know:** measured, 2026-12-31, against Firefox's own Mac location service with GeoSpoof
-  off (leak-matrix entry `geo-watch-repeat`).
+  off: 161 location requests and 98 moves, recorded as times and distances only (leak-matrix entry
+  `geo-watch-repeat`).
 ### Switching cities while a page is open
 
 - **What differs:** when you pick a new place, open pages switch to it at once. A page that reads its
@@ -170,21 +173,30 @@ shown it yet. **Inferred** means we worked it out from other results.
   through storage it shares, so giving each setting its own worker wouldn't hide it.
 - **How we know:** read in the design.
 
+### Location answers in another site's frame or another tab
+
+- **What differs:** when a page and an embedded frame from another site both ask for your location,
+  GeoSpoof Browser answers each at its own time. A request in one tab doesn't reach a location watch
+  in another tab either. In Firefox, one position update from your Mac reaches all of them at once.
+- **When it matters:** only when both places have location access and compare when they were
+  answered: a page and another site's frame inside it, or one site open in two tabs.
+- **What you can do:** nothing yet.
+- **Why it stays:** each tab's location is set on its own, and another site's frame runs in a
+  separate process, so each draws its own answer time. Sharing one would need changes to how
+  Firefox delivers a set location across processes.
+- **How we know:** read in Firefox's source code and ours; no test has shown it yet.
+
 ## Not tested yet
 
 A difference could hide in any of these. We list them so you know where our tests stop.
 
 - **Your Mac's own location service (Core Location) after a long idle spell.** We measured how fast
   it answers and the format of its answer on one Mac that had just had a location fix (2026-12-30),
-  and GeoSpoof Browser now answers in the same time and format. A Mac that hasn't had a fix for a
-  while may answer more slowly, and other Macs may differ. A page that watches your location was
-  measured in six tries only ([above](#a-location-watch-fires-once-per-update)). Nor were several
-  requests made at once: Firefox answers them together from one position update (read in
-  its source), and GeoSpoof Browser now does too.
-- **Location requests from a frame of another site, or from two tabs.** When a page and an
-  embedded frame from another site both ask for your location, GeoSpoof Browser answers them at
-  separate times, and a request in one tab doesn't reach a location watch in another. In Firefox one
-  position update reaches all of them. Both sides are read in the source code, not measured.
+  and GeoSpoof Browser now answers within the same range of times and in the same format. A Mac
+  that hasn't had a fix for a while may answer more slowly, and other Macs may differ. How often a
+  location watch is called was measured on the same Mac (161 requests), and GeoSpoof Browser now
+  calls it the same way. Several requests made at once weren't measured: Firefox answers them
+  together from one position update (read in its source), and GeoSpoof Browser now does too.
 - **Fingerprinting sites on the current build:** CreepJS, TorZillaPrint and
   [geospoof.com/test](https://geospoof.com/test) were last run on 2026-12-27, before most fixes, and
   always under test automation.

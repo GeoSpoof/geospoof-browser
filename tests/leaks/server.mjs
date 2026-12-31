@@ -653,9 +653,14 @@ function geoFirstPage(q) {
     navigator.geolocation.getCurrentPosition(function (p) {
       navigator.sendBeacon("/log", JSON.stringify({ k: k, run: run, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy,
         ageMs: Date.now() - p.timestamp, waitMs: Date.now() - asked, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }));
-    }, function (e) { navigator.sendBeacon("/log", JSON.stringify({ k: k, run: run, error: e.code + " " + e.message })); },
+    }, function (e) { navigator.sendBeacon("/log", JSON.stringify({ k: k, run: run, error: e.code + " " + e.message + (hiddenSince(asked) ? " (the page was hidden)" : "") })); },
     { maximumAge: 0, timeout: 8000 });
   }
+  // A hidden document gets no position (Geolocation::Update), so a timeout then is the window's
+  // state (another window covering it), not the answer.
+  var hiddenAt = [];
+  document.addEventListener("visibilitychange", function () { if (document.hidden) hiddenAt.push(Date.now()); });
+  function hiddenSince(t) { return document.hidden || hiddenAt.some(function (h) { return h >= t; }); }
   // Two requests in one task, then a third 30 ms later. Firefox answers every pending request from
   // one device update (Geolocation::Update), so the first two arrive together; the third joins them
   // only if it was still waiting, which a short delay can beat.
@@ -675,7 +680,8 @@ function geoFirstPage(q) {
     one(0); one(1);
     setTimeout(function () { one(2); }, 30);
   }
-  // A new frame is not a new position: the watch isn't called again and the request still waits.
+  // A new frame is not a new position: frames add no call to the watch's own and the request still
+// waits.
   function addFrame(then) {
     var f = document.createElement("iframe");
     f.srcdoc = "<p>frame</p>";
@@ -703,9 +709,16 @@ function geoFirstPage(q) {
   var held = null;
   window.gfHold = function () {
     var t = function () { return performance.now(); };
-    held = { hidden: document.hidden, get: [], watch: [], timedOut: null };
+    held = { hidden: document.hidden, get: [], watch: [], moved: [], timedOut: null };
+    var last = null;
     navigator.geolocation.getCurrentPosition(function () { held.get.push(t()); }, function (e) { held.get.push("error " + e.code); }, { maximumAge: 0 });
-    navigator.geolocation.watchPosition(function () { held.watch.push(t()); }, function (e) { held.watch.push("error " + e.code); }, { maximumAge: 0 });
+    // moved: whether each call after the first is at a new position (never the position itself).
+    navigator.geolocation.watchPosition(function (p) {
+      var k = p.coords.latitude + "," + p.coords.longitude;
+      if (last !== null) held.moved.push(k !== last);
+      last = k;
+      held.watch.push(t());
+    }, function (e) { held.watch.push("error " + e.code); }, { maximumAge: 0 });
     navigator.geolocation.getCurrentPosition(function () { held.timedOut = "answered"; }, function (e) { held.timedOut = e.code; }, { maximumAge: 0, timeout: 1000 });
     return String(held.hidden);
   };
