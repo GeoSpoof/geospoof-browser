@@ -233,7 +233,7 @@ export async function run(ctx) {
     steps.push({ step: "site", result: { a1, a2, a3, navA, navB } });
     // tabB has been in the background since tabA opened. Firefox gives a hidden document no
     // position from the device (Geolocation::Update skips it until it is shown), so stock ESR's
-    // getCurrentPosition times out there; GeoSpoof's override answered navB's read at once.
+    // getCurrentPosition times out there; GeoSpoof's override answers navB's read after its delay (E17).
     const navBHidden = await bidi.evaluate(tabB, "String(document.hidden)");
     surfaces["geo-hidden-tab"] = {
       measured: navBHidden !== "true" ? "other" : navB.geo.error?.startsWith("3 ") ? "spoofed" : typeof navB.geo.lat === "number" ? "known-gap" : "other",

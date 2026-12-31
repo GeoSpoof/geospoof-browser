@@ -12,14 +12,20 @@
 // whole metres (39 of 39 Core Location answers, measured 2026-12-30), within 1 m of the set point,
 // and the page's two calls agree.
 // geo-answer-latency: each call waits as long as Core Location takes to answer
-// (GeolocationTiming.sys.mjs): every call within the measured range and the median within its
-// middle half, each plus SLACK_MS for the harness (its own overhead was 3-65 ms with no delay).
+// (GeolocationTiming.sys.mjs): every call within the measured range plus SLACK_MS, and the median
+// within its middle half plus MEDIAN_SLACK_MS. The harness's own overhead, measured on the 0.1
+// release with no delay (2026-12-30 23:52:03Z, 40 calls), was 3-69 ms, median 18, upper quartile 21.
+// geo-answer-together: two requests made in one task are answered within TOGETHER_MS of each
+// other, as one device update answers every pending request in Firefox (Geolocation::Update). A
+// third, 30 ms later, is reported: it joins them when it was still waiting.
 import { configure, launch, near, PLACES } from "../lib/session.mjs";
 import { sleep } from "../lib/bidi.mjs";
 import { ANSWER_DELAYS_MS } from "../../../additions/browser/components/geospoof/GeolocationTiming.sys.mjs";
 
 const MAX_AGE_MS = 50;
 const SLACK_MS = 100;
+const MEDIAN_SLACK_MS = 21;
+const TOGETHER_MS = 10;
 
 export async function run(ctx) {
   const port = ctx.server.address().port;
@@ -31,6 +37,7 @@ export async function run(ctx) {
   };
   const { browser, bidi } = await launch(ctx);
   const rows = [];
+  const together = [];
   try {
     const addon = await configure(ctx, "geo-first-call-cross-site", bidi, { main: PLACES.paris, site: PLACES.tokyo });
     if (!addon) return { cases, surfaces, setupFailed: true };
@@ -50,6 +57,12 @@ export async function run(ctx) {
         }
         rows.push({ k, host, run, want, ...(b ?? { error: "no reply" }) });
       }
+      let t = null;
+      for (let w = 0; w < 10000 && !t; w += 50) {
+        t = ctx.server.beacons.find(x => x.run === run && x.k === "geo-together");
+        if (!t) await sleep(50);
+      }
+      together.push({ host, run, ...(t ?? { error: "no reply" }) });
     }
   } finally {
     await browser.stop();
@@ -95,8 +108,15 @@ export async function run(ctx) {
     return w.length ? `${k} ${w[0]}-${w.at(-1)} ms (median ${at(w, 0.5)})` : `${k} none`;
   };
   surfaces["geo-answer-latency"] = {
-    measured: waits.length === rows.length && inRange === rows.length && median >= q1 && median <= q3 + SLACK_MS ? "spoofed" : "known-gap",
-    value: `${inRange}/${rows.length} calls answered in ${lo}-${hi + SLACK_MS} ms, median ${median} ms (Core Location ${lo}-${hi} ms, middle half ${q1}-${q3}, plus ${SLACK_MS} for the harness); ${span("geo-first")}, ${span("geo-later")}`,
+    measured: waits.length === rows.length && inRange === rows.length && median >= q1 && median <= q3 + MEDIAN_SLACK_MS ? "spoofed" : "known-gap",
+    value: `${inRange}/${rows.length} calls answered in ${lo}-${hi + SLACK_MS} ms, median ${median} ms (Core Location ${lo}-${hi} ms, middle half ${q1}-${q3}, plus ${SLACK_MS} and ${MEDIAN_SLACK_MS} for the harness); ${span("geo-first")}, ${span("geo-later")}`,
+  };
+  const spreads = together.map(t => t.pairSpreadMs).filter(x => typeof x === "number").sort((a, b) => a - b);
+  const close = together.filter(t => t.errors === 0 && t.pairSpreadMs <= TOGETHER_MS).length;
+  const joined = together.filter(t => Math.abs(t.thirdMs - t.firstMs) <= TOGETHER_MS).length;
+  surfaces["geo-answer-together"] = {
+    measured: close === together.length ? "spoofed" : "known-gap",
+    value: `${close}/${together.length} pairs of requests made in one task answered within ${TOGETHER_MS} ms of each other (spread ${spreads[0]}-${spreads.at(-1)} ms); a third 30 ms later joined them ${joined}/${together.length}`,
   };
   const ages = rows.map(r => r.ageMs).filter(a => typeof a === "number");
   const fresh = ages.filter(a => a < MAX_AGE_MS).length;
@@ -104,5 +124,5 @@ export async function run(ctx) {
     measured: fresh === rows.length ? "spoofed" : "known-gap",
     value: `${fresh}/${rows.length} positions under ${MAX_AGE_MS} ms old at delivery (max ${Math.max(...ages)} ms)`,
   };
-  return { cases, surfaces, rows };
+  return { cases, surfaces, rows, together };
 }

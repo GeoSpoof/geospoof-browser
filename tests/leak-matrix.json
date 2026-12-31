@@ -279,7 +279,15 @@
       "id": "geo-answer-latency",
       "surface": "Time from getCurrentPosition to its answer, first call after a cross-site navigation and 1 s later: Firefox's macOS provider (Core Location) took 5-164 ms (39 answers, measured 2026-12-30); an override that answers in a few milliseconds stands out",
       "expected": "spoofed",
-      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr (the development objdir build, engine patches E1-E17, GeolocationTiming.sys.mjs), 2026-12-31 00:37:42Z, 2/2 cases: 40/40 calls answered in 5-264 ms, median 80 ms (Core Location 5-164 ms, middle half 61-73, plus 100 for the harness); geo-first 73-185 ms (median 81), geo-later 20-187 ms (median 75). Before: known-gap (the 0.1 beta release app, without E17, 2026-12-30 23:52:03Z: 35/40 calls in range, median 18 ms; geo-first 14-50 ms, geo-later 3-69 ms). Before: new entry",
+      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr (the development objdir build 20261231000351 from a freshly prepared tree, engine patches E1-E17, GeolocationTiming.sys.mjs), 2026-12-31 05:21:00Z full run, 2/2 cases: 40/40 calls answered in 5-264 ms, median 83 ms (Core Location 5-164 ms, middle half 61-73, plus 100 and, for the median, 21 for the harness); geo-first 27-114 ms (median 89), geo-later 17-104 ms (median 80). The median's slack was 100 ms until 2026-12-31 (docs/decisions.md, \"Location requests waiting together are answered together\"); spoofed under it 2026-12-31 00:37:42Z and 00:38:38Z (medians 80, 84). Before: known-gap (the 0.1 beta release app, without E17, 2026-12-30 23:52:03Z: 35/40 calls in range, median 18 ms; geo-first 14-50 ms, geo-later 3-69 ms). Before: new entry",
+      "test": "geo-first-call-cross-site",
+      "fixedBy": "E17"
+    },
+    {
+      "id": "geo-answer-together",
+      "surface": "Two getCurrentPosition calls made in one task are answered together: Firefox answers every pending request from one device update (Geolocation::Update, read in Geolocation.cpp); two answers at unrelated times stand out",
+      "expected": "spoofed",
+      "evidence": "measured by geo-first-call-cross-site on GeoSpoof Browser 153.9.0esr (the development objdir build 20261231000351 from a freshly prepared tree, engine patches E1-E17 with the shared answer time), 2026-12-31 05:21:00Z full run, 2/2 cases: 20/20 pairs of requests made in one task answered within 10 ms of each other (spread 0-0 ms); a third 30 ms later joined them 18/20. Also spoofed 03:48:16Z and 03:49:09Z (20/20). Before: known-gap with E17's per-request delay (2026-12-31 03:16:33Z, 8/20 pairs within 10 ms, spread 0-64 ms). Before: new entry. docs/decisions.md, \"A new leak-matrix entry: geo-answer-together\"",
       "test": "geo-first-call-cross-site",
       "fixedBy": "E17"
     },
@@ -343,7 +351,7 @@
       "id": "geo-hidden-tab",
       "surface": "getCurrentPosition in a spoofed tab in the background (document.hidden true): Mozilla's ESR gives no position from the device to a hidden document and times out ('spoofed' means no answer, as in stock ESR; 'known-gap' means GeoSpoof's override answered)",
       "expected": "known-gap",
-      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr (the development objdir build, build id 20261230163207, engine patches E1-E16), 2026-12-30 22:46:49Z and 22:37:46Z: the b.test tab, in the background since the a.test tab opened (document.hidden true), got the spoofed Tokyo position at once. Stock ESR in a background tab timed out after 8.1 s (a one-off script, two launches). New entry. docs/decisions.md, \"A new leak-matrix entry: geo-hidden-tab (found, not fixed)\"",
+      "evidence": "measured by runtime-switch on GeoSpoof Browser 153.9.0esr (the development objdir build, build id 20261230163207, engine patches E1-E16), 2026-12-30 22:46:49Z and 22:37:46Z: the b.test tab, in the background since the a.test tab opened (document.hidden true), got the spoofed Tokyo position at once. Stock ESR in a background tab timed out after 8.1 s (a one-off script, two launches). New entry. docs/decisions.md, \"A new leak-matrix entry: geo-hidden-tab (found, not fixed)\". Since E17 answered after its delay: 35 ms and 25 ms on build 20261231000351 (runtime-switch in the full runs 2026-12-31 05:08:13Z and 05:21:00Z, document.hidden true)",
       "test": "runtime-switch",
       "fixedBy": null
     },

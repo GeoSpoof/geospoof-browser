@@ -1683,6 +1683,16 @@ Browsing: the options").
   region. The `Intl` locale `en-KE` is what Firefox gives a page for that Mac by the code above; the
   references can't show it, because `-AppleLocale` reaches only their parent process (their pages
   report `en-US`).
+- **Manila and Firefox's Tagalog build** (added 2026-12-31, from the round-five review): Firefox
+  153.9.0 ships a Tagalog build (`tl` in `shipped-locales`, the code CLDR maps to Filipino, `fil`),
+  and `language.properties` has `tl.accept = true`. Neither the build nor `tl` in the list is used
+  for `fil-PH`. The build: its langpack translates 5,970 of the 11,114 Fluent messages the French
+  and English (British) langpacks have (counted 2026-12-31), so much of its interface is English
+  anyway, and English is an official language of the Philippines; an English build is the likelier
+  setup (inferred). `tl` in the list: whether people in Manila add Tagalog in Firefox's dialog is as
+  unmeasured as whether people in Nairobi add Swahili, and the rule keeps one test for every place,
+  the identity's own language code against `language.properties`, rather than a table of aliases.
+  Revisit if usage data for the Philippines turns up.
 ## 2026-12-30: A new leak-matrix entry: language-list-unlocalized
 - **Decision:** `language-list-unlocalized`, measured by `regional-language-parity`: at Nairobi
   (`sw-KE`) and Manila (`fil-PH`) with the language "match", the same list fields as
@@ -1856,8 +1866,10 @@ Browsing: the options").
   request. A delay drawn from the network provider's 229-298 ms would have been wrong for a Mac.
   Samples are used as measured, uniformly at random, never one fixed value. The measured times
   include Firefox's own steps, which the override path also takes (0-17 ms, median 3, on 0.1), so a
-  spoofed answer is about 3 ms slower at the median than the samples: left as it is. The delay
-  stays out of the hidden-tab case (`geo-hidden-tab`), which needs its own design.
+  spoofed answer is about 3 ms slower at the median than the samples: left as it is. A request
+  in a hidden tab waits the same delay and is then answered, where Firefox doesn't answer it at
+  all; that stays the `geo-hidden-tab` gap, which needs its own design (corrected 2026-12-31: this
+  sentence said the delay stayed out of the hidden-tab case, which the code never did).
 - **Evidence:** measured. Core Location through GeoSpoof Browser 0.1 with GeoSpoof off, Location
   Services allowed, on a MacBook Air (M4) with macOS 27.0.1, 2026-12-30: 10 launches with a fresh
   profile, `getCurrentPosition` right after load (A), 1 s later (B), after 10 s idle (C) and a
@@ -1924,6 +1936,46 @@ Browsing: the options").
   2026-12-30. `Intl.DateTimeFormat().resolvedOptions()` recursion with GeoSpoof off read 27,173 to
   27,178, stock ESR 27,150 to 27,159, in every run; plain recursion and `getTimezoneOffset` overlap
   stock (numbers in docs/gap-audit.md rank 8).
+## 2026-12-31: Location requests waiting together are answered together, at times between the measured ones (E17)
+- **Decision:** E17 amended. The override keeps one pending answer time per tab: a request that has
+  to wait takes it while it is still ahead, and otherwise draws a new one, so requests made while
+  one waits are answered with it. A change of the override clears it. A new time is drawn uniformly
+  between two neighbouring times of the sorted list (a uniform point on the list's piecewise-linear
+  quantile curve) instead of being one of the listed values. `geo-answer-latency`'s median bound is
+  widened by 21 ms, the harness's measured upper-quartile overhead, instead of 100 ms; every call
+  must still lie within Core Location's range plus 100 ms.
+- **Reason:** the round-five review. Each request drew its own delay, so two calls made together
+  were answered at unrelated times, where stock Firefox answers every pending request of a page in
+  one loop when a position arrives (`Geolocation::Update`, read in `Geolocation.cpp`). That stock
+  side is read, not measured: a run on 2026-12-31 against Core Location (the 0.1 release with
+  GeoSpoof off, the Mac's screen locked) got no answer within 20 s to any call, as on the second
+  try in the E17 entry. Drawing listed values made a page's histogram of answer times 39 spikes plus
+  a few ms; drawing between neighbours keeps the range (5-164 ms) and quartiles, removes the spikes,
+  and adds no time outside the measured range. A request made after the pending answer has gone
+  draws afresh, as stock's waits for the device's next position, which the measured call 1 s after
+  an answer covers (12-89 ms). The 100 ms median slack accepted a constant 150 ms delay; the
+  harness's overhead on 0.1 was 3-69 ms, median 18, upper quartile 21 (2026-12-30 23:52:03Z).
+- **Evidence:** `browser_geospoof_answer_delay.js` gained two tasks and failed before the change
+  (69 passed, 5 failed: no wait fell between the times of `[1000, 100]`, and four rounds of four
+  requests made together were answered 706-911 ms apart) and passes with it (74 of 74: each round
+  0 ms apart, 9 of 16 waits between the two times). `geo-answer-together` (next entry): known-gap
+  without the change (2026-12-31 03:16:33Z, 8 of 20 pairs within 10 ms, spread 0-64 ms), spoofed
+  with it (03:48:16Z and 03:49:09Z, 20 of 20, spread 0 ms; a third request 30 ms later joined
+  them 16 of 20 times). `geo-answer-latency` stayed spoofed under the tighter bound (medians 84,
+  85 and 87 ms against 61-94). E17 is now 108 lines of code and 276 of test; the engine total is
+  1,793 of 1,800.
+## 2026-12-31: A new leak-matrix entry: geo-answer-together
+- **Decision:** `geo-first-call-cross-site`'s page makes two `getCurrentPosition` calls in one task
+  2 s after load, and a third 30 ms later, on each of its 20 navigations. Spoofed means both calls
+  of every pair were answered within 10 ms of each other; known-gap otherwise. Whether the third
+  joined them is reported, not judged: it joins only while the answer is still pending, which a
+  short delay can beat, in stock Firefox as here.
+- **Reason:** the gap had no case. The pair needs no reference distribution: stock answers both
+  from one position update. The timing page's location read now records its wait too (`waitMs`,
+  for `geo-hidden-tab`), and `stock-parity` leaves that field out as time-dependent, as it does
+  `ageMs`.
+- **Evidence:** the runs in the entry above, and the full run on build 20261231000351 (2026-12-31
+  05:21:00Z, 281 of 281 cases): 20 of 20 pairs, spread 0 ms.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

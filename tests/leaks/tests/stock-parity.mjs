@@ -13,6 +13,7 @@ import fs from "node:fs";
 /** Paths left out of the comparison, and why. Nothing here is a build identity: none was needed. */
 const IGNORED = {
   "collect.geo.ageMs": "milliseconds since the position was taken; differs between any two runs",
+  "collect.geo.waitMs": "milliseconds from the call to the answer; differs between any two runs",
   "collect.watch.at": "the time the watch fired",
   "collect.xsltDateTime": "the current time; its UTC offset is compared as collect.xsltOffset",
 };

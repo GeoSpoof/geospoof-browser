@@ -11,11 +11,17 @@ Why: an override answered getCurrentPosition and a watch's first callback
  call, one 1 s later, one after 10 s idle and a watch; measured 2026-12-30
  through GeoSpoof Browser 0.1 with GeoSpoof off). A page that times its
  request saw the difference. BrowsingContext.setGeolocationServiceOverride
- takes an optional answerDelaysMs list; each request the override answers
- waits a delay picked uniformly at random from it, with the page's timeout
- running (timeout 0 times out at once), unless the page's maximumAge
- accepts the override's last answer, as Firefox's cache does. The waiting
- request is held with the page's others: a change of the override answers
+ takes an optional answerDelaysMs list. A request the override answers
+ waits for the override's next answer time, with the page's timeout running
+ (timeout 0 times out at once), unless the page's maximumAge accepts the
+ override's last answer, as Firefox's cache does. Requests made while an
+ answer is pending are answered with it, as one device update answers every
+ pending request (Geolocation::Update); after it, the next request draws a
+ new time, uniformly between two neighbouring delays of the sorted list, so
+ answers keep the list's range and quartiles without landing on its values
+ (review of 2026-12-31: two calls made together had been answered at
+ unrelated times, and the answers formed spikes at the listed values).
+ The waiting request is held with the page's others: a change of the override answers
  it at once, as a new device position does, and clearing the override hands
  it to the real device, or ends it if it was answered without a prompt
  (E14). A timer may fire up to an eighth of its delay late (TimerThread
@@ -24,16 +30,16 @@ Why: an override answered getCurrentPosition and a watch's first callback
  before.
 Upstream: none
 Tests: dom/geolocation/test/browser/browser_geospoof_answer_delay.js
-Leak-matrix: geo-answer-latency
+Leak-matrix: geo-answer-latency, geo-answer-together
 ---
  docshell/base/BrowsingContext.cpp             |   3 +-
  docshell/base/BrowsingContext.h               |   2 +-
  dom/chrome-webidl/BrowsingContext.webidl      |   4 +-
- dom/geolocation/Geolocation.cpp               |  77 +++++-
- dom/geolocation/Geolocation.h                 |   9 +
+ dom/geolocation/Geolocation.cpp               |  84 +++++-
+ dom/geolocation/Geolocation.h                 |  15 +
  dom/geolocation/test/browser/browser.toml     |   3 +
- .../browser/browser_geospoof_answer_delay.js  | 240 ++++++++++++++++++
- 7 files changed, 334 insertions(+), 4 deletions(-)
+ .../browser/browser_geospoof_answer_delay.js  | 273 ++++++++++++++++++
+ 7 files changed, 380 insertions(+), 4 deletions(-)
  create mode 100644 dom/geolocation/test/browser/browser_geospoof_answer_delay.js
 
 diff --git a/docshell/base/BrowsingContext.cpp b/docshell/base/BrowsingContext.cpp
@@ -88,7 +94,7 @@ index 4655f59..d40210e 100644
    // The watchedByDevTools flag indicates whether or not DevTools are currently
    // debugging this browsing context.
 diff --git a/dom/geolocation/Geolocation.cpp b/dom/geolocation/Geolocation.cpp
-index e1c2859..b0abf57 100644
+index e1c2859..076cfb6 100644
 --- a/dom/geolocation/Geolocation.cpp
 +++ b/dom/geolocation/Geolocation.cpp
 @@ -11,6 +11,7 @@
@@ -117,19 +123,16 @@ index e1c2859..b0abf57 100644
    nsCOMPtr<nsIEventTarget> mMainThreadSerialEventTarget;
  
    SystemGeolocationPermissionBehavior mBehavior;
-@@ -497,13 +502,37 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+@@ -497,13 +502,34 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
      // okay, we can return a cached position
      // getCurrentPosition requests serviced by the cache
      // will now be owned by the RequestSendLocationEvent
 +    // An override answers after a delay, as a device does, unless the page
 +    // accepts the position it last answered with.
 +    const EpochTimeStamp now = PR_Now() / PR_USEC_PER_MSEC;
-+    const uint32_t delay =
-+        isOverride && !(mOptions && mOptions->mMaximumAge > 0 &&
-+                        now - gs->mAnsweredAtMs <= mOptions->mMaximumAge)
-+            ? gs->PickAnswerDelay()
-+            : 0;
-+    if (delay) {
++    if (isOverride && gs->AnswersAfterDelay() &&
++        !(mOptions && mOptions->mMaximumAge > 0 &&
++          now - gs->mAnsweredAtMs <= mOptions->mMaximumAge)) {
 +      if (mOptions && mOptions->mTimeout == 0 && !mIsWatchPositionRequest) {
 +        NotifyError(GeolocationPositionError_Binding::TIMEOUT);
 +        return NS_OK;
@@ -138,10 +141,10 @@ index e1c2859..b0abf57 100644
 +      // it, and clearing the override hands it to the real device.
 +      mLocator->NotifyAllowedRequest(this);
 +      SetTimeoutTimer();
-+      mAnswerAt = TimeStamp::Now() + TimeDuration::FromMilliseconds(delay);
++      mAnswerAt = gs->NextAnswerAt();
 +      // A timer may fire up to an eighth of its delay late (TimerThread), so
 +      // wait most of it first and the rest again.
-+      WaitForAnswer(TimeDuration::FromMilliseconds(delay * 8 / 9));
++      WaitForAnswer((mAnswerAt - TimeStamp::Now()).MultDouble(8.0 / 9));
 +      return NS_OK;
 +    }
      nsCOMPtr<nsIDOMGeoPosition> position = lastPosition.position;
@@ -156,7 +159,7 @@ index e1c2859..b0abf57 100644
      }
      Update(position);
  
-@@ -550,6 +579,46 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+@@ -550,6 +576,46 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
    return NS_OK;
  }
  
@@ -203,43 +206,59 @@ index e1c2859..b0abf57 100644
  void nsGeolocationRequest::SetTimeoutTimer() {
    MOZ_ASSERT(!mShutdown, "set timeout after shutdown");
  
-@@ -913,6 +982,12 @@ CachedPositionAndAccuracy nsGeolocationService::GetCachedPosition() {
+@@ -913,6 +979,22 @@ CachedPositionAndAccuracy nsGeolocationService::GetCachedPosition() {
    return mLastPosition;
  }
  
-+uint32_t nsGeolocationService::PickAnswerDelay() const {
-+  return mAnswerDelaysMs.IsEmpty()
-+             ? 0
-+             : mAnswerDelaysMs[RandomUint64OrDie() % mAnswerDelaysMs.Length()];
++TimeStamp nsGeolocationService::NextAnswerAt() {
++  const TimeStamp now = TimeStamp::Now();
++  if (!mNextAnswerAt.IsNull() && mNextAnswerAt > now) {
++    return mNextAnswerAt;
++  }
++  // Between two neighbouring times, so answers spread as a device's do.
++  const nsTArray<uint32_t>& d = mAnswerDelaysMs;
++  const size_t last = d.Length() - 1;
++  const double u =
++      double(RandomUint64OrDie() >> 11) / double(1ULL << 53) * last;
++  const size_t i = size_t(u);
++  const double ms = i >= last ? d[last] : d[i] + (u - i) * (d[i + 1] - d[i]);
++  mNextAnswerAt = now + TimeDuration::FromMilliseconds(ms);
++  return mNextAnswerAt;
 +}
 +
  nsresult nsGeolocationService::StartDevice() {
    if (!StaticPrefs::geo_enabled()) {
      return NS_ERROR_NOT_AVAILABLE;
 diff --git a/dom/geolocation/Geolocation.h b/dom/geolocation/Geolocation.h
-index e9c0a8a..c0acfbd 100644
+index e9c0a8a..e13fac0 100644
 --- a/dom/geolocation/Geolocation.h
 +++ b/dom/geolocation/Geolocation.h
-@@ -79,6 +79,14 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+@@ -79,6 +79,19 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
    // An override that answers its tab's requests with no permission prompt.
    void SetAnswersWithoutPrompt(bool aValue) { mAnswersWithoutPrompt = aValue; }
    bool AnswersWithoutPrompt() const { return mAnswersWithoutPrompt; }
-+  // An override answers a request after a delay picked at random from this
-+  // list, as a device takes time to answer; an empty list answers at once.
++  // An override answers a request after a delay drawn from these times, as a
++  // device takes time to answer; an empty list answers at once.
 +  void SetAnswerDelays(const FallibleTArray<uint32_t>& aDelaysMs) {
 +    mAnswerDelaysMs.Assign(aDelaysMs);
++    mAnswerDelaysMs.Sort();
++    mNextAnswerAt = mozilla::TimeStamp();
 +  }
-+  uint32_t PickAnswerDelay() const;
++  bool AnswersAfterDelay() const { return !mAnswerDelaysMs.IsEmpty(); }
++  // When a waiting request is answered: with the answer already pending, as
++  // one device update answers every request, or after a new delay.
++  mozilla::TimeStamp NextAnswerAt();
 +  // When the override last answered a request, for maximumAge.
 +  EpochTimeStamp mAnsweredAtMs = 0;
  
    void SetCachedPosition(nsIDOMGeoPosition* aPosition);
    CachedPositionAndAccuracy GetCachedPosition();
-@@ -123,6 +131,7 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+@@ -123,6 +136,8 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
    // accuracy.
    mozilla::Maybe<bool> mStarting;
    bool mAnswersWithoutPrompt = false;
 +  nsTArray<uint32_t> mAnswerDelaysMs;
++  mozilla::TimeStamp mNextAnswerAt;
  };
  
  namespace mozilla::dom {
@@ -259,22 +278,24 @@ index a9d0ccb..48db87e 100644
  
 diff --git a/dom/geolocation/test/browser/browser_geospoof_answer_delay.js b/dom/geolocation/test/browser/browser_geospoof_answer_delay.js
 new file mode 100644
-index 0000000..3763971
+index 0000000..609fbcc
 --- /dev/null
 +++ b/dom/geolocation/test/browser/browser_geospoof_answer_delay.js
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,273 @@
 +/* Any copyright is dedicated to the Public Domain.
 +   http://creativecommons.org/publicdomain/zero/1.0/ */
 +
 +"use strict";
 +
 +// BrowsingContext.setGeolocationServiceOverride(position, withoutPrompt,
-+// answerDelaysMs): a request the override answers waits a delay picked at
-+// random from the list, as a real provider takes time to answer, unless the
-+// page accepts a position the override delivered within its maximumAge. The
-+// page's timeout counts during the delay. A change of the override answers
-+// waiting requests at once, as a new device position does; clearing it sends
-+// a waiting request to the real device. An empty list answers at once.
++// answerDelaysMs): a request the override answers waits a delay drawn at
++// random between two neighbouring times of the list, as a real provider takes
++// time to answer, unless the page accepts a position the override delivered
++// within its maximumAge. Requests made while one waits are answered with it,
++// as one device update answers them all. The page's timeout counts during the
++// delay. A change of the override answers waiting requests at once, as a new
++// device position does; clearing it sends a waiting request to the real
++// device. An empty list answers at once.
 +
 +requestLongerTimeout(3);
 +
@@ -395,24 +416,55 @@ index 0000000..3763971
 +  });
 +});
 +
-+add_task(async function test_every_request_waits_a_listed_delay() {
++add_task(async function test_delays_spread_between_listed_times() {
 +  await withGeoTab(async browser => {
 +    await installAsk(browser);
-+    await setOverride(browser, override(10, 20), false, [100, 1000]);
-+    let short = 0;
-+    let long = 0;
++    await setOverride(browser, override(10, 20), false, [1000, 100]);
++    let between = 0;
 +    for (let i = 0; i < 16; i++) {
 +      const r = await ask(browser);
 +      is(r.lat, 10, `request ${i}: the override's position`);
 +      Assert.greaterOrEqual(r.ms, 95, `request ${i} waited ${r.ms} ms`);
-+      if (r.ms >= 995) {
-+        long++;
-+      } else if (r.ms < 700) {
-+        short++;
++      Assert.less(r.ms, 1300, `request ${i} waited at most the longest delay`);
++      if (r.ms >= 300 && r.ms < 800) {
++        between++;
 +      }
 +    }
-+    Assert.greater(short, 0, `some requests waited the short delay (${short})`);
-+    Assert.greater(long, 0, `some requests waited the long delay (${long})`);
++    Assert.greater(between, 0, `some waits fell between the two times (${between})`);
++    await setOverride(browser, null);
++  });
++});
++
++add_task(async function test_requests_made_together_answer_together() {
++  await withGeoTab(async browser => {
++    await setOverride(browser, override(10, 20), false, [600, 1400]);
++    for (let round = 0; round < 4; round++) {
++      const r = await SpecialPowers.spawn(browser, [], async () => {
++        const geo = content.navigator.geolocation;
++        const t0 = content.performance.now();
++        const get = () =>
++          new Promise(res =>
++            geo.getCurrentPosition(
++              () => res(content.performance.now()),
++              () => res(NaN),
++              { maximumAge: 0 }
++            )
++          );
++        const watch = new Promise(res => {
++          const id = geo.watchPosition(() => {
++            geo.clearWatch(id);
++            res(content.performance.now());
++          });
++        });
++        const first = [get(), get(), watch];
++        await new Promise(res => content.setTimeout(res, 100));
++        const times = await Promise.all([...first, get()]);
++        return times.map(t => t - t0);
++      });
++      const spread = Math.max(...r) - Math.min(...r);
++      Assert.greaterOrEqual(Math.min(...r), 595, `round ${round}: each waited (${r})`);
++      Assert.less(spread, 20, `round ${round}: answered together (${spread} ms apart)`);
++    }
 +    await setOverride(browser, null);
 +  });
 +});
