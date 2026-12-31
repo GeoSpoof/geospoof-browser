@@ -1,0 +1,71 @@
+name: Bug report
+description: Something doesn't work, or a website can tell where you really are.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **This page is public.** Don't paste your real location or
+        coordinates, your IP address, or the output of `about:support` (it holds details of your
+        Mac and your settings). If we need any of them, we'll ask.
+
+        A security problem, such as a page reading your real location? Report it privately
+        instead: see [SECURITY.md](https://github.com/GeoSpoof/geospoof-browser/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: GeoSpoof Browser version
+      description: >-
+        The version line in GeoSpoof Browser ▸ About GeoSpoof Browser, such as
+        "0.1 beta · 153.9.0esr". For a build from source, the commit.
+      placeholder: 0.1 beta · 153.9.0esr
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu ▸ About This Mac, such as "macOS Tahoe 26.2".
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem
+      options:
+        - Something doesn't work or looks wrong
+        - A website can tell the place is spoofed, or sees the wrong time zone or language
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: >-
+        What you did, what you expected and what happened instead. Name the website if it matters;
+        a public test page is best.
+      placeholder: |
+        1. Set the place to Paris
+        2. Open https://example.com
+        3. The page shows ...
+    validations:
+      required: true
+  - type: dropdown
+    id: firefox
+    attributes:
+      label: Does it happen in Mozilla's Firefox ESR too?
+      description: >-
+        If it does, it's probably a Firefox bug, which Mozilla fixes
+        (https://bugzilla.mozilla.org).
+      options:
+        - I didn't try
+        - "No, only in GeoSpoof Browser"
+        - "Yes, in Firefox ESR too"
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots or messages from the browser console help. Check them for personal details first.

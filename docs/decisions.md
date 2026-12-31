@@ -1938,6 +1938,18 @@ Browsing: the options").
 - **Evidence:** dry runs against the live product-details on 2026-12-31: with the real pin
   (153.9.0esr) it found none newer; with `--pinned 153.4.0esr` it listed 153.5.0esr to 153.9.0esr,
   153.5.1esr included, and matched each to its MFSA (2026-108 to 2026-138).
+## 2026-12-31: The security policy, and how contributions come in
+- **Decision:** `SECURITY.md`: only the latest release gets fixes; reports go through GitHub's private
+  vulnerability reporting; we acknowledge within 7 days; Firefox bugs that also happen in Mozilla's
+  ESR go to Mozilla. A way for a page to read the real location, time zone or language is a
+  vulnerability; a way to tell that the place is spoofed without reading the real one is an
+  ordinary bug, as `docs/gaps.md` already lists them publicly. `CONTRIBUTING.md`: issues and pull
+  requests are welcome, under the licence of the files changed (MPL-2.0, Apache-2.0 in
+  `extension/`). The issue forms ask for About's version line and the macOS version, and warn
+  against posting coordinates, `about:support` or an IP address. Blank issues are off.
+- **Reason:** decided by the maintainer for the launch (2026-12-31); GitHub's community profile
+  reported no security policy, issue templates or contributing guide.
+- **Evidence:** GitHub's guidance on security policies; the launch gap review of 2026-12-31.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,
