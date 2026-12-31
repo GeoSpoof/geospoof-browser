@@ -31,6 +31,15 @@ development build:
   (`geo-answer-latency`, known-gap on 0.1 at 23:52:03Z, median 18 ms; spoofed 2026-12-31 00:37:42Z,
   median 80 ms).
 - **Rank 8, recursion depth**: measured over 10 launches of 0.1 and kept open (its section).
+- **Review of round five** (2026-12-31, E17 amended): requests made together are answered together,
+  as one device update answers them in Firefox, and each delay is drawn between two neighbouring
+  measured times rather than being one of them (`geo-answer-together`, known-gap without the change
+  at 03:16:33Z, 8 of 20 pairs within 10 ms; spoofed at 03:48:16Z, 20 of 20). The full leak suite
+  then passed on a build from a fresh work tree with it, emptied objdir, Safe Browsing key (build
+  20261231000351, 2026-12-31 05:21:00Z, 281 of 281 cases in 11 tests; look-size again 11 rather
+  than 13 cases, the screen being locked), after E17's test (74 of 74), `dom/geolocation/test/browser`
+  (151 passed, 3 todo), the add-on's `browser_geospoof_geo_timing.js` (38 of 38) and the engine
+  module's xpcshell tests (5 of 5) passed on it.
 The full leak suite then measured every fix again on one build with all of them, made from a fresh
 work tree (27 patches) into an emptied objdir with the Safe Browsing key (build 20261230210218,
 2026-12-31 02:08:53Z, 281 of 281 cases in 11 tests, 12 minutes; `docs/leak-report.md`), after each
@@ -165,7 +174,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **fixed 2026-12-30** for the 37 country locales in languages Firefox isn't localized in (`sw-KE` as the `en-GB` build with Swahili added, `Intl` `en-KE`; measured at Nairobi and Manila), see below |
 | 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended); **fixed 2026-12-30** for a service worker's update check, on an imported script's redirect hop (E7; measured in Mozilla's harness and by `runtime-switch`), see below |
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | **fixed 2026-12-30** for the default voice (E16; measured at Tokyo and Paris); the voice names stay in the build's language, see below |
-| 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits one of Core Location's 39 measured answer times; measured by `geo-answer-latency`), see below |
+| 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits a time drawn from Core Location's 39 measured answer times, and requests made together are answered together since 2026-12-31; measured by `geo-answer-latency` and `geo-answer-together`), see below |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
 | 8 | Recursion depth of our build | all | measured | open: build config; 10 launches of 0.1 (2026-12-30) tell it from stock by `resolvedOptions`' depth in every launch (below) |
 | 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
@@ -326,7 +335,8 @@ list of Mozilla's build in the same language, and 37 are unchanged.
   `Intl` locale `en-<REGION>` and the `en-GB` build's list, with the place's language first when
   Firefox's Languages dialog offers it (`.accept = true` in `language.properties`; not for `pap`,
   `tpi`, `fil`, `pau`, `tkl`, `tvl`, `sn`): Nairobi `en-KE|sw,en-GB,en|en-GB`, Manila
-  `en-PH|en-GB,en|en-GB`. Measured by `regional-language-parity` (`language-list-unlocalized`)
+  `en-PH|en-GB,en|en-GB` (Firefox's Tagalog build and `tl` aren't used for Manila; the decision
+  says why). Measured by `regional-language-parity` (`language-list-unlocalized`)
   against Mozilla's en-GB ESR on a Mac emulated as English with the place's region, Swahili added in
   Settings ▸ Language for Nairobi: before, all 14 list fields differed (`["sw-KE","sw"]`,
   `sw-KE,sw;q=0.9` against `["sw","en-GB","en"]`, `sw,en-GB;q=0.9,en;q=0.8`; 76/90 cases,
@@ -431,6 +441,11 @@ answers, median 66); the 1 s-later call alone took 12-89 ms (median 64), so a wa
 as a cold one. GeoSpoof's override answered the same protocol in 0-17 ms (median 3). Engine patch
 E17 makes each request the override answers wait one of the 39 times, picked at random
 (`GeolocationTiming.sys.mjs`), with the page's `timeout` running and `maximumAge` honoured.
+Amended 2026-12-31 after the round's review: requests made while one waits are answered with it, as
+`Geolocation::Update` answers every pending request from one position (read), and a new wait is
+drawn uniformly between two neighbouring measured times, so answers no longer form spikes at the 39
+values (`geo-answer-together`; `docs/decisions.md`, "Location requests waiting together are answered
+together").
 `geo-answer-latency` measures it: known-gap on 0.1 (median 18 ms in the leak harness), spoofed with
 E17 (medians 80 and 84 ms; the harness itself adds 3-69 ms). Still unmeasured: a Mac whose Location
 Services had no recent fix (these runs followed a fresh one), other Macs, and a request while a
@@ -551,7 +566,10 @@ answers at once: `nsGeolocationRequest::Allow` treats the override's position as
 gives it to the request directly, which skips that check (read; E4 keeps that path). Measured with a
 one-off script (not published), two launches each: in a background tab stock ESR timed out after
 8.1 s both times, GeoSpoof Browser with GeoSpoof off after 8.5 and 8.9 s, and with GeoSpoof on it
-answered with the spoofed position after 12 and 17 ms. `runtime-switch` measures it as
+answered with the spoofed position after 12 and 17 ms. Since E17 the override waits its delay there
+too and then answers (35 and 25 ms in `runtime-switch` on build 20261231000351, 2026-12-31 05:08:13Z
+and 05:21:00Z), so
+the gap is unchanged: stock still gives no answer. `runtime-switch` measures it as
 `geo-hidden-tab` (known-gap). A page sees it only if it has location access and asks from a
 background tab. Fix, not designed: hold an override's answer for a hidden document as Firefox holds
 the device's, with its timeout running, and answer once the tab is shown. Firefox answers then with

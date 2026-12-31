@@ -20,8 +20,9 @@ shows up in pages. What a website can still notice today:
 - **Small build differences** that only fingerprinting scripts look for.
 - **With Reported Language on**, the names of your Mac's speech voices.
 
-Each one is explained under [The list](#the-list). Two of them only a search engine or the site serving
-a download can see.
+Each one is explained under [The list](#the-list). The list also has three that few can see: a
+missing search partner code (only the search engine), downloads not checked against Google's list
+(only the site serving the file), and shared workers on sites you filter by path.
 
 ## At a glance
 
@@ -29,7 +30,7 @@ a download can see.
 | --- | --- | --- | --- |
 | [Your IP address](#your-ip-address) | Every website | Always | Measured |
 | [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
-| [A background tab gets its location](#a-tab-in-the-background-gets-its-location-at-once) | Sites with location access | When the tab is in the background | Measured |
+| [A background tab gets its location](#a-tab-in-the-background-gets-its-location) | Sites with location access | When the tab is in the background | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured |
 | [Speech voice names are in English](#speech-voice-names-stay-in-english) | Sites that read voices | Reported Language on | Measured |
@@ -70,20 +71,22 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **How we know:** measured on the 0.1 release app, 2026-12-30 (leak-matrix entry
   `webauthn-platform-authenticator`, [leak report](leak-report.md)).
 
-### A tab in the background gets its location at once
+<a id="a-tab-in-the-background-gets-its-location-at-once"></a>
+### A tab in the background gets its location
 
 - **What differs:** when a page in a tab you aren't looking at asks for your location, GeoSpoof
-  Browser answers within milliseconds. Mozilla's Firefox doesn't answer a background tab: the request
-  waits until you switch to that tab, or ends with a timeout.
+  Browser answers it after the same short wait as any other location answer, usually under a tenth
+  of a second. Mozilla's Firefox doesn't answer a background tab: the request waits until you switch
+  to that tab, or ends with a timeout.
 - **When it matters:** only on a site that has location access and asks while its tab is in the
   background, for example a page you opened in a new background tab.
 - **What you can do:** nothing yet.
 - **Why it stays:** Firefox answers such a request once you switch to the tab, with the next position
   from your Mac. Doing the same needs a design for how long that answer takes, and a made-up wait
   could give the browser away too. It isn't designed yet.
-- **How we know:** measured on a development build, 2026-12-30: in a background tab Mozilla's Firefox
-  timed out after 8 seconds twice, and GeoSpoof Browser answered in 12–17 ms (leak-matrix entry
-  `geo-hidden-tab`).
+- **How we know:** measured on development builds: in a background tab Mozilla's Firefox timed out
+  after 8 seconds twice (2026-12-30), and GeoSpoof Browser answered after 25 and 35 ms in two runs
+  (2026-12-31, leak-matrix entry `geo-hidden-tab`).
 
 ### Switching cities while a page is open
 
@@ -125,9 +128,11 @@ shown it yet. **Inferred** means we worked it out from other results.
   English names. Mozilla's Japanese Firefox on a Mac set to Japanese shows most of them in Japanese
   (120 of 184 on our Mac, "Bells" as "ベル"), and the French one on a Mac set to French renames 121.
   The default voice does follow the place you picked: Kyoko for Tokyo and Thomas for Paris, as in
-  Mozilla's Firefox there.
+  Mozilla's Firefox there. That pair, the place's default voice with English names, matches no
+  setup of Mozilla's Firefox on any Mac: its Japanese Firefox on an English Mac shows English names
+  with Samantha as the default, and on a Mac set to Japanese, Kyoko with Japanese names.
 - **When it matters:** only with Reported Language on, on sites that read voice names and know how
-  macOS translates them. A real Japanese Firefox on an English Mac shows English names too.
+  macOS translates them.
 - **What you can do:** set Reported Language to **Off (use real)** if this matters to you.
 - **Why it stays:** macOS gives a browser its voices' names only in the browser's own language, so an
   English build can't show the Japanese or French names.
@@ -178,7 +183,8 @@ A difference could hide in any of these. We list them so you know where our test
   it answers and the format of its answer on one Mac that had just had a location fix (2026-12-30),
   and GeoSpoof Browser now answers in the same time and format. A Mac that hasn't had a fix for a
   while may answer more slowly, other Macs may differ, and a request made while a page is already
-  watching your location wasn't measured.
+  watching your location wasn't measured. Nor were several requests made at once: Firefox answers
+  them together from one position update (read in its source), and GeoSpoof Browser now does too.
 - **Fingerprinting sites on the current build:** CreepJS, TorZillaPrint and
   [geospoof.com/test](https://geospoof.com/test) were last run on 2026-12-27, before most fixes, and
   always under test automation.
@@ -188,6 +194,9 @@ A difference could hide in any of these. We list them so you know where our test
   translations aren't tested. In the regional places, the date and number format follows the place
   (`en-AU` in Sydney), as we expect on a Mac set up there; that is inferred, not measured.
 - **A Mac set up in another language**, with that language's voices and fonts installed.
+- **Other speech voices:** a Mac with enhanced or premium voices installed, a system voice chosen in
+  System Settings, and which voice reads text when a page names neither a voice nor a language (the
+  browser's own language picks it, read in the source).
 - **Typing:** input methods and keyboard layouts come from macOS.
 - **Japanese, Chinese or Korean text drawn in a worker**, which may still use your real language's
   fallback font.
