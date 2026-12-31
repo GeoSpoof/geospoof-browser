@@ -362,6 +362,7 @@ Product patches (`patches/product/`), each small:
 | B11 | `product/0011-report-broken-site-hidden.patch` | Report Broken Site's menu items (main menu, Help menu, protections panel) are hidden while `ui.new-webcompat-reporter.enabled` is false, our default; upstream, false only swaps Mozilla's form for a webcompat.com tab (2026-12-29). |
 | B12 | `product/0012-newtab-wallpapers-without-firefox-category.patch` | The new tab's wallpaper picker leaves out Mozilla's "firefox" category (Firefox's artwork, titled with the product name), in `WallpaperFeed.sys.mjs` (2026-12-31). |
 | B13 | `product/0013-data-collection-description.patch` | Settings > Privacy's data collection description says the build sends no telemetry, usage pings or crash reports, in place of Mozilla's "We strive to… collect only the minimal data" (en-US, 2026-12-31). |
+| B14 | `product/0014-app-vendor.patch`               | The app's vendor is GeoSpoof: `MOZ_APP_VENDOR` implied as `GeoSpoof` in `browser/moz.configure`, so `application.ini`'s `Vendor`, `--version` and the macOS update folder (`~/Library/Caches/GeoSpoof/updates`) no longer say Mozilla; `--version` prints the vendor only when it differs from the name, in `nsAppRunner.cpp` (2026-12-31). |
 
 Default prefs go in a new file, `additions/browser/app/profile/geospoof-prefs.js`, installed to
 the app's `defaults/pref/` (Firefox reads every `.js` file there as default prefs): no
