@@ -2026,6 +2026,43 @@ Browsing: the options").
   `geo-hidden-tab` spoofed in `runtime-switch`; the full suite then passed on build 20261231024743
   from a freshly prepared work tree (07:49:30Z, 283 of 283 cases). E17 is now 114 lines of code and
   337 of test; the engine total is 1,799 of 1,800.
+## 2026-12-31: Release notes are GitHub Releases, written in docs/release-notes/
+- **Decision:** each release gets a GitHub Release on its tag (`publish-steps.md` step 8, with the
+  maintainer's go-ahead), titled with `release.version` and marked as a prerelease while the label
+  says beta. The notes are written in `docs/release-notes/<label slug>.md`, from the template in
+  `docs/release.md`, and open with `## Highlights`; step 8 adds the download links, whose paths
+  carry the build id.
+- **Reason:** geospoof.com's `/changelog/browser` is built from this repo's GitHub Releases and
+  shows only a release's Highlights section, and the security runbook requires notes that link
+  Mozilla's advisory. Notes in the repo get reviewed in the release PR.
+- **Evidence:** read the site's `scripts/fetch-changelog.mjs` and `parse-release-notes.mjs`; step 8
+  run with `gh` stubbed on the 0.1 beta build folder, and its notes parsed by the site's parser into
+  two Highlights paragraphs and the Upgrade impact line (2026-12-31).
+## 2026-12-31: A daily check opens an issue for each new Firefox ESR version
+- **Decision:** `.github/workflows/esr-check.yml` runs `scripts/esr-check.sh` daily at 21:17 UTC.
+  It lists ESR versions newer than `config/upstream.toml` from Mozilla's product-details
+  (`firefox_versions.json` and `firefox.json`, so a point release superseded within a day still
+  counts) and opens one issue per version, titled "Firefox <version> is out", with the advisory from
+  Mozilla's index and the 3-day target. It skips a title already used by an open or closed issue.
+  The job has `contents: read` and `issues: write` and no secrets. The PR that bumps, builds and
+  tests on a self-hosted runner (blueprint section 10) stays for later.
+- **Reason:** the 3-day target depended on someone remembering to look; the next ESR release is
+  due 2027-01-08.
+- **Evidence:** dry runs against the live product-details on 2026-12-31: with the real pin
+  (153.9.0esr) it found none newer; with `--pinned 153.4.0esr` it listed 153.5.0esr to 153.9.0esr,
+  153.5.1esr included, and matched each to its MFSA (2026-108 to 2026-138).
+## 2026-12-31: The security policy, and how contributions come in
+- **Decision:** `SECURITY.md`: only the latest release gets fixes; reports go through GitHub's private
+  vulnerability reporting; we acknowledge within 7 days; Firefox bugs that also happen in Mozilla's
+  ESR go to Mozilla. A way for a page to read the real location, time zone or language is a
+  vulnerability; a way to tell that the place is spoofed without reading the real one is an
+  ordinary bug, as `docs/gaps.md` already lists them publicly. `CONTRIBUTING.md`: issues and pull
+  requests are welcome, under the licence of the files changed (MPL-2.0, Apache-2.0 in
+  `extension/`). The issue forms ask for About's version line and the macOS version, and warn
+  against posting coordinates, `about:support` or an IP address. Blank issues are off.
+- **Reason:** decided by the maintainer (2026-12-31); GitHub's community profile
+  reported no security policy, issue templates or contributing guide.
+- **Evidence:** GitHub's guidance on security policies.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

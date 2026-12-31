@@ -55,7 +55,7 @@ You need an Apple silicon Mac with Xcode and about 60 GB of disk. Follow **[docs
 
 ## Report a bug
 
-[Open an issue](https://github.com/GeoSpoof/geospoof-browser/issues). For a security problem, [report it privately](https://github.com/GeoSpoof/geospoof-browser/security/advisories/new).
+[Open an issue](https://github.com/GeoSpoof/geospoof-browser/issues/new/choose). For a security problem, [report it privately](https://github.com/GeoSpoof/geospoof-browser/security/advisories/new), as [SECURITY.md](SECURITY.md) describes. To change the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence and trademarks
 

@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest something GeoSpoof Browser should do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Don't include your real location, coordinates or IP address.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The situation and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you'd like it to work. Other browsers or tools that do it are useful to name.
+    validations:
+      required: true
