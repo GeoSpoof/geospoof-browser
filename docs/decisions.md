@@ -1913,6 +1913,17 @@ Browsing: the options").
   difference.
 - **Evidence:** 1,780 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,685
   before E17. The largest patch, E7, is 352.
+## 2026-12-30: Recursion depth stays a known difference
+- **Decision:** gap rank 8 stays open and listed in `docs/gaps.md`. No patch is attempted for it.
+- **Reason:** the difference is the build's compiled stack frame sizes: the 0.1 release reads the
+  same depths with GeoSpoof on and off, so GeoSpoof's code doesn't cause it (inferred), and no source
+  patch changes frame sizes. The build option that might, cross-language LTO, was decided against on
+  2026-12-29 ("The release build: PGO, thin LTO, Mozilla's CPU flags"); that needs a rustc on
+  Mozilla's LLVM, and nothing about it has changed.
+- **Evidence:** measured: 10 native-surfaces runs on the 0.1 release app (build 20261229133626),
+  2026-12-30. `Intl.DateTimeFormat().resolvedOptions()` recursion with GeoSpoof off read 27,173 to
+  27,178, stock ESR 27,150 to 27,159, in every run; plain recursion and `getTimezoneOffset` overlap
+  stock (numbers in docs/gap-audit.md rank 8).
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

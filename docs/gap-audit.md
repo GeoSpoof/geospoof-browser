@@ -7,6 +7,43 @@ matrix cite its ranks as "docs/gaps.md rank N" or "gap rank N": they mean the ra
 still open is in [`docs/gaps.md`](gaps.md); this file is the history of how each gap was found and
 fixed, and is not updated for every later change.
 
+<a id="round-five"></a>
+**Round five (2026-12-30): what was fixed after 0.1 beta.** These fixes are in the source, not in the
+0.1 beta release; they reach users with the next release. Each was measured before and after on a
+development build:
+- **Rank 3, the 37 languages Firefox isn't translated into** (PR #7, engine module): they now get an
+  English (British) Firefox's setup with the place's language added (`language-list-unlocalized`,
+  regional-language-parity 76/90 before at 16:30:01Z, 90/90 after at 16:32:42Z).
+- **Rank 12, WebTransport** (PR #8, E15): its request sends the page's or worker's `Accept-Language`
+  (`webtransport-accept-language`, nav-accept-language real 0/6 at 17:45:10Z, spoofed 6/6 at
+  18:02:27Z).
+- **Rank 4, a service worker's update check** (PR #10, E7): an imported script's redirect hop sends the
+  override (`sw-update-redirect-accept-language`, runtime-switch partial at 19:10:27Z, spoofed at
+  19:18:15Z).
+- **Rank 5, the default speech voice** (PR #11, E16): it is the one macOS makes default for the
+  override's language (`speech-default-voice`, language-parity known-gap at 20:45:03Z, spoofed at
+  21:33:24Z). The voice names still follow the build's language (`speech-voice-names`, known-gap).
+- **`addon-disabled-live-tab`** (PR #12): a fault in the test, which read a background tab; stock ESR
+  gives a hidden tab no position either. Spoofed once the tab is in front (runtime-switch 22:46:49Z).
+  The same work found rank 13, a background tab answered at once (`geo-hidden-tab`, known-gap, open).
+- **Ranks 6 and 11, the first position's speed and its accuracy** (PR #13, E17): each answer waits one
+  of Core Location's 39 measured answer times, and accuracy is whole metres as Core Location's is
+  (`geo-answer-latency`, known-gap on 0.1 at 23:52:03Z, median 18 ms; spoofed 2026-12-31 00:37:42Z,
+  median 80 ms).
+- **Rank 8, recursion depth**: measured over 10 launches of 0.1 and kept open (its section).
+The full leak suite then measured every fix again on one build with all of them, made from a fresh
+work tree (27 patches) into an emptied objdir with the Safe Browsing key (build 20261230210218,
+2026-12-31 02:08:53Z, 281 of 281 cases in 11 tests, 12 minutes; `docs/leak-report.md`), after each
+engine patch's own test and the engine module's tests passed on it. look-size's two native
+full-screen cases fell back to the full-screen CSS state set by hand, because the Mac's screen was
+locked (the test's known limit), so it counted 11 cases rather than 13. That build is a development
+build without PGO or LTO, so its recursion depths aren't the release's: on / off / stock plain
+19,575 / 18,963 / 21,315, `getTimezoneOffset` 27,947 / 27,797 / 27,426, `resolvedOptions`
+27,198 / 27,196 / 27,158.
+Still open after round five: ranks 8 and 13, `speech-voice-names`, passkeys, the IP address, the
+search partner code, Safe Browsing's download checks, the shared worker under a path filter and the
+time zone of an open page when the place changes, each with its reason in `docs/gaps.md`.
+
 **Checked 2026-12-30 (round four)**, for the rewrite of `docs/gaps.md`: the full leak suite on the
 0.1 beta release app copied from its DMG (build 20261229133626, 2026-12-30 14:33Z, 253 of 253 cases;
 `docs/leak-report.md`). Measured there: `webauthn-platform-authenticator` and
@@ -130,7 +167,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | **fixed 2026-12-30** for the default voice (E16; measured at Tokyo and Paris); the voice names stay in the build's language, see below |
 | 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits one of Core Location's 39 measured answer times; measured by `geo-answer-latency`), see below |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
-| 8 | Recursion depth of our build | all | measured | build config |
+| 8 | Recursion depth of our build | all | measured | open: build config; 10 launches of 0.1 (2026-12-30) tell it from stock by `resolvedOptions`' depth in every launch (below) |
 | 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
 | 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser and Core Location | **fixed 2026-12-28** (with gap 2) with a fractional accuracy; **corrected 2026-12-30** to whole metres, Core Location's format, see below |
@@ -435,6 +472,19 @@ A second release build (A2, profile reused, 15:08Z) read 21,010 / 22,700 / 20,94
 plain recursion moved between two launches of one build (`docs/decisions.md`, 2026-12-27), so one
 run can't say whether the gap is closed. CreepJS's and TorZillaPrint's stack sizes, the numbers that
 found the gap, were not measured again: the fingerprint-pages runner isn't in this repo.
+**Round five (2026-12-30): measured over 10 launches, still open.** native-surfaces ran 10 times on
+the 0.1 release app copied from its DMG (build 20261229133626), each run launching GeoSpoof on,
+GeoSpoof off and stock ESR. Depth min / median / max: plain recursion on 19,248 / 21,293 / 23,256,
+off 19,110 / 21,636.5 / 24,948, stock 12,497 / 21,139 / 25,560; `getTimezoneOffset` on
+26,531 / 27,951 / 28,013, off 27,521 / 27,916 / 28,023, stock 26,549 / 27,765 / 28,154;
+`resolvedOptions` on 27,118 / 27,175 / 27,176, off 27,173 / 27,175 / 27,178, stock
+27,150 / 27,158 / 27,159. The first two overlap stock. `resolvedOptions` doesn't: with GeoSpoof off
+the build was 14 to 28 frames deeper than stock in all 10 runs, so one read (at least 27,173 against
+at most 27,159 on this Mac) tells the 0.1 build from stock ESR. GeoSpoof off reads the same as on,
+so it is the build's compiled frame sizes, not GeoSpoof's code (inferred from that). No patch changes
+frame sizes; the option left, cross-language LTO, needs a rustc on Mozilla's LLVM
+(`docs/decisions.md`, "The release build: PGO, thin LTO, Mozilla's CPU flags"), so rank 8 stays open
+(`docs/decisions.md`, "Recursion depth stays a known difference").
 
 ### 9. Unlabelled text's font language follows the real language (language on)
 

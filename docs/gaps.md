@@ -1,8 +1,9 @@
 # What websites can still notice
 
 This page lists every known way a website can tell GeoSpoof Browser from Mozilla's Firefox in the
-place you picked, and what we haven't tested yet. It covers **GeoSpoof Browser 0.1 beta** (Firefox
-ESR 153.9.0) and was checked on 2026-12-30.
+place you picked, and what we haven't tested yet. It covers the current source of GeoSpoof Browser
+(Firefox ESR 153.9.0) and was checked on 2026-12-31. Fixes made since **0.1 beta** reach you with the
+next release; the [gap audit's round five](gap-audit.md#round-five) lists them.
 
 ## Are there still tells?
 
@@ -17,10 +18,10 @@ shows up in pages. What a website can still notice today:
   Firefox waits.
 - **Switching cities on an open page.** A page that stays open sees its time zone change.
 - **Small build differences** that only fingerprinting scripts look for.
-- **With Reported Language on**, a few language details, listed below.
+- **With Reported Language on**, the names of your Mac's speech voices.
 
-Each one is explained under [The list](#the-list). Some of them only a search engine or a site with
-an unusual server can see.
+Each one is explained under [The list](#the-list). Two of them only a search engine or the site serving
+a download can see.
 
 ## At a glance
 
@@ -30,7 +31,7 @@ an unusual server can see.
 | [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
 | [A background tab gets its location](#a-tab-in-the-background-gets-its-location-at-once) | Sites with location access | When the tab is in the background | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
-| [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured, unclear |
+| [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured |
 | [Speech voice names are in English](#speech-voice-names-stay-in-english) | Sites that read voices | Reported Language on | Measured |
 | [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
 | [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
@@ -51,6 +52,7 @@ shown it yet. **Inferred** means we worked it out from other results.
   your location follows it.
 - **How we know:** measured. On [geospoof.com/test](https://geospoof.com/test), the IP checks
   failed the same way in GeoSpoof Browser and in Mozilla's own Firefox (2026-12-27).
+- **Why it stays:** your IP address comes from your network, which the browser doesn't control.
 
 <a id="passkeys-no-macos-platform-authenticator-all-modes-a-signing-limit-not-a-location-tell"></a>
 
@@ -76,6 +78,9 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **When it matters:** only on a site that has location access and asks while its tab is in the
   background, for example a page you opened in a new background tab.
 - **What you can do:** nothing yet.
+- **Why it stays:** Firefox answers such a request once you switch to the tab, with the next position
+  from your Mac. Doing the same needs a design for how long that answer takes, and a made-up wait
+  could give the browser away too. It isn't designed yet.
 - **How we know:** measured on a development build, 2026-12-30: in a background tab Mozilla's Firefox
   timed out after 8 seconds twice, and GeoSpoof Browser answered in 12–17 ms (leak-matrix entry
   `geo-hidden-tab`).
@@ -89,6 +94,9 @@ shown it yet. **Inferred** means we worked it out from other results.
   more than once.
 - **What you can do:** pick the place before you open a site, or close that site's tabs before you
   switch.
+- **Why it stays:** changing place without reloading is what the browser is for. Mozilla's Firefox
+  changes an open page's time zone the same way when your Mac's time zone changes; only how often it
+  happens differs.
 - **How we know:** measured. It is how live switching works (the leak suite's `runtime-switch`
   test).
 
@@ -101,11 +109,14 @@ shown it yet. **Inferred** means we worked it out from other results.
   your location.
 - **When it matters:** only to a site that keeps a table of these numbers for each Firefox build.
 - **What you can do:** nothing.
-- **How we know:** measured, but unclear. Early builds were clearly off (about 12,500 nested calls
-  against Mozilla's 17,400). The 0.1 release is built with Mozilla's optimisations and read 21,924
-  against Mozilla's 20,945 (2026-12-30). That 5% is inside the 9% that two launches of one build can
-  differ by, so one run can't say whether the gap is closed. CreepJS and TorZillaPrint haven't been
-  run on 0.1 yet.
+- **Why it stays:** the difference comes from how the browser's code is compiled, not from GeoSpoof:
+  it is the same with GeoSpoof off. No change to Firefox's code moves it, and the one build option
+  that might needs the same compiler versions as Mozilla's, which this build can't use yet.
+- **How we know:** measured on the 0.1 release, 10 launches each (2026-12-30). The plain count and the
+  one inside `getTimezoneOffset` overlap Mozilla's build. The one inside
+  `Intl.DateTimeFormat().resolvedOptions()` was 14 to 28 calls deeper in every launch (27,173 to
+  27,178 against Mozilla's 27,150 to 27,159), so a single reading can tell the builds apart on our Mac.
+  CreepJS and TorZillaPrint haven't been run on 0.1 yet.
 
 <a id="the-default-speech-voice-stays-your-macs"></a>
 ### Speech voice names stay in English
@@ -118,6 +129,8 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **When it matters:** only with Reported Language on, on sites that read voice names and know how
   macOS translates them. A real Japanese Firefox on an English Mac shows English names too.
 - **What you can do:** set Reported Language to **Off (use real)** if this matters to you.
+- **Why it stays:** macOS gives a browser its voices' names only in the browser's own language, so an
+  English build can't show the Japanese or French names.
 - **How we know:** measured, at Tokyo and Paris against Mozilla's Japanese and French Firefox on a
   Mac set to that language (2026-12-30).
 
@@ -128,7 +141,9 @@ shown it yet. **Inferred** means we worked it out from other results.
   none.
 - **When it matters:** only the search engine can see it, in its own result page's address. Other
   sites can't.
-- **What you can do:** nothing. Mozilla's search agreements don't cover GeoSpoof Browser.
+- **What you can do:** nothing.
+- **Why it stays:** the codes credit Mozilla's search agreements, which don't cover GeoSpoof Browser
+  ([decision](decisions.md#2026-12-28-no-search-partner-codes-b7)).
 - **How we know:** measured ([Mozilla services](mozilla-services.md#search-partner-codes)).
 
 ### Downloads aren't checked against Google's list
@@ -139,6 +154,7 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **When it matters:** mainly for your safety. A site serving a file on Google's list could tell from
   its own server that the download finished, where Firefox would have blocked it.
 - **What you can do:** download files only from sites you trust.
+- **Why it stays:** Google decides who gets the download list, and its service refuses it to our key.
 - **How we know:** read; Google's service refused the list to our key (measured 2026-12-28). Safe
   Browsing itself blocks Google's malware, phishing and unwanted-software test pages as Firefox does
   (measured on 0.1, 2026-12-30).
@@ -150,7 +166,9 @@ shown it yet. **Inferred** means we worked it out from other results.
   the setting of the tab that started it.
 - **When it matters:** only with a filter that names a path, on a site that uses shared workers.
 - **What you can do:** filter whole sites rather than paths.
-- **How we know:** read in the design; not fixed.
+- **Why it stays:** a site whose paths have two settings can compare them between its own tabs anyway,
+  through storage it shares, so giving each setting its own worker wouldn't hide it.
+- **How we know:** read in the design.
 
 ## Not tested yet
 
@@ -159,7 +177,8 @@ A difference could hide in any of these. We list them so you know where our test
 - **Your Mac's own location service (Core Location) after a long idle spell.** We measured how fast
   it answers and the format of its answer on one Mac that had just had a location fix (2026-12-30),
   and GeoSpoof Browser now answers in the same time and format. A Mac that hasn't had a fix for a
-  while may answer more slowly, and other Macs may differ.
+  while may answer more slowly, other Macs may differ, and a request made while a page is already
+  watching your location wasn't measured.
 - **Fingerprinting sites on the current build:** CreepJS, TorZillaPrint and
   [geospoof.com/test](https://geospoof.com/test) were last run on 2026-12-27, before most fixes, and
   always under test automation.
