@@ -16,11 +16,14 @@
  * With "Preserve location prompts" off the position carries withoutPrompt, and engine patch E14
  * answers the tab's requests with no prompt while this override is set, and ends the watches it
  * answered that way when it is cleared. Engine patch E17 makes each request wait one of Core
- * Location's measured answer times (GeolocationTiming.sys.mjs), as Firefox's own provider does.
+ * Location's measured answer times (GeolocationTiming.sys.mjs), as Firefox's own provider does,
+ * and brings Core Location's next fixes after each answer, a small step apart.
  */
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ANSWER_DELAYS_MS: "resource:///modules/geospoof/GeolocationTiming.sys.mjs",
+  ANSWER_REPEATS_MS: "resource:///modules/geospoof/GeolocationTiming.sys.mjs",
+  FIX_STEPS_UM: "resource:///modules/geospoof/GeolocationTiming.sys.mjs",
 });
 const GEO_SHARED_KEY = "GeoSpoof:geo";
 /**
@@ -68,7 +71,7 @@ export class GeoSpoofGeoChild extends JSWindowActorChild {
           speed: NaN,
         },
         timestamp: Date.now(),
-      }, position.withoutPrompt === true, lazy.ANSWER_DELAYS_MS);
+      }, position.withoutPrompt === true, lazy.ANSWER_DELAYS_MS, lazy.ANSWER_REPEATS_MS, lazy.FIX_STEPS_UM);
     } else {
       applied.delete(top);
       top.setGeolocationServiceOverride();

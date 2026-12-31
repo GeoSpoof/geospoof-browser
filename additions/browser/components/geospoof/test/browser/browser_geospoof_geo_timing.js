@@ -8,7 +8,7 @@
 // (GeolocationTiming.sys.mjs, engine patch E17): the actor hands the list to the tab's override.
 
 const Engine = ChromeUtils.importESModule("resource:///modules/geospoof/GeoSpoofEngine.sys.mjs");
-const { ANSWER_DELAYS_MS } = ChromeUtils.importESModule(
+const { ANSWER_DELAYS_MS, ANSWER_REPEATS_MS, FIX_STEPS_UM } = ChromeUtils.importESModule(
   "resource:///modules/geospoof/GeolocationTiming.sys.mjs"
 );
 const ADDON = "browser@geospoof.com";
@@ -124,7 +124,8 @@ add_task(async function a_new_frame_is_not_a_new_position() {
       }
       return { watchCalls, waits };
     });
-    is(r.watchCalls, 1, "the watch got one position; three new frames called it no more");
+    // The answer and at most Core Location's two next fixes; each frame used to add one.
+    Assert.lessOrEqual(r.watchCalls, 3, `three new frames called the watch no more (${r.watchCalls})`);
     for (const ms of r.waits) {
       Assert.greaterOrEqual(ms, min - 1, `waited ${Math.round(ms)} ms with a frame added`);
     }
@@ -132,5 +133,48 @@ add_task(async function a_new_frame_is_not_a_new_position() {
       r.waits.some(ms => ms >= 50),
       `some requests waited 50 ms or more with a frame added (${r.waits.map(Math.round)})`
     );
+  });
+});
+
+add_task(async function an_answer_brings_core_locations_next_fixes() {
+  // After an answer, Core Location calls a running watch once or twice more, each time a small
+  // step from the last fix (GeolocationTiming.sys.mjs); the next request is answered at the last.
+  Assert.ok(Object.isFrozen(ANSWER_REPEATS_MS) && Object.isFrozen(FIX_STEPS_UM), "the lists are frozen");
+  is(ANSWER_REPEATS_MS.length % 2, 0, "the repeats are pairs");
+  const longest = Math.max(...FIX_STEPS_UM) / 1e6;
+  await Engine.setPolicy(policy(), ADDON);
+  await BrowserTestUtils.withNewTab(PAGE, async browser => {
+    const runs = await SpecialPowers.spawn(browser, [], async () => {
+      const geo = content.navigator.geolocation;
+      const sleep = ms => new content.Promise(res => content.setTimeout(res, ms));
+      const at = p => [p.coords.latitude, p.coords.longitude, p.coords.accuracy];
+      const seen = [];
+      geo.watchPosition(p => seen.push({ t: content.performance.now(), pos: at(p) }));
+      await sleep(1500);
+      const out = [];
+      for (let i = 0; i < 6; i++) {
+        const from = seen.length;
+        const answer = await new content.Promise(res => geo.getCurrentPosition(p => res(at(p))));
+        const last = seen.at(-1)?.pos;
+        await sleep(800);
+        out.push({ answer, before: last, calls: seen.slice(from).map(c => c.pos) });
+      }
+      return out;
+    });
+    const metres = (a, b) =>
+      Math.hypot((b[0] - a[0]) * 111320, (b[1] - a[1]) * 111320 * Math.cos((a[0] * Math.PI) / 180));
+    for (const [i, r] of runs.entries()) {
+      Assert.ok(r.calls.length === 2 || r.calls.length === 3, `request ${i}: the watch was called ${r.calls.length} times`);
+      Assert.deepEqual(r.calls[0], r.answer, `request ${i}: the watch's first call is the answer`);
+      for (let k = 1; k < r.calls.length; k++) {
+        const d = metres(r.calls[k - 1], r.calls[k]);
+        Assert.ok(d > 0 && d <= longest + 1e-6, `request ${i}, fix ${k}: a new position ${d} m on`);
+        is(r.calls[k][2], r.answer[2], `request ${i}, fix ${k}: the same accuracy`);
+        Assert.less(metres([35.6762, 139.6503], r.calls[k]), 1, `request ${i}, fix ${k}: within 1 m of the point`);
+      }
+      if (i > 0) {
+        Assert.deepEqual(r.answer, runs[i - 1].calls.at(-1), `request ${i}: answered at the last fix`);
+      }
+    }
   });
 });
