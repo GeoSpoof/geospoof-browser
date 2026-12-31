@@ -243,8 +243,9 @@ window.swUpdateImport = async () => {
   }
 };
 window.geo = () => new Promise(res => {
+  const t0 = performance.now();
   navigator.geolocation.getCurrentPosition(
-    p => res({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, ageMs: Date.now() - p.timestamp }),
+    p => res({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, ageMs: Date.now() - p.timestamp, waitMs: Math.round(performance.now() - t0) }),
     e => res({ error: e.code + " " + e.message }),
     { maximumAge: 0, timeout: 8000 }
   );
@@ -638,7 +639,10 @@ self.addEventListener("fetch", function (e) {
     e.respondWith(fetch(e.request));
   }
 });`;
-// geo-first-call-cross-site: the first script asks for a position at once, and again after 1 s.
+// geo-first-call-cross-site: the first script asks for a position at once, again after 1 s, and
+// three more times from 2 s (geo-answer-together); from 3 s a watch, two new frames and a request
+// with a frame added 3 ms after it (geo-answer-frame). gfHold(), gfRead() and gfKick() are called
+// by the test with the tab in the background and shown again (geo-hidden-tab-shown).
 function geoFirstPage(q) {
   const run = JSON.stringify(q.get("run") || "");
   return `<!doctype html><html><head><meta charset="utf-8"><script>
@@ -652,8 +656,71 @@ function geoFirstPage(q) {
     }, function (e) { navigator.sendBeacon("/log", JSON.stringify({ k: k, run: run, error: e.code + " " + e.message })); },
     { maximumAge: 0, timeout: 8000 });
   }
+  // Two requests in one task, then a third 30 ms later. Firefox answers every pending request from
+  // one device update (Geolocation::Update), so the first two arrive together; the third joins them
+  // only if it was still waiting, which a short delay can beat.
+  function together() {
+    var t0 = performance.now(), times = [], left = 3, errors = 0;
+    function one(i) {
+      navigator.geolocation.getCurrentPosition(function () { done(i, performance.now()); }, function () { errors++; done(i, NaN); },
+        { maximumAge: 0, timeout: 8000 });
+    }
+    function done(i, t) {
+      times[i] = t;
+      if (--left) return;
+      navigator.sendBeacon("/log", JSON.stringify({ k: "geo-together", run: run, errors: errors,
+        pairSpreadMs: Math.round(Math.abs(times[0] - times[1])), firstMs: Math.round(Math.min(times[0], times[1]) - t0),
+        thirdMs: Math.round(times[2] - t0) }));
+    }
+    one(0); one(1);
+    setTimeout(function () { one(2); }, 30);
+  }
+  // A new frame is not a new position: the watch isn't called again and the request still waits.
+  function addFrame(then) {
+    var f = document.createElement("iframe");
+    f.srcdoc = "<p>frame</p>";
+    f.onload = then;
+    document.body.appendChild(f);
+  }
+  function frames() {
+    var calls = 0, started = false;
+    var id = navigator.geolocation.watchPosition(function () {
+      calls++;
+      if (started) return;
+      started = true;
+      addFrame(function () { addFrame(function () { setTimeout(afterFrames, 300); }); });
+    }, function () { calls = -1; }, { maximumAge: 0, timeout: 8000 });
+    function afterFrames() {
+      var watchCalls = calls, asked = performance.now();
+      navigator.geolocation.clearWatch(id);
+      navigator.geolocation.getCurrentPosition(function () {
+        navigator.sendBeacon("/log", JSON.stringify({ k: "geo-frame", run: run, watchCalls: watchCalls, waitMs: Math.round(performance.now() - asked) }));
+      }, function (e) { navigator.sendBeacon("/log", JSON.stringify({ k: "geo-frame", run: run, watchCalls: watchCalls, error: e.code + " " + e.message })); },
+      { maximumAge: 0, timeout: 8000 });
+      setTimeout(function () { addFrame(function () {}); }, 3);
+    }
+  }
+  var held = null;
+  window.gfHold = function () {
+    var t = function () { return performance.now(); };
+    held = { hidden: document.hidden, get: [], watch: [], timedOut: null };
+    navigator.geolocation.getCurrentPosition(function () { held.get.push(t()); }, function (e) { held.get.push("error " + e.code); }, { maximumAge: 0 });
+    navigator.geolocation.watchPosition(function () { held.watch.push(t()); }, function (e) { held.watch.push("error " + e.code); }, { maximumAge: 0 });
+    navigator.geolocation.getCurrentPosition(function () { held.timedOut = "answered"; }, function (e) { held.timedOut = e.code; }, { maximumAge: 0, timeout: 1000 });
+    return String(held.hidden);
+  };
+  window.gfRead = function () { return JSON.stringify(held); };
+  window.gfKick = function () {
+    return new Promise(function (res) {
+      var asked = performance.now();
+      navigator.geolocation.getCurrentPosition(function () { held.kick = performance.now(); held.kickWaitMs = Math.round(held.kick - asked); setTimeout(function () { res(JSON.stringify(held)); }, 700); },
+        function (e) { held.kick = "error " + e.code; res(JSON.stringify(held)); }, { maximumAge: 0, timeout: 8000 });
+    });
+  };
   ask("geo-first");
   setTimeout(function () { ask("geo-later"); }, 1000);
+  setTimeout(together, 2000);
+  setTimeout(frames, 3000);
 })();
 </script></head><body>geo ${q.get("run") || ""}</body></html>`;
 }

@@ -7,6 +7,62 @@ matrix cite its ranks as "docs/gaps.md rank N" or "gap rank N": they mean the ra
 still open is in [`docs/gaps.md`](gaps.md); this file is the history of how each gap was found and
 fixed, and is not updated for every later change.
 
+<a id="round-five"></a>
+**Round five (2026-12-30): what was fixed after 0.1 beta.** These fixes are in the source, not in the
+0.1 beta release; they reach users with the next release. Each was measured before and after on a
+development build:
+- **Rank 3, the 37 languages Firefox isn't translated into** (PR #7, engine module): they now get an
+  English (British) Firefox's setup with the place's language added (`language-list-unlocalized`,
+  regional-language-parity 76/90 before at 16:30:01Z, 90/90 after at 16:32:42Z).
+- **Rank 12, WebTransport** (PR #8, E15): its request sends the page's or worker's `Accept-Language`
+  (`webtransport-accept-language`, nav-accept-language real 0/6 at 17:45:10Z, spoofed 6/6 at
+  18:02:27Z).
+- **Rank 4, a service worker's update check** (PR #10, E7): an imported script's redirect hop sends the
+  override (`sw-update-redirect-accept-language`, runtime-switch partial at 19:10:27Z, spoofed at
+  19:18:15Z).
+- **Rank 5, the default speech voice** (PR #11, E16): it is the one macOS makes default for the
+  override's language (`speech-default-voice`, language-parity known-gap at 20:45:03Z, spoofed at
+  21:33:24Z). The voice names still follow the build's language (`speech-voice-names`, known-gap).
+- **`addon-disabled-live-tab`** (PR #12): a fault in the test, which read a background tab; stock ESR
+  gives a hidden tab no position either. Spoofed once the tab is in front (runtime-switch 22:46:49Z).
+  The same work found rank 13, a background tab answered at once (`geo-hidden-tab`, known-gap, open).
+- **Ranks 6 and 11, the first position's speed and its accuracy** (PR #13, E17): each answer waits one
+  of Core Location's 39 measured answer times, and accuracy is whole metres as Core Location's is
+  (`geo-answer-latency`, known-gap on 0.1 at 23:52:03Z, median 18 ms; spoofed 2026-12-31 00:37:42Z,
+  median 80 ms).
+- **Rank 8, recursion depth**: measured over 10 launches of 0.1 and kept open (its section).
+- **Review of round five** (2026-12-31, E17 amended): requests made together are answered together,
+  as one device update answers them in Firefox, and each delay is drawn between two neighbouring
+  measured times rather than being one of them (`geo-answer-together`, known-gap without the change
+  at 03:16:33Z, 8 of 20 pairs within 10 ms; spoofed at 03:48:16Z, 20 of 20). The full leak suite
+  then passed on a build from a fresh work tree with it, emptied objdir, Safe Browsing key (build
+  20261231000351, 2026-12-31 05:21:00Z, 281 of 281 cases in 11 tests; look-size again 11 rather
+  than 13 cases, the screen being locked), after E17's test (74 of 74), `dom/geolocation/test/browser`
+  (151 passed, 3 todo), the add-on's `browser_geospoof_geo_timing.js` (38 of 38) and the engine
+  module's xpcshell tests (5 of 5) passed on it.
+- **Second review of round five, and rank 13** (2026-12-31, E17 amended again, engine module): a new
+  frame no longer sets the tab's position again, which had answered a waiting request at once and
+  called the page's watches (`geo-answer-frame`, known-gap at 07:21:33Z, spoofed at 07:29:21Z); and an
+  answer time is delivered once, as a device update is, to the tab's shown documents, so a background
+  tab waits for a later answer as with Core Location (`geo-hidden-tab` and `geo-hidden-tab-shown`,
+  known-gap before, spoofed after). Found while measuring it: Core Location calls a watch 2 or 3 times
+  after a request starts it, the override once (`geo-watch-repeat`, known-gap, open). The full leak
+  suite then passed on a build from a freshly prepared work tree with the Safe Browsing key (build
+  20261231024743, 2026-12-31 07:49:30Z, 283 of 283 cases in 11 tests, look-size's 13 with the screen
+  unlocked), after E17's test (86 of 86) and the add-on's geo timing test (52 of 52) passed on it.
+The full leak suite then measured every fix again on one build with all of them, made from a fresh
+work tree (27 patches) into an emptied objdir with the Safe Browsing key (build 20261230210218,
+2026-12-31 02:08:53Z, 281 of 281 cases in 11 tests, 12 minutes; `docs/leak-report.md`), after each
+engine patch's own test and the engine module's tests passed on it. look-size's two native
+full-screen cases fell back to the full-screen CSS state set by hand, because the Mac's screen was
+locked (the test's known limit), so it counted 11 cases rather than 13. That build is a development
+build without PGO or LTO, so its recursion depths aren't the release's: on / off / stock plain
+19,575 / 18,963 / 21,315, `getTimezoneOffset` 27,947 / 27,797 / 27,426, `resolvedOptions`
+27,198 / 27,196 / 27,158.
+Still open after round five: rank 8, `geo-watch-repeat`, `speech-voice-names`, passkeys, the IP address, the
+search partner code, Safe Browsing's download checks, the shared worker under a path filter and the
+time zone of an open page when the place changes, each with its reason in `docs/gaps.md`.
+
 **Checked 2026-12-30 (round four)**, for the rewrite of `docs/gaps.md`: the full leak suite on the
 0.1 beta release app copied from its DMG (build 20261229133626, 2026-12-30 14:33Z, 253 of 253 cases;
 `docs/leak-report.md`). Measured there: `webauthn-platform-authenticator` and
@@ -128,14 +184,14 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 3 | The language list doesn't look like Firefox's | language on | measured | **fixed 2026-12-28** for Japanese (E9, E6 `locale\|list`, the engine module); **fixed 2026-12-28** for 82 regional tags by a same-language build (`en-AU` as `en-GB`, `es-CO` as `es-MX`, measured in 7 places; `Intl` stays the place's tag); other shipped languages unmeasured; **fixed 2026-12-30** for the 37 country locales in languages Firefox isn't localized in (`sw-KE` as the `en-GB` build with Swahili added, `Intl` `en-KE`; measured at Nairobi and Manila), see below |
 | 4 | Worker requests send the real `Accept-Language` | language on | measured | **fixed 2026-12-28** (E7 extended); **fixed 2026-12-30** for a service worker's update check, on an imported script's redirect hop (E7; measured in Mozilla's harness and by `runtime-switch`), see below |
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | **fixed 2026-12-30** for the default voice (E16; measured at Tokyo and Paris); the voice names stay in the build's language, see below |
-| 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits one of Core Location's 39 measured answer times; measured by `geo-answer-latency`), see below |
+| 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits a time drawn from Core Location's 39 measured answer times, and requests made together are answered together since 2026-12-31; measured by `geo-answer-latency` and `geo-answer-together`), see below |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
-| 8 | Recursion depth of our build | all | measured | build config |
+| 8 | Recursion depth of our build | all | measured | open: build config; 10 launches of 0.1 (2026-12-30) tell it from stock by `resolvedOptions`' depth in every launch (below) |
 | 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
 | 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser and Core Location | **fixed 2026-12-28** (with gap 2) with a fractional accuracy; **corrected 2026-12-30** to whole metres, Core Location's format, see below |
 | 12 | WebTransport sends the real `Accept-Language` | language on | measured | **fixed 2026-12-30** (E15; measured in Mozilla's harness and by `nav-accept-language`) |
-| 13 | A background tab gets a position at once | all | measured | open, found 2026-12-30; an E4 change, not designed yet (see below) |
+| 13 | A background tab gets a position at once | all | measured | **fixed 2026-12-31** (E17: one delivery per answer time, to shown documents only; Core Location measured, see below) |
 
 ### 1. Browser-written text stays English (language on)
 
@@ -289,7 +345,8 @@ list of Mozilla's build in the same language, and 37 are unchanged.
   `Intl` locale `en-<REGION>` and the `en-GB` build's list, with the place's language first when
   Firefox's Languages dialog offers it (`.accept = true` in `language.properties`; not for `pap`,
   `tpi`, `fil`, `pau`, `tkl`, `tvl`, `sn`): Nairobi `en-KE|sw,en-GB,en|en-GB`, Manila
-  `en-PH|en-GB,en|en-GB`. Measured by `regional-language-parity` (`language-list-unlocalized`)
+  `en-PH|en-GB,en|en-GB` (Firefox's Tagalog build and `tl` aren't used for Manila; the decision
+  says why). Measured by `regional-language-parity` (`language-list-unlocalized`)
   against Mozilla's en-GB ESR on a Mac emulated as English with the place's region, Swahili added in
   Settings ▸ Language for Nairobi: before, all 14 list fields differed (`["sw-KE","sw"]`,
   `sw-KE,sw;q=0.9` against `["sw","en-GB","en"]`, `sw,en-GB;q=0.9,en;q=0.8`; 76/90 cases,
@@ -394,6 +451,11 @@ answers, median 66); the 1 s-later call alone took 12-89 ms (median 64), so a wa
 as a cold one. GeoSpoof's override answered the same protocol in 0-17 ms (median 3). Engine patch
 E17 makes each request the override answers wait one of the 39 times, picked at random
 (`GeolocationTiming.sys.mjs`), with the page's `timeout` running and `maximumAge` honoured.
+Amended 2026-12-31 after the round's review: requests made while one waits are answered with it, as
+`Geolocation::Update` answers every pending request from one position (read), and a new wait is
+drawn uniformly between two neighbouring measured times, so answers no longer form spikes at the 39
+values (`geo-answer-together`; `docs/decisions.md`, "Location requests waiting together are answered
+together").
 `geo-answer-latency` measures it: known-gap on 0.1 (median 18 ms in the leak harness), spoofed with
 E17 (medians 80 and 84 ms; the harness itself adds 3-69 ms). Still unmeasured: a Mac whose Location
 Services had no recent fix (these runs followed a fresh one), other Macs, and a request while a
@@ -435,6 +497,19 @@ A second release build (A2, profile reused, 15:08Z) read 21,010 / 22,700 / 20,94
 plain recursion moved between two launches of one build (`docs/decisions.md`, 2026-12-27), so one
 run can't say whether the gap is closed. CreepJS's and TorZillaPrint's stack sizes, the numbers that
 found the gap, were not measured again: the fingerprint-pages runner isn't in this repo.
+**Round five (2026-12-30): measured over 10 launches, still open.** native-surfaces ran 10 times on
+the 0.1 release app copied from its DMG (build 20261229133626), each run launching GeoSpoof on,
+GeoSpoof off and stock ESR. Depth min / median / max: plain recursion on 19,248 / 21,293 / 23,256,
+off 19,110 / 21,636.5 / 24,948, stock 12,497 / 21,139 / 25,560; `getTimezoneOffset` on
+26,531 / 27,951 / 28,013, off 27,521 / 27,916 / 28,023, stock 26,549 / 27,765 / 28,154;
+`resolvedOptions` on 27,118 / 27,175 / 27,176, off 27,173 / 27,175 / 27,178, stock
+27,150 / 27,158 / 27,159. The first two overlap stock. `resolvedOptions` doesn't: with GeoSpoof off
+the build was 14 to 28 frames deeper than stock in all 10 runs, so one read (at least 27,173 against
+at most 27,159 on this Mac) tells the 0.1 build from stock ESR. GeoSpoof off reads the same as on,
+so it is the build's compiled frame sizes, not GeoSpoof's code (inferred from that). No patch changes
+frame sizes; the option left, cross-language LTO, needs a rustc on Mozilla's LLVM
+(`docs/decisions.md`, "The release build: PGO, thin LTO, Mozilla's CPU flags"), so rank 8 stays open
+(`docs/decisions.md`, "Recursion depth stays a known difference").
 
 ### 9. Unlabelled text's font language follows the real language (language on)
 
@@ -501,13 +576,31 @@ answers at once: `nsGeolocationRequest::Allow` treats the override's position as
 gives it to the request directly, which skips that check (read; E4 keeps that path). Measured with a
 one-off script (not published), two launches each: in a background tab stock ESR timed out after
 8.1 s both times, GeoSpoof Browser with GeoSpoof off after 8.5 and 8.9 s, and with GeoSpoof on it
-answered with the spoofed position after 12 and 17 ms. `runtime-switch` measures it as
+answered with the spoofed position after 12 and 17 ms. Since E17 the override waits its delay there
+too and then answers (35 and 25 ms in `runtime-switch` on build 20261231000351, 2026-12-31 05:08:13Z
+and 05:21:00Z), so
+the gap is unchanged: stock still gives no answer. `runtime-switch` measures it as
 `geo-hidden-tab` (known-gap). A page sees it only if it has location access and asks from a
 background tab. Fix, not designed: hold an override's answer for a hidden document as Firefox holds
 the device's, with its timeout running, and answer once the tab is shown. Firefox answers then with
 the device's next position, and how long that takes with Core Location isn't measured, so the delay
 to use isn't known (as for rank 6). Core Location's answer to a request in a tab in front was
 measured on 2026-12-30 (rank 6); its answer when a hidden tab is shown wasn't.
+**Fixed 2026-12-31.** Measured through GeoSpoof Browser 0.1 with GeoSpoof off (Core Location, 12
+launches, a background tab held 3, 8 or 15 s): a `getCurrentPosition` and a watch in the background
+tab got nothing while hidden (12 of 12), and nothing in the 20-40 s after the tab was shown (11 of 11
+where the page saw it shown); in 6 launches a new request 20 s after showing it was answered 61-79 ms
+later, and its answer reached the held request
+and the watch in the same millisecond. That matches the source: each request starts Core Location
+again (`CoreLocationLocationProvider::Startup` stops and starts its updates), and the one update
+reaches every pending request and watch while `Geolocation::Update` skips hidden documents. E17 now
+delivers each answer time once through the override service's `Update`, so the same check applies:
+a background tab's requests wait, with their timeouts running, for the next request's answer or a
+change of place. Measured after: `geo-hidden-tab` (`runtime-switch`) times out as in stock ESR, and
+`geo-hidden-tab-shown` gets nothing while hidden or in the 1.5 s after showing, then the next
+request's answer reaches the held request and watch 0 ms from it. Still different: Core Location
+called the watch 2 or 3 times per start (twice more 4-12 ms later in 4 launches, once more 494-499
+ms later in 2), the override once (`geo-watch-repeat`, open).
 ### Passkeys: no macOS platform authenticator (all modes; a signing limit, not a location tell)
 Measured (leak-matrix `webauthn-platform-authenticator`): `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`
 is `false` in GeoSpoof Browser and `true` in stock ESR on the same Mac, while

@@ -6,8 +6,9 @@
 /**
  * How long Firefox's macOS location provider (Core Location) takes to answer a page, so a tab's
  * override answers in the same time (engine patch E17; docs/decisions.md, "A spoofed position
- * waits as long as Core Location's answer"). Each request waits one of these delays, picked
- * uniformly at random by the engine.
+ * waits as long as Core Location's answer"). The engine sorts them and draws each wait uniformly
+ * between two neighbouring times, so the waits keep these times' range and quartiles without
+ * landing on the listed values; requests made while one waits are answered with it.
  *
  * Measured 2026-12-30 on a MacBook Air (M4, Mac16,13), macOS 27.0.1, through GeoSpoof Browser 0.1 with GeoSpoof
  * off, Location Services allowed and Firefox's default provider: 10 launches, fresh profile each;

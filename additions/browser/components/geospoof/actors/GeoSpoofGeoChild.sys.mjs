@@ -23,6 +23,13 @@ ChromeUtils.defineESModuleGetters(lazy, {
   ANSWER_DELAYS_MS: "resource:///modules/geospoof/GeolocationTiming.sys.mjs",
 });
 const GEO_SHARED_KEY = "GeoSpoof:geo";
+/**
+ * Top BrowsingContext → the position this process last set on it. Setting the override is a new
+ * device position to Firefox: it answers the tab's waiting requests at once and calls its watches.
+ * So a frame's new window, or a second frame told of the same change, doesn't set it again;
+ * otherwise a page could cut E17's wait short by adding an iframe.
+ */
+const applied = new WeakMap();
 
 export class GeoSpoofGeoChild extends JSWindowActorChild {
   handleEvent(event) {
@@ -44,6 +51,11 @@ export class GeoSpoofGeoChild extends JSWindowActorChild {
     }
     const position = Services.cpmm.sharedData.get(GEO_SHARED_KEY)?.get(top.id);
     if (position) {
+      const key = [position.latitude, position.longitude, position.accuracy, position.withoutPrompt === true].join();
+      if (applied.get(top) === key) {
+        return;
+      }
+      applied.set(top, key);
       top.setGeolocationServiceOverride({
         coords: {
           latitude: position.latitude,
@@ -58,6 +70,7 @@ export class GeoSpoofGeoChild extends JSWindowActorChild {
         timestamp: Date.now(),
       }, position.withoutPrompt === true, lazy.ANSWER_DELAYS_MS);
     } else {
+      applied.delete(top);
       top.setGeolocationServiceOverride();
     }
   }

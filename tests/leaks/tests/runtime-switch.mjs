@@ -222,6 +222,9 @@ export async function run(ctx) {
     expectIdentity("site a.test edited", a3, { ...AUCKLAND, locale: TOKYO.locale, languages: TOKYO.languages });
     check("site: the b.test tab stays on Tokyo", (await quick(tabB)).tz === TOKYO.tz, (await quick(tabB)).tz);
 
+    // The navigation reads are made with tabB in front: Firefox answers no location request in a
+    // background tab (geo-hidden-tab, read below).
+    await bidi.cmd("browsingContext.activate", { context: tabB });
     await bidi.navigate(tabB, url("a.test"));
     const navA = await read(tabB);
     check("site: b.test → a.test, first script reads Auckland", navA.first.tz === AUCKLAND.tz, navA.first.tz);
@@ -231,13 +234,16 @@ export async function run(ctx) {
     check("site: a.test → b.test, first script reads Tokyo", navB.first.tz === TOKYO.tz, navB.first.tz);
     check("site: a.test → b.test, position is Tokyo", near(navB.geo.lat, TOKYO.lat), JSON.stringify(navB.geo));
     steps.push({ step: "site", result: { a1, a2, a3, navA, navB } });
-    // tabB has been in the background since tabA opened. Firefox gives a hidden document no
-    // position from the device (Geolocation::Update skips it until it is shown), so stock ESR's
-    // getCurrentPosition times out there; GeoSpoof's override answered navB's read at once.
+    // tabB goes to the background behind tabA. Firefox gives a hidden document no position from
+    // the device (Geolocation::Update skips it until it is shown), so stock ESR's getCurrentPosition
+    // times out there; before E17's 2026-12-31 change GeoSpoof's override answered it.
+    await bidi.cmd("browsingContext.activate", { context: tabA });
+    for (let w = 0; w < 3000 && (await bidi.evaluate(tabB, "String(document.hidden)")) !== "true"; w += 100) await sleep(100);
     const navBHidden = await bidi.evaluate(tabB, "String(document.hidden)");
+    const hiddenGeo = JSON.parse(await bidi.evaluate(tabB, "window.geo().then(JSON.stringify)", { timeoutMs: 15000 }));
     surfaces["geo-hidden-tab"] = {
-      measured: navBHidden !== "true" ? "other" : navB.geo.error?.startsWith("3 ") ? "spoofed" : typeof navB.geo.lat === "number" ? "known-gap" : "other",
-      value: `document.hidden ${navBHidden}; getCurrentPosition ${JSON.stringify(navB.geo)}`,
+      measured: navBHidden !== "true" ? "other" : hiddenGeo.error?.startsWith("3 ") ? "spoofed" : typeof hiddenGeo.lat === "number" ? "known-gap" : "other",
+      value: `document.hidden ${navBHidden}; getCurrentPosition ${JSON.stringify(hiddenGeo)}`,
     };
     // GeoSpoof turned off at the add-on level (privileged code; about:addons doesn't list the
     // built-in add-on, and a plain disable() is refused for it): the open tab gets its real values
