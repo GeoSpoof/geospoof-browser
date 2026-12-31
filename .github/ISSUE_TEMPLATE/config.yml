@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/GeoSpoof/geospoof-browser/security/advisories/new
+    about: Anything that lets a page read your real location, or another vulnerability. See SECURITY.md.
+  - name: The GeoSpoof extension (Chrome, Safari, Firefox)
+    url: https://github.com/GeoSpoof/geospoof/issues
+    about: Problems with the extension in other browsers go to its own repository.
+  - name: A bug in Firefox itself
+    url: https://bugzilla.mozilla.org/
+    about: If it also happens in Mozilla's Firefox ESR, Mozilla fixes it.

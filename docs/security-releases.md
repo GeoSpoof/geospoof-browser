@@ -12,9 +12,11 @@ Releases are built, signed and notarized on the build Mac by `scripts/release.sh
 
 ## Checklist
 
-- [ ] New version found: `FIREFOX_ESR` in
-      `https://product-details.mozilla.org/1.0/firefox_versions.json`. Link Mozilla's security
-      advisory for it in the PR, and say whether any fix is marked exploited in the wild.
+- [ ] New version found: the daily ESR check (`.github/workflows/esr-check.yml`) opens an issue
+      "Firefox <version> is out" with Mozilla's advisory, or read `FIREFOX_ESR` in
+      `https://product-details.mozilla.org/1.0/firefox_versions.json` (`scripts/esr-check.sh
+      --dry-run` does). Link the issue and Mozilla's security advisory in the PR, and say whether
+      any fix is marked exploited in the wild.
 - [ ] Branch from `main`. Bump `firefox.version` and `sha512` in `config/upstream.toml` (the
       `source/…source.tar.xz` line of the release's `SHA512SUMS`). Reset `release.number` to 1 in
       `config/product.toml`.
@@ -31,7 +33,8 @@ Releases are built, signed and notarized on the build Mac by `scripts/release.sh
 - [ ] Full leak suite against the matching stock ESR; `tests/leak-matrix.json` unchanged, or each
       change carries the run as evidence.
 - [ ] A separate reviewer checks the PR.
-- [ ] Release notes link Mozilla's advisory and name the Firefox version.
+- [ ] Release notes (`docs/release-notes/<label slug>.md`, the template in `docs/release.md`) link
+      Mozilla's advisory and name the Firefox version.
 - [ ] The release: `docs/release.md`'s checklist (`scripts/release.sh`, check-app, the leak suite
       on the release build, the update test from the newest shipped build), then, with the maintainer's
       go-ahead, the publish steps it writes (source archive first) and the tag

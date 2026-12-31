@@ -1,9 +1,9 @@
 # Release runbook (macOS, built on the build Mac)
 
 How a GeoSpoof Browser release is built, signed, notarized and checked, and what publishing it
-takes. For 0.1 everything runs on the build Mac by `scripts/release.sh`; there is no CI and no
-GitHub Actions workflow (`docs/decisions.md`, "0.1 is built, signed and notarized on the build Mac
-by scripts/release.sh"). Copy the checklist into the release PR and tick it (AGENTS.md rule 10).
+takes. For 0.1 everything runs on the build Mac by `scripts/release.sh`; no release step runs on
+GitHub Actions (`docs/decisions.md`, "0.1 is built, signed and notarized on the build Mac by
+scripts/release.sh"). Copy the checklist into the release PR and tick it (AGENTS.md rule 10).
 An ESR point release also follows `docs/security-releases.md`.
 
 ## What `scripts/release.sh` does
@@ -63,13 +63,57 @@ from (`obj-macos-release/gsb-release-build.json`), and `release.json` records bo
 - [ ] `scripts/check-key-absent.sh "$GSB_WORK/logs" tests/leaks/results <the release dir>`. An HTTP
       log of a keyed build (`MOZ_LOG=nsHttp`) holds the key in Safe Browsing's URLs; check-app reads
       its own in `/tmp/gsb-*` and deletes it (found 2026-12-29: two such logs, deleted).
+- [ ] The release notes: `docs/release-notes/<label slug>.md` (`0.1-beta.md` for "0.1 beta"),
+      from the template under "Release notes" below, in the release PR.
 - [ ] A separate reviewer reads the PR with `release.json`, the log's Gatekeeper lines, the
-      check-app and update-test output and the leak-suite summary.
+      check-app and update-test output, the leak-suite summary and the release notes.
 - [ ] **The maintainer's go-ahead:** publish, by `publish-steps.md` in the release folder, in its order:
       source archive first, then the DMG and MAR, the stable download link, the feed, the
       invalidation and the checks. Each command uses the `geospoof-prod` admin profile.
 - [ ] **The maintainer's go-ahead:** the PR that appends the build to `config/releases.json`, so the next
       release's feed offers it the update, and the signed tag `browser-v<firefox version>-<number>`.
+- [ ] **The maintainer's go-ahead:** the GitHub Release, `publish-steps.md` step 8, which publishes the
+      notes with the download links added. Close the ESR check's issue for this Firefox version.
+
+## Release notes
+
+Each release has a GitHub Release on its tag, made by `publish-steps.md` step 8. geospoof.com's
+`/changelog/browser` is built from those releases and shows only their `## Highlights` section: a
+release without one isn't shown (`scripts/fetch-changelog.mjs` in the site repository). The release is
+titled with `release.version` ("0.1"), the version customers see on geospoof.com, and marked as a
+prerelease while the label says beta.
+
+The notes live in `docs/release-notes/<label slug>.md`. Step 8 adds a `## Downloads` section after
+them, with the DMG, its SHA-256, `SHA256SUMS` and the source archive on cdn.geospoof.com, because
+those paths carry the build id, which isn't known until the build. The site reads Highlights up to
+the next heading: write paragraphs, not bullet lists (it joins a paragraph's lines into one), with
+inline links, and keep the `**Upgrade impact:**` line inside the section. Customers read it, so no
+PR list and no build detail. Template:
+
+```markdown
+## Highlights
+
+<One or two short paragraphs: what is new or fixed, in the words the browser and geospoof.com use.
+For an ESR update with no change of ours: "This update brings Mozilla's security fixes in Firefox
+<153.10.0esr>.">
+
+**Upgrade impact:** <None. Installed copies update themselves. | What someone updating must know.>
+
+## Firefox and security
+
+Built on Firefox <153.10.0esr>, which carries Mozilla's security fixes up to
+[MFSA <2027-n>](https://www.mozilla.org/en-US/security/advisories/mfsa<2027-n>/), "Security
+Vulnerabilities fixed in Firefox ESR <153.10>". <If the advisory says a fix was exploited in the
+wild, say so here.>
+
+## What websites can still notice
+
+<The gaps that changed, if any.> The list is in
+[docs/gaps.md](https://github.com/GeoSpoof/geospoof-browser/blob/<tag>/docs/gaps.md).
+```
+
+The advisory is the one Mozilla's index lists as fixed in that ESR version
+(`https://www.mozilla.org/en-US/security/advisories/`); the ESR check's issue links it.
 
 ## The MAR keys
 
