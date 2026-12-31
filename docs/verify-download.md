@@ -8,7 +8,7 @@ against our update key before they are applied, so this is only for a file you d
 
 The fingerprint of the signing key, `GeoSpoof Browser Releases <browser@geospoof.com>`:
 
-*Not created yet. It will be shown here before the first release.* <!-- checksum-key-fingerprint -->
+`F28BF5B12E5227857CBDD6BFCF9AF0A673AAF9ED` (with spaces: `F28B F5B1 2E52 2785 7CBD D6BF CF9A F0A6 73AA F9ED`) <!-- checksum-key-fingerprint -->
 
 You need GnuPG: `brew install gnupg` with [Homebrew](https://brew.sh), or
 [GPG Suite](https://gpgtools.org).
