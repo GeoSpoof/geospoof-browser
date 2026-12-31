@@ -14,6 +14,7 @@ scanning with push protection.
 | `main` | Ruleset "Protect main" | No force-push or deletion, signed commits, and the `CI` check must pass, so changes arrive by pull request. No bypass. |
 | Branches and tags | Rulesets "Signed commits on every branch", "Protect release tags", "Restrict release tag creation" | Only an admin can create a `browser-v*` tag, and nobody can move or delete one. |
 | CI | `.github/workflows/ci.yml` | Public-content gate, gitleaks, shellcheck, zizmor, syntax; the patches apply to the verified Firefox source and round-trip; the built-in add-on builds and passes its tests. No full build, engine tests or leak suite yet. |
+| Firefox ESR check | `.github/workflows/esr-check.yml` | Daily: one issue per Firefox ESR release newer than `config/upstream.toml`, with Mozilla's advisory (`scripts/esr-check.sh`). Read-only code access plus `issues: write`; no secrets. |
 | Actions | Repo settings | Only GitHub's own actions and `zizmorcore/zizmor-action`, pinned by commit; read-only default token; outside contributors' workflows wait for approval; no secrets. |
 | Dependencies | `.github/dependabot.yml`, Dependabot alerts | Action updates weekly, after a 7-day cooldown. |
 | Local secret check | `.githooks/pre-commit` (gitleaks) | `brew install gitleaks && git config core.hooksPath .githooks`. Refuses to commit without gitleaks. Allowlist in `.gitleaks.toml`, matched to exact lines. |
@@ -69,9 +70,10 @@ environment or the self-hosted runner, never to a file here.
 
 ## Staying current
 
-- **Firefox:** every ESR point release is rebuilt and tested with `docs/security-releases.md`;
-  each new ESR major with `docs/rebase.md`. The source tarball is verified with Mozilla's GPG
-  release key and SHA-512 before use.
+- **Firefox:** the daily ESR check opens an issue when Mozilla ships a new ESR version. Every ESR
+  point release is rebuilt and tested with `docs/security-releases.md`; each new ESR major with
+  `docs/rebase.md`. The security policy for reporters is `SECURITY.md`. The source tarball is
+  verified with Mozilla's GPG release key and SHA-512 before use.
 - **The extension:** pinned by commit in `config/upstream.toml` and bumped on purpose.
 - **Dependencies we add** follow GeoSpoof's dependency policy: exact pins, permissive licenses
   only. The leak suite uses no npm dependencies.

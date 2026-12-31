@@ -1913,6 +1913,19 @@ Browsing: the options").
   difference.
 - **Evidence:** 1,780 lines counted from the exported `patches/engine/` (blueprint 4.4): 1,685
   before E17. The largest patch, E7, is 352.
+## 2026-12-31: A daily check opens an issue for each new Firefox ESR version
+- **Decision:** `.github/workflows/esr-check.yml` runs `scripts/esr-check.sh` daily at 21:17 UTC.
+  It lists ESR versions newer than `config/upstream.toml` from Mozilla's product-details
+  (`firefox_versions.json` and `firefox.json`, so a point release superseded within a day still
+  counts) and opens one issue per version, titled "Firefox <version> is out", with the advisory from
+  Mozilla's index and the 3-day target. It skips a title already used by an open or closed issue.
+  The job has `contents: read` and `issues: write` and no secrets. The PR that bumps, builds and
+  tests on a self-hosted runner (blueprint section 10) stays for later.
+- **Reason:** the 3-day target depended on someone remembering to look; the next ESR release is
+  due 2027-01-08.
+- **Evidence:** dry runs against the live product-details on 2026-12-31: with the real pin
+  (153.9.0esr) it found none newer; with `--pinned 153.4.0esr` it listed 153.5.0esr to 153.9.0esr,
+  153.5.1esr included, and matched each to its MFSA (2026-108 to 2026-138).
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,
