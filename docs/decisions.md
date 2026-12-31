@@ -1843,6 +1843,8 @@ Browsing: the options").
 - **Evidence:** measured: runtime-switch 2026-12-30 22:46:49Z (78/78 cases; also 22:37:46Z) (`document.hidden` true, Tokyo's position at once).
   The one-off script of the follow-up above, two launches: GeoSpoof Browser with GeoSpoof on answered
   a background tab with the spoofed position after 12 and 17 ms, where stock ESR timed out after 8.1 s.
+- **Follow-up (2026-12-31):** fixed, with Core Location's behaviour measured: "A new frame isn't a
+  new position, and an answer reaches the tab as one device update".
 ## 2026-12-30: A spoofed position waits as long as Core Location's answer (E17)
 - **Decision:** engine patch E17 (`engine/0017-geolocation-answer-delay`).
   `BrowsingContext.setGeolocationServiceOverride` takes a third, optional `answerDelaysMs` list. Each
@@ -1964,6 +1966,11 @@ Browsing: the options").
   them 16 of 20 times). `geo-answer-latency` stayed spoofed under the tighter bound (medians 84,
   85 and 87 ms against 61-94). E17 is now 108 lines of code and 276 of test; the engine total is
   1,793 of 1,800.
+- **Limit (added 2026-12-31, the second review):** requests are joined only within one tab's
+  override in one content process. A page and a cross-site frame in another process draw separate
+  times, where stock's one position update reaches both (likely, not measured). Recorded with the
+  frame and background-tab change, "A new frame isn't a new position, and an answer reaches the tab
+  as one device update".
 ## 2026-12-31: A new leak-matrix entry: geo-answer-together
 - **Decision:** `geo-first-call-cross-site`'s page makes two `getCurrentPosition` calls in one task
   2 s after load, and a third 30 ms later, on each of its 20 navigations. Spoofed means both calls
@@ -1976,6 +1983,48 @@ Browsing: the options").
   `ageMs`.
 - **Evidence:** the runs in the entry above, and the full run on build 20261231000351 (2026-12-31
   05:21:00Z, 281 of 281 cases): 20 of 20 pairs, spread 0 ms.
+## 2026-12-31: A new frame isn't a new position, and an answer reaches the tab as one device update
+- **Decision:** two changes, and four new or changed leak-matrix entries.
+  - The `GeoSpoofGeo` child remembers, per top context in its process, the position it last set,
+    and doesn't set the same one again when a frame's window is created or a second frame is told
+    of the same change. Clearing always reaches Firefox.
+  - E17 amended: an answer time is delivered once, as a device update is, through the override
+    service's `Update`, so it reaches every request and watch of the tab's shown documents
+    (`Geolocation::Update`). A hidden document's requests and watches get nothing and wait, with
+    their timeouts running, for a later delivery: the next request's answer or a change of place.
+  - `geo-hidden-tab` (`runtime-switch`) is spoofed. New entries in `geo-first-call-cross-site`:
+    `geo-answer-frame` and `geo-hidden-tab-shown`, spoofed, and `geo-watch-repeat`, known-gap.
+    `runtime-switch` now brings the tab to the front for its two navigation reads, which had
+    read a background tab, and reads `geo-hidden-tab` with the tab sent back behind the other.
+- **Reason:** the round-five review's second pass and the maintainer's request to fix
+  `geo-hidden-tab` by matching stock (2026-12-31). Setting an override is a new device position to
+  Firefox: it answers waiting requests at once and calls every watch. The child set it again for
+  every new window in the tab, so a page could cut E17's wait short by adding a frame, and each
+  frame called the page's watches again. Stock Firefox on macOS starts Core Location again for
+  each request (`CoreLocationLocationProvider::Startup` stops and starts updates, and
+  `ContentParent::RecvAddGeolocationListener` makes a new listener), and that one update reaches
+  every pending request and watch in the content process while skipping hidden documents (read).
+  Measured through GeoSpoof Browser 0.1 with GeoSpoof off: a background tab's request and watch
+  got nothing while hidden (12 of 12 launches) and nothing in the 20-40 s after the tab was shown
+  (11 of 11 where the page saw it shown); the next request's answer reached both with it (6 of 6). The override had answered the
+  background tab after its delay and called no other watch.
+- **Known limits, not fixed:** the override is per tab and per process. A page and a cross-site
+  frame in another process each draw their own answer time, where stock's one update reaches both
+  (likely, not measured), and a request in one tab doesn't reach another tab's watch as stock's
+  does. After a request starts the device, Core Location called a watch 2 or 3 times (twice more
+  4-12 ms later in 4 launches, once more 494-499 ms later in 2); the override calls it once
+  (`geo-watch-repeat`). Six launches don't give a distribution to copy.
+- **Evidence:** the engine module's `browser_geospoof_geo_timing.js` gained
+  `a_new_frame_is_not_a_new_position`: 50 passed and 2 failed before the child change (the watch
+  was called 4 times, once per new frame; one request was answered after 3 ms), 52 of 52 after.
+  `browser_geospoof_answer_delay.js` gained two tasks: 82 passed and 4 failed before the E17
+  change (a background tab's request and watch were answered while hidden; a request's answer
+  didn't reach a running watch), 86 of 86 after (build 20261231022501). `dom/geolocation/test/browser`
+  163 passed (3 todo), the engine module's browser tests 240 (1 todo), its xpcshell tests 5 of 5.
+  `geo-first-call-cross-site` before (07:21:33Z, build 20261231000351): `geo-answer-frame` and
+  `geo-hidden-tab-shown` known-gap; after (07:29:21Z, build 20261231022501): spoofed, and
+  `geo-hidden-tab` spoofed in `runtime-switch`. E17 is now 114 lines of code and 337 of test; the
+  engine total is 1,799 of 1,800.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,

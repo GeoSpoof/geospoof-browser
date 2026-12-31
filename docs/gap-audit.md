@@ -40,6 +40,13 @@ development build:
   than 13 cases, the screen being locked), after E17's test (74 of 74), `dom/geolocation/test/browser`
   (151 passed, 3 todo), the add-on's `browser_geospoof_geo_timing.js` (38 of 38) and the engine
   module's xpcshell tests (5 of 5) passed on it.
+- **Second review of round five, and rank 13** (2026-12-31, E17 amended again, engine module): a new
+  frame no longer sets the tab's position again, which had answered a waiting request at once and
+  called the page's watches (`geo-answer-frame`, known-gap at 07:21:33Z, spoofed at 07:29:21Z); and an
+  answer time is delivered once, as a device update is, to the tab's shown documents, so a background
+  tab waits for a later answer as with Core Location (`geo-hidden-tab` and `geo-hidden-tab-shown`,
+  known-gap before, spoofed after). Found while measuring it: Core Location calls a watch 2 or 3 times
+  after a request starts it, the override once (`geo-watch-repeat`, known-gap, open).
 The full leak suite then measured every fix again on one build with all of them, made from a fresh
 work tree (27 patches) into an emptied objdir with the Safe Browsing key (build 20261230210218,
 2026-12-31 02:08:53Z, 281 of 281 cases in 11 tests, 12 minutes; `docs/leak-report.md`), after each
@@ -49,7 +56,7 @@ locked (the test's known limit), so it counted 11 cases rather than 13. That bui
 build without PGO or LTO, so its recursion depths aren't the release's: on / off / stock plain
 19,575 / 18,963 / 21,315, `getTimezoneOffset` 27,947 / 27,797 / 27,426, `resolvedOptions`
 27,198 / 27,196 / 27,158.
-Still open after round five: ranks 8 and 13, `speech-voice-names`, passkeys, the IP address, the
+Still open after round five: rank 8, `geo-watch-repeat`, `speech-voice-names`, passkeys, the IP address, the
 search partner code, Safe Browsing's download checks, the shared worker under a path filter and the
 time zone of an open page when the place changes, each with its reason in `docs/gaps.md`.
 
@@ -181,7 +188,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
 | 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser and Core Location | **fixed 2026-12-28** (with gap 2) with a fractional accuracy; **corrected 2026-12-30** to whole metres, Core Location's format, see below |
 | 12 | WebTransport sends the real `Accept-Language` | language on | measured | **fixed 2026-12-30** (E15; measured in Mozilla's harness and by `nav-accept-language`) |
-| 13 | A background tab gets a position at once | all | measured | open, found 2026-12-30; an E4 change, not designed yet (see below) |
+| 13 | A background tab gets a position at once | all | measured | **fixed 2026-12-31** (E17: one delivery per answer time, to shown documents only; Core Location measured, see below) |
 
 ### 1. Browser-written text stays English (language on)
 
@@ -576,6 +583,21 @@ the device's, with its timeout running, and answer once the tab is shown. Firefo
 the device's next position, and how long that takes with Core Location isn't measured, so the delay
 to use isn't known (as for rank 6). Core Location's answer to a request in a tab in front was
 measured on 2026-12-30 (rank 6); its answer when a hidden tab is shown wasn't.
+**Fixed 2026-12-31.** Measured through GeoSpoof Browser 0.1 with GeoSpoof off (Core Location, 12
+launches, a background tab held 3, 8 or 15 s): a `getCurrentPosition` and a watch in the background
+tab got nothing while hidden (12 of 12), and nothing in the 20-40 s after the tab was shown (11 of 11
+where the page saw it shown); in 6 launches a new request 20 s after showing it was answered 61-79 ms
+later, and its answer reached the held request
+and the watch in the same millisecond. That matches the source: each request starts Core Location
+again (`CoreLocationLocationProvider::Startup` stops and starts its updates), and the one update
+reaches every pending request and watch while `Geolocation::Update` skips hidden documents. E17 now
+delivers each answer time once through the override service's `Update`, so the same check applies:
+a background tab's requests wait, with their timeouts running, for the next request's answer or a
+change of place. Measured after: `geo-hidden-tab` (`runtime-switch`) times out as in stock ESR, and
+`geo-hidden-tab-shown` gets nothing while hidden or in the 1.5 s after showing, then the next
+request's answer reaches the held request and watch 0 ms from it. Still different: Core Location
+called the watch 2 or 3 times per start (twice more 4-12 ms later in 4 launches, once more 494-499
+ms later in 2), the override once (`geo-watch-repeat`, open).
 ### Passkeys: no macOS platform authenticator (all modes; a signing limit, not a location tell)
 Measured (leak-matrix `webauthn-platform-authenticator`): `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`
 is `false` in GeoSpoof Browser and `true` in stock ESR on the same Mac, while

@@ -14,8 +14,8 @@ shows up in pages. What a website can still notice today:
 
 - **Your IP address.** This is the biggest one: every website sees it.
 - **Passkeys.** A login page can see that passkeys saved on your Mac aren't available.
-- **Location in a background tab.** A tab you aren't looking at gets a location answer where
-  Firefox waits.
+- **How often a location watch fires.** A page watching your location gets one update where
+  Firefox usually gets two or three.
 - **Switching cities on an open page.** A page that stays open sees its time zone change.
 - **Small build differences** that only fingerprinting scripts look for.
 - **With Reported Language on**, the names of your Mac's speech voices.
@@ -30,7 +30,7 @@ missing search partner code (only the search engine), downloads not checked agai
 | --- | --- | --- | --- |
 | [Your IP address](#your-ip-address) | Every website | Always | Measured |
 | [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
-| [A background tab gets its location](#a-tab-in-the-background-gets-its-location) | Sites with location access | When the tab is in the background | Measured |
+| [A location watch fires once per update](#a-location-watch-fires-once-per-update) | Sites with location access | When a page watches your location | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
 | [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured |
 | [Speech voice names are in English](#speech-voice-names-stay-in-english) | Sites that read voices | Reported Language on | Measured |
@@ -71,23 +71,18 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **How we know:** measured on the 0.1 release app, 2026-12-30 (leak-matrix entry
   `webauthn-platform-authenticator`, [leak report](leak-report.md)).
 
-<a id="a-tab-in-the-background-gets-its-location-at-once"></a>
-### A tab in the background gets its location
-
-- **What differs:** when a page in a tab you aren't looking at asks for your location, GeoSpoof
-  Browser answers it after the same short wait as any other location answer, usually under a tenth
-  of a second. Mozilla's Firefox doesn't answer a background tab: the request waits until you switch
-  to that tab, or ends with a timeout.
-- **When it matters:** only on a site that has location access and asks while its tab is in the
-  background, for example a page you opened in a new background tab.
+### A location watch fires once per update
+- **What differs:** when a page that is watching your location asks for it again, Firefox on a Mac
+  usually calls the page's watch two or three times within half a second. GeoSpoof Browser calls it
+  once.
+- **When it matters:** only on a site that has location access, watches your location
+  (`watchPosition`) and counts the updates.
 - **What you can do:** nothing yet.
-- **Why it stays:** Firefox answers such a request once you switch to the tab, with the next position
-  from your Mac. Doing the same needs a design for how long that answer takes, and a made-up wait
-  could give the browser away too. It isn't designed yet.
-- **How we know:** measured on development builds: in a background tab Mozilla's Firefox timed out
-  after 8 seconds twice (2026-12-30), and GeoSpoof Browser answered after 25 and 35 ms in two runs
-  (2026-12-31, leak-matrix entry `geo-hidden-tab`).
-
+- **Why it stays:** we measured it on one Mac in six tries (two more calls 4 to 12 ms later in four,
+  one more about half a second later in two). That is too few to copy without the copy becoming a
+  pattern of its own. It needs more measurements first.
+- **How we know:** measured, 2026-12-31, against Firefox's own Mac location service with GeoSpoof
+  off (leak-matrix entry `geo-watch-repeat`).
 ### Switching cities while a page is open
 
 - **What differs:** when you pick a new place, open pages switch to it at once. A page that reads its
@@ -182,9 +177,14 @@ A difference could hide in any of these. We list them so you know where our test
 - **Your Mac's own location service (Core Location) after a long idle spell.** We measured how fast
   it answers and the format of its answer on one Mac that had just had a location fix (2026-12-30),
   and GeoSpoof Browser now answers in the same time and format. A Mac that hasn't had a fix for a
-  while may answer more slowly, other Macs may differ, and a request made while a page is already
-  watching your location wasn't measured. Nor were several requests made at once: Firefox answers
-  them together from one position update (read in its source), and GeoSpoof Browser now does too.
+  while may answer more slowly, and other Macs may differ. A page that watches your location was
+  measured in six tries only ([above](#a-location-watch-fires-once-per-update)). Nor were several
+  requests made at once: Firefox answers them together from one position update (read in
+  its source), and GeoSpoof Browser now does too.
+- **Location requests from a frame of another site, or from two tabs.** When a page and an
+  embedded frame from another site both ask for your location, GeoSpoof Browser answers them at
+  separate times, and a request in one tab doesn't reach a location watch in another. In Firefox one
+  position update reaches all of them. Both sides are read in the source code, not measured.
 - **Fingerprinting sites on the current build:** CreepJS, TorZillaPrint and
   [geospoof.com/test](https://geospoof.com/test) were last run on 2026-12-27, before most fixes, and
   always under test automation.
