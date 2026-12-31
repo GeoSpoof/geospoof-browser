@@ -1947,9 +1947,9 @@ Browsing: the options").
   requests are welcome, under the licence of the files changed (MPL-2.0, Apache-2.0 in
   `extension/`). The issue forms ask for About's version line and the macOS version, and warn
   against posting coordinates, `about:support` or an IP address. Blank issues are off.
-- **Reason:** decided by the maintainer for the launch (2026-12-31); GitHub's community profile
+- **Reason:** decided by the maintainer (2026-12-31); GitHub's community profile
   reported no security policy, issue templates or contributing guide.
-- **Evidence:** GitHub's guidance on security policies; the launch gap review of 2026-12-31.
+- **Evidence:** GitHub's guidance on security policies.
 ## Open (the maintainer's)
 
 - Legal review: MPL-2.0 obligations, Mozilla trademark terms (the `Firefox` user-agent token,
