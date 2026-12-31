@@ -115,20 +115,33 @@ and `identity.sendtab.deviceissues.url` (Sync, off), the protections report's
 and `signon.firefoxRelay.learn_more_url`. Settings' "View Privacy Notice" opens
 `toolkit.datacollection.infoURL`, Mozilla's Firefox privacy notice.
 
+### The app's vendor
+Since 2026-12-31 the app's vendor is `GeoSpoof` (`product/0014-app-vendor`, implying
+`MOZ_APP_VENDOR` in `browser/moz.configure`; `docs/decisions.md`, "The app's vendor is GeoSpoof
+(B14)"). Before, `application.ini` had `Vendor=Mozilla`, `geospoof --version` printed "Mozilla
+GeoSpoof 153.9.0esr" and the update folder on macOS was `~/Library/Caches/Mozilla/updates/<the
+app's path>`, beside Firefox's (measured on the 2026-12-31 build). What reads it (read in
+153.9.0esr): `--version`, the update folder (`nsXREDirProvider::GetUpdateRootDir`), extensions'
+`runtime.getBrowserInfo().vendor`, the `/tmp/<vendor>…` update lock (`MultiInstanceLock.cpp`),
+the background-task profile prefix (`BackgroundTasks.cpp`), and on Windows and Linux the profile
+folder and registry keys. No default pref's URL uses `%VENDOR%` (`firefox.js`, `all.js`), and
+the crash report annotation that carries it has no reporter here (`--disable-crashreporter`).
+The macOS profile folder ignores it (`docs/decisions.md`, "The macOS
+profile folder comes from `--with-app-basename=GeoSpoof`"), and no page can read it: Gecko's
+`navigator.vendor` is always empty (`Navigator.cpp` 501). Still "Mozilla" whatever the vendor,
+because the path is hard-coded (`nsXREDirProvider.cpp` 342, 425, 1285): the system extensions
+folder and native messaging hosts, `/Library/Application Support/Mozilla/` and
+`~/Library/Application Support/Mozilla/`, which extensions' native apps install into for every
+Gecko browser. With the vendor and the name both GeoSpoof, the patch also makes `--version` and
+`--full-version` print it once (`nsAppRunner.cpp` `DumpVersion`): "GeoSpoof 153.9.0esr". Tests:
+`browser_geospoof_defaults.js` `vendor_is_geospoof` and `version_names_geospoof_once` (both failing
+before).
 ### Open
 
 - **Mozilla's full support URLs and its privacy notice** (the list under "Help links" above).
 - **The data-collection sentence in other languages**: `product/0013` changes the en-US value
   only and keeps the message id, so a Mozilla language pack for the interface would show
   Mozilla's sentence in its language (inferred; whether one installs on this build is unmeasured).
-- **The app's vendor is still Mozilla** (measured 2026-12-28: `application.ini` has
-  `Vendor=Mozilla`, and `geospoof --version` prints "Mozilla GeoSpoof 153.9.0esr"). It comes from
-  `MOZ_APP_VENDOR` in `browser/moz.configure`, an implied option like B1's. No page can read it
-  (Gecko's `navigator.vendor` is always empty; read), and on macOS the profile folder ignores it
-  (`docs/decisions.md`, "The macOS profile folder comes from `--with-app-basename=GeoSpoof`").
-  Fix: a one-line product patch implying `MOZ_APP_VENDOR` "GeoSpoof", then a full rebuild and a
-  check of what else reads the vendor (Windows registry and Linux profile paths, the crash
-  reporter, update URLs). Not done in round two.
 - **Other languages**: this audit is en-US only. The brand terms are generated for en-US only
   (`branding/generate.sh`), and other locales' strings are E8's (`docs/decisions.md`).
 ## Services

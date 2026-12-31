@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Thu, 31 Dec 2026 14:31:25 -0500
+Subject: [PATCH] [product] The app's vendor is GeoSpoof
+
+GeoSpoof-Patch: product/0014-app-vendor
+Why: MOZ_APP_VENDOR was Mozilla's, so application.ini said Vendor=Mozilla, --version printed
+ "Mozilla GeoSpoof 153.9.0esr" and macOS kept this build's updates in
+ ~/Library/Caches/Mozilla/updates beside Firefox's (nsXREDirProvider::GetUpdateRootDir). On
+ Windows and Linux the vendor is also in the profile path and registry keys. No page can read it
+ (navigator.vendor is always empty); extensions see it in runtime.getBrowserInfo().
+ MOZ_APP_VENDOR is a project_flag, settable only by imply_option (toolkit/moz.configure 21-25).
+ With the vendor and the name both GeoSpoof, --version and --full-version print it once.
+Upstream: none
+Tests: browser/components/geospoof/test/browser/browser_geospoof_defaults.js (vendor_is_geospoof,
+ version_names_geospoof_once)
+Leak-matrix: none
+---
+ browser/moz.configure       | 4 +++-
+ toolkit/xre/nsAppRunner.cpp | 8 ++++++--
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/browser/moz.configure b/browser/moz.configure
+index 5d928d5..a69605f 100644
+--- a/browser/moz.configure
++++ b/browser/moz.configure
+@@ -11,7 +11,9 @@ imply_option("MOZ_NORMANDY", True)
+ imply_option("MOZ_PROFILE_MIGRATOR", True)
+ 
+ 
+-imply_option("MOZ_APP_VENDOR", "Mozilla")
++# GeoSpoof Browser: the app's vendor is GeoSpoof, not Mozilla (application.ini, --version,
++# the update folder ~/Library/Caches/<vendor>/updates on macOS).
++imply_option("MOZ_APP_VENDOR", "GeoSpoof")
+ # GeoSpoof Browser: keep the stock "Firefox" user-agent token whatever the app name is.
+ imply_option("MOZ_APP_UA_NAME", "Firefox")
+ imply_option("MOZ_APP_ID", "{ec8030f7-c20a-464f-9b0e-13a3a9e97384}")
+diff --git a/toolkit/xre/nsAppRunner.cpp b/toolkit/xre/nsAppRunner.cpp
+index 6153d33..8945fc2 100644
+--- a/toolkit/xre/nsAppRunner.cpp
++++ b/toolkit/xre/nsAppRunner.cpp
+@@ -2245,7 +2245,9 @@ static void DumpHelp() {
+ }
+ 
+ static inline void DumpVersion() {
+-  if (gAppData->vendor && *gAppData->vendor) {
++  // GeoSpoof Browser: the vendor and the name are both GeoSpoof; print it once.
++  if (gAppData->vendor && *gAppData->vendor &&
++      strcmp(gAppData->vendor, gAppData->name)) {
+     printf("%s ", (const char*)gAppData->vendor);
+   }
+   printf("%s ", (const char*)gAppData->name);
+@@ -2261,7 +2263,9 @@ static inline void DumpVersion() {
+ }
+ 
+ static inline void DumpFullVersion() {
+-  if (gAppData->vendor && *gAppData->vendor) {
++  // GeoSpoof Browser: the vendor and the name are both GeoSpoof; print it once.
++  if (gAppData->vendor && *gAppData->vendor &&
++      strcmp(gAppData->vendor, gAppData->name)) {
+     printf("%s ", (const char*)gAppData->vendor);
+   }
+   printf("%s ", (const char*)gAppData->name);

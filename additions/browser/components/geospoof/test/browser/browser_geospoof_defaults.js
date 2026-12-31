@@ -72,6 +72,47 @@ add_task(async function promo_prefs_off_by_default() {
     is(defaults.getBoolPref(name, true), false, `${name} defaults to false`);
   }
 });
+// The app's vendor (product/0014-app-vendor): application.ini's Vendor, which --version prints
+// before the name ("Mozilla GeoSpoof 153.9.0esr" before), and which macOS puts in the update
+// folder's path, ~/Library/Caches/<Vendor>/updates (nsXREDirProvider::GetUpdateRootDir). With
+// Mozilla's vendor this build's updates sat beside Firefox's in ~/Library/Caches/Mozilla.
+add_task(async function vendor_is_geospoof() {
+  is(Services.appinfo.vendor, "GeoSpoof", "the app's vendor is GeoSpoof");
+  if (AppConstants.platform == "macosx") {
+    const updates = Services.dirsvc.get("ULibDir", Ci.nsIFile);
+    for (const part of ["Caches", "GeoSpoof", "updates"]) {
+      updates.append(part);
+    }
+    const updateRoot = Services.dirsvc.get("UpdRootD", Ci.nsIFile);
+    ok(
+      updates.contains(updateRoot),
+      `the update folder ${updateRoot.path} is under ${updates.path}`
+    );
+  }
+});
+// --version prints the vendor only when it differs from the name, so it says "GeoSpoof
+// 153.9.0esr", not "GeoSpoof GeoSpoof 153.9.0esr" (stock: "Mozilla Firefox 153.9.0esr").
+add_task(async function version_names_geospoof_once() {
+  const { Subprocess } = ChromeUtils.importESModule(
+    "resource://gre/modules/Subprocess.sys.mjs"
+  );
+  const proc = await Subprocess.call({
+    command: Services.dirsvc.get("XREExeF", Ci.nsIFile).path,
+    arguments: ["--version"],
+    environmentAppend: true,
+  });
+  let out = "";
+  let chunk;
+  while ((chunk = await proc.stdout.readString())) {
+    out += chunk;
+  }
+  await proc.wait();
+  is(
+    out.trim(),
+    `GeoSpoof ${AppConstants.MOZ_APP_VERSION_DISPLAY}`,
+    "--version names the app once"
+  );
+});
 // Help links (docs/mozilla-services.md, "Help links"): every "Learn more" link, the Help menu and
 // the About dialog's "GeoSpoof Browser Help" open app.support.baseURL followed by a topic name,
 // and the Help menu's "Share ideas and feedback" opens app.feedback.baseURL. Mozilla's

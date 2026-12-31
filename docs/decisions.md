@@ -2212,3 +2212,31 @@ Browsing: the options").
   languages, is in `docs/mozilla-services.md`, "Open".
 - **Evidence:** measured 2026-12-31: `browser_geospoof_defaults.js` `data_collection_description`
   read Mozilla's sentence in about:preferences#privacy before and the new one after.
+## 2026-12-31: The app's vendor is GeoSpoof (B14)
+- **Decision:** product patch B14 (`product/0014-app-vendor`) implies `MOZ_APP_VENDOR` as
+  `GeoSpoof` in `browser/moz.configure`, in place of Mozilla's `Mozilla`. `application.ini` says
+  `Vendor=GeoSpoof`. The brand term `-vendor-short-name` stays Mozilla ("The brand terms are
+  GeoSpoof Browser and Mozilla"): it names Mozilla's services in Mozilla's strings, a different
+  thing from who makes the app. `--version` and `--full-version` skip the vendor when it equals
+  the name, so they print "GeoSpoof 153.9.0esr" rather than "GeoSpoof GeoSpoof 153.9.0esr" (four
+  lines in `toolkit/xre/nsAppRunner.cpp`; LibreWolf's `vendor-name.patch` drops the vendor there
+  altogether).
+- **Reason:** the maintainer approved fixing it (2026-12-31). With Mozilla's vendor, `--version`
+  printed "Mozilla GeoSpoof 153.9.0esr", and macOS put this build's downloaded updates in
+  `~/Library/Caches/Mozilla/updates`, the folder Firefox uses. `GeoSpoof` matches the app's
+  short name and the macOS profile folders (`~/Library/Application Support/GeoSpoof`,
+  `~/Library/Caches/GeoSpoof/Profiles`), so the update folder becomes
+  `~/Library/Caches/GeoSpoof/updates` beside them. No page can read the vendor (`navigator.vendor`
+  is always empty in Gecko), so stock-ESR parity is unaffected; extensions see it in
+  `runtime.getBrowserInfo()`, as they see the name `GeoSpoof`. `MOZ_APP_VENDOR` is a
+  `project_flag`, so a mozconfig can't set it and the configure change is one line, like B1. No release
+  has shipped (`config/releases.json` is empty), so no installed copy has updates in the old folder.
+  Windows and Linux use the vendor in the profile path and registry keys; their first builds start
+  with this value.
+- **Evidence:** read in 153.9.0esr: `toolkit/moz.configure` 21-25, `build/application.ini.in` 19,
+  `toolkit/xre/nsAppRunner.cpp` `DumpVersion`, `toolkit/xre/nsXREDirProvider.cpp` 978-990
+  (update folder) and 1566-1574 (macOS profile ignores the vendor), `dom/base/Navigator.cpp` 501.
+  Measured on the 2026-12-31 builds: `browser_geospoof_defaults.js` `vendor_is_geospoof` failed
+  before (vendor "Mozilla", update folder under `~/Library/Caches/Mozilla/updates`) and passes after;
+  `version_names_geospoof_once` failed with the vendor alone ("GeoSpoof GeoSpoof 153.9.0esr") and
+  passes with the `DumpVersion` change.

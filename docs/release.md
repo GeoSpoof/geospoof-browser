@@ -189,15 +189,15 @@ read or copy the private key.
   such installs the update can't be applied and the browser offers the manual download link
   (`app.update.url.manual`, geospoof.com/browser); inferred from the code, not measured.
 - **Complete updates only.** Each MAR is the whole app (about 100 MB); partial updates come later.
-- **The update folder is Mozilla's**: Firefox keeps a downloaded update in
-  `~/Library/Caches/<Vendor>/updates/<the app's path>`, and our Vendor is `Mozilla`, so it is
-  `~/Library/Caches/Mozilla/updates/Applications/GeoSpoof Browser` for an app in `/Applications`.
-  It can't meet Firefox's, which is keyed by Firefox's own path.
+- **The update folder**: Firefox keeps a downloaded update in
+  `~/Library/Caches/<Vendor>/updates/<the app's path>`, and our Vendor is `GeoSpoof` since
+  2026-12-31 (patch B14; `Mozilla` before), so it is
+  `~/Library/Caches/GeoSpoof/updates/Applications/GeoSpoof Browser` for an app in `/Applications`.
 - **Launching a release app from a test folder leaves an update folder**: Firefox makes
-  `~/Library/Caches/Mozilla/updates/<the app's path>/` (a `.parentlock`) for every app it runs with
-  the updater. `tests/update/run.sh` deletes its own; after `check-app.mjs` or the leak suite on a
-  copy in `/tmp/gsb-*`, delete `~/Library/Caches/Mozilla/updates/tmp/gsb-*` (only those: the other
-  folders there belong to other Firefox builds).
+  `~/Library/Caches/GeoSpoof/updates/<the app's path>/` (a `.parentlock`) for every app it runs with
+  the updater (`~/Library/Caches/Mozilla/updates/` for builds before B14). `tests/update/run.sh`
+  deletes its own; after `check-app.mjs` or the leak suite on a copy in `/tmp/gsb-*`, delete
+  `~/Library/Caches/GeoSpoof/updates/tmp/gsb-*` (only those).
 - **Never add a file to a signed app to test it** (a `policies.json`, a `user.js` default): it breaks
   the signature, and Gatekeeper stops the launch with a prompt on the screen.
 - **about:buildconfig shows build-machine paths** (the work folder under the build user's home
