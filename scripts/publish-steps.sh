@@ -1,7 +1,8 @@
 #!/bin/bash
 # Prints publish-steps.md for a release folder (scripts/release.sh writes it there): the
 # ready-to-run commands that publish the release on cdn.geospoof.com/browser/, each with what it
-# does. Nothing here runs them. Every command with the geospoof-prod admin profile, the tag, the
+# does. Nothing here runs them. Signing the checksums (step 0, scripts/sign-checksums.sh) needs the
+# key only the maintainer holds. Every command with the geospoof-prod admin profile, the tag, the
 # config/releases.json change and the GitHub Release need the maintainer's go-ahead (AGENTS.md;
 # docs/release.md). The release notes come from docs/release-notes/<label slug>.md.
 #   scripts/publish-steps.sh <release dir> > <release dir>/publish-steps.md
@@ -19,6 +20,7 @@ notes_rel = "docs/release-notes/" + label.replace(" ", "-") + ".md"
 notes = os.path.join(repo, notes_rel)
 prerelease = " --prerelease" if any(w in label.lower() for w in ("alpha", "beta")) else ""
 cdn = "https://cdn.geospoof.com/browser"
+sign = os.path.join(repo, "scripts", "sign-checksums.sh")
 src = sorted(os.listdir(os.path.join(d, "source")))
 feed_root = os.path.join(d, "feed", "browser", "update")
 feed = sorted(os.path.relpath(os.path.join(p, f), os.path.join(d, "feed"))
@@ -26,9 +28,9 @@ feed = sorted(os.path.relpath(os.path.join(p, f), os.path.join(d, "feed"))
 print(f"""# Publishing {r['product']} {label} (build {bid})
 
 Written by `scripts/publish-steps.sh` from `release.json`. **Nothing here has been run.** Each step
-needs the maintainer's go-ahead: steps 2-6 write to the production CDN with the `geospoof-prod` admin
-profile, step 7 changes the repository, and step 8 publishes the release notes on GitHub. Run them in
-order, from this folder:
+needs the maintainer's go-ahead: step 0 signs the checksums with the key only the maintainer holds,
+steps 2-6 write to the production CDN with the `geospoof-prod` admin profile, step 7 changes the
+repository, and step 8 publishes the release notes on GitHub. Run them in order, from this folder:
 
 ```sh
 cd "{os.path.abspath(d)}"
@@ -37,6 +39,17 @@ cd "{os.path.abspath(d)}"
 Commit `{r['commit']}` ({r['branch']}), Firefox {r['firefox_version']} (app version {r['app_version']}),
 channel `{r['update_channel']}`, build target `{r['build_target']}`, notarization app
 `{r['notarization']['app']}`, DMG `{r['notarization']['dmg']}`.
+
+## 0. Sign the checksums (the maintainer, in a terminal)
+
+Writes `SHA256SUMS.asc`, the OpenPGP signature over `SHA256SUMS` that `docs/verify-download.md` tells
+users to check, after checking that every file `SHA256SUMS` lists is here and matches. gpg asks for
+the key's passphrase. The script then verifies the signature against `config/checksum-key.asc` alone
+and prints `SHA256SUMS.asc verified`, or one `ERROR` line and leaves no signature.
+
+```sh
+"{sign}" .
+```
 
 ## 1. Sign in and find the CDN bucket (read only)
 
@@ -76,24 +89,37 @@ aws s3 cp --profile geospoof-prod --recursive source/ "s3://${{BUCKET:?run step 
 
 Files: {", ".join(f"`{f}`" for f in src)}.
 
-## 3. The DMG and the complete update
+## 3. The DMG, the complete update and the signed checksums
+
+The first command checks step 0's signature again, without the private key; every upload below runs
+only if it passed, so the DMG and MAR never reach their immutable paths without their checksums.
 
 ```sh
-aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{dmg}" \\
+SUMS=; "{sign}" --verify . && SUMS=SHA256SUMS
+: "${{SUMS:?sign the checksums, step 0}}" && aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{dmg}" \\
   --content-type application/x-apple-diskimage --cache-control "public, max-age=31536000, immutable"
-aws s3 cp --profile geospoof-prod "{mar}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{mar}" \\
+: "${{SUMS:?sign the checksums, step 0}}" && aws s3 cp --profile geospoof-prod "{mar}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/{mar}" \\
   --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
-aws s3 cp --profile geospoof-prod SHA256SUMS "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/SHA256SUMS" \\
+aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/SHA256SUMS" \\
   --content-type text/plain --cache-control "public, max-age=31536000, immutable"
+aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}.asc" "s3://${{BUCKET:?run step 1}}/browser/releases/{slug}/SHA256SUMS.asc" \\
+  --content-type application/pgp-signature --cache-control "public, max-age=31536000, immutable"
 ```
 
-## 4. The stable download link
+## 4. The stable download link and its checksums
 
 `https://cdn.geospoof.com/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg` always serves the newest release
-(what geospoof.com/browser links to). Short cache, invalidated in step 6.
+(what geospoof.com/browser links to), and `browser/SHA256SUMS` with `browser/SHA256SUMS.asc` beside it
+are the newest release's, which `docs/verify-download.md` checks it against. Short cache, invalidated
+in step 6. `$SUMS` is step 3's. The checksums go first and the DMG only if `$SUMS` is set, so the
+stable DMG never changes without them.
 
 ```sh
-aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg" \\
+aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}" "s3://${{BUCKET:?run step 1}}/browser/SHA256SUMS" \\
+  --content-type text/plain --cache-control "public, max-age=300"
+aws s3 cp --profile geospoof-prod "${{SUMS:?sign the checksums, step 0}}.asc" "s3://${{BUCKET:?run step 1}}/browser/SHA256SUMS.asc" \\
+  --content-type application/pgp-signature --cache-control "public, max-age=300"
+: "${{SUMS:?sign the checksums, step 0}}" && aws s3 cp --profile geospoof-prod "{dmg}" "s3://${{BUCKET:?run step 1}}/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg" \\
   --content-type application/x-apple-diskimage --cache-control "public, max-age=300"
 ```
 
@@ -115,11 +141,13 @@ Files: {", ".join(f"`{f}`" for f in feed)}.
 
 ```sh
 aws cloudfront create-invalidation --profile geospoof-prod --distribution-id "${{DIST:?run step 1}}" \\
-  --paths "/browser/update/*" "/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg"
+  --paths "/browser/update/*" "/browser/{r['product'].replace(' ', '-')}-macOS-arm64.dmg" "/browser/SHA256SUMS" "/browser/SHA256SUMS.asc"
 curl -sSfI "https://cdn.geospoof.com/browser/releases/{slug}/{dmg}" | head -1
 curl -sSfI "https://cdn.geospoof.com/browser/releases/{slug}/{mar}" | head -1
 curl -sSf "https://cdn.geospoof.com/browser/update/{r['update_channel']}/{r['build_target']}/{bid}/update.xml"
 curl -sSf "https://cdn.geospoof.com/browser/releases/{slug}/SHA256SUMS"
+curl -sSfI "https://cdn.geospoof.com/browser/releases/{slug}/SHA256SUMS.asc" | head -1
+curl -sSf "https://cdn.geospoof.com/browser/SHA256SUMS" | cmp - SHA256SUMS && echo "stable SHA256SUMS is this release's"
 ```
 
 ## 7. Record the release (a PR in GeoSpoof/geospoof-browser, then the tag)
@@ -151,7 +179,9 @@ if [ -s "$NOTES" ]; then
 
 - [{dmg}]({cdn}/releases/{slug}/{dmg}), for macOS on Apple silicon, notarized by Apple.
   SHA-256 `{r['dmg']['sha256']}`.
-- [SHA256SUMS]({cdn}/releases/{slug}/SHA256SUMS), for the DMG and the update.
+- [SHA256SUMS]({cdn}/releases/{slug}/SHA256SUMS), for the DMG and the update, and its OpenPGP
+  signature [SHA256SUMS.asc]({cdn}/releases/{slug}/SHA256SUMS.asc).
+  [How to verify a download](https://github.com/GeoSpoof/geospoof-browser/blob/{tag}/docs/verify-download.md).
 - The source code, MPL-2.0 ([what it holds](https://geospoof.com/browser/source)): {", ".join(f"[{f}]({cdn}/source/{slug}/{f})" for f in src)}.
 
 Installed copies update themselves.
