@@ -18,6 +18,21 @@
 // geo-answer-together: two requests made in one task are answered within TOGETHER_MS of each
 // other, as one device update answers every pending request in Firefox (Geolocation::Update). A
 // third, 30 ms later, is reported: it joins them when it was still waiting.
+// geo-answer-frame: a new frame in the page is not a new position. A running watch isn't called
+// again when two frames load, and a request with a frame added 3 ms after it still waits: every
+// wait within the measured range plus SLACK_MS, and the median within its middle half plus
+// MEDIAN_SLACK_MS. Before the fix, each frame's window set the tab's override again.
+// geo-hidden-tab-shown: with the tab in the background, a getCurrentPosition, a watch and a
+// request with a 1 s timeout; then the tab is shown again. Core Location's device update reaches
+// no hidden document and comes again only when a request starts the device, so (measured
+// 2026-12-31 through GeoSpoof Browser 0.1 with GeoSpoof off) nothing is answered while hidden
+// (12 of 12 launches) or in the 20-40 s after the tab is shown (11 of 11), and the next request's
+// answer reaches the held request and the watch with it (6 of 6). Spoofed: the 1 s request times out, nothing
+// else is answered while hidden or in the 1.5 s after the tab is shown, and the next request
+// waits within the measured range and is answered within TOGETHER_MS of the held two.
+// geo-watch-repeat: how often that answer calls the watch in the next 700 ms. Core Location
+// called it 2 or 3 times in 6 of 6 launches (twice more 4-12 ms later in 4, once more about
+// 500 ms later in 2, measured 2026-12-31); spoofed means at least twice.
 import { configure, launch, near, PLACES } from "../lib/session.mjs";
 import { sleep } from "../lib/bidi.mjs";
 import { ANSWER_DELAYS_MS } from "../../../additions/browser/components/geospoof/GeolocationTiming.sys.mjs";
@@ -38,6 +53,8 @@ export async function run(ctx) {
   const { browser, bidi } = await launch(ctx);
   const rows = [];
   const together = [];
+  const framed = [];
+  let hidden = null;
   try {
     const addon = await configure(ctx, "geo-first-call-cross-site", bidi, { main: PLACES.paris, site: PLACES.tokyo });
     if (!addon) return { cases, surfaces, setupFailed: true };
@@ -63,7 +80,14 @@ export async function run(ctx) {
         if (!t) await sleep(50);
       }
       together.push({ host, run, ...(t ?? { error: "no reply" }) });
+      let f = null;
+      for (let w = 0; w < 10000 && !f; w += 50) {
+        f = ctx.server.beacons.find(x => x.run === run && x.k === "geo-frame");
+        if (!f) await sleep(50);
+      }
+      framed.push({ host, run, ...(f ?? { error: "no reply" }) });
     }
+    hidden = await hiddenTab(ctx, bidi, tab, port);
   } finally {
     await browser.stop();
   }
@@ -118,11 +142,55 @@ export async function run(ctx) {
     measured: close === together.length ? "spoofed" : "known-gap",
     value: `${close}/${together.length} pairs of requests made in one task answered within ${TOGETHER_MS} ms of each other (spread ${spreads[0]}-${spreads.at(-1)} ms); a third 30 ms later joined them ${joined}/${together.length}`,
   };
+  const fWaits = framed.map(f => f.waitMs).filter(w => typeof w === "number").sort((a, b) => a - b);
+  const fMedian = at(fWaits, 0.5);
+  const oneCall = framed.filter(f => f.watchCalls === 1).length;
+  const fInRange = fWaits.filter(w => w >= lo && w <= hi + SLACK_MS).length;
+  surfaces["geo-answer-frame"] = {
+    measured: oneCall === framed.length && fInRange === framed.length && fMedian >= q1 && fMedian <= q3 + MEDIAN_SLACK_MS ? "spoofed" : "known-gap",
+    value: `a watch called once while two frames loaded ${oneCall}/${framed.length}; a request with a frame added 3 ms later answered in ${lo}-${hi + SLACK_MS} ms ${fInRange}/${framed.length}, waits ${fWaits[0]}-${fWaits.at(-1)} ms, median ${fMedian}`,
+  };
+  const h = hidden;
+  const together3 = h && typeof h.kick === "number" && h.get.length === 1 && h.watch.length >= 1 &&
+    typeof h.get[0] === "number" && typeof h.watch[0] === "number" &&
+    Math.max(Math.abs(h.kick - h.get[0]), Math.abs(h.kick - h.watch[0])) <= TOGETHER_MS;
+  const quiet = h && h.hidden === "true" && h.whileHidden === "0/0" && h.afterShown === "0/0" && h.timedOut === 3;
+  surfaces["geo-hidden-tab-shown"] = {
+    measured: !h ? "other" : quiet && together3 && h.kickWaitMs >= lo && h.kickWaitMs <= hi + SLACK_MS ? "spoofed" : "known-gap",
+    value: h ? `hidden ${h.hidden}; answered while hidden ${h.whileHidden}, 1.5 s after shown ${h.afterShown} (request, watch); 1 s request ${h.timedOut === 3 ? "timed out" : h.timedOut}; next request waited ${h.kickWaitMs} ms and reached the held request ${typeof h.get[0] === "number" ? Math.round(h.get[0] - h.kick) : h.get[0]} ms and the watch ${typeof h.watch[0] === "number" ? Math.round(h.watch[0] - h.kick) : h.watch[0]} ms from it` : "not run",
+  };
+  surfaces["geo-watch-repeat"] = {
+    measured: !h ? "other" : h.watch.length >= 2 ? "spoofed" : "known-gap",
+    value: h ? `the watch was called ${h.watch.length} time(s) in the 700 ms after the next request's answer${h.watch.length > 1 ? `, ${h.watch.slice(1).map(t => Math.round(t - h.watch[0])).join(", ")} ms after the first` : ""}` : "not run",
+  };
   const ages = rows.map(r => r.ageMs).filter(a => typeof a === "number");
   const fresh = ages.filter(a => a < MAX_AGE_MS).length;
   surfaces["geo-timestamp-age"] = {
     measured: fresh === rows.length ? "spoofed" : "known-gap",
     value: `${fresh}/${rows.length} positions under ${MAX_AGE_MS} ms old at delivery (max ${Math.max(...ages)} ms)`,
   };
-  return { cases, surfaces, rows, together };
+  return { cases, surfaces, rows, together, framed, hidden };
+}
+/** geo-hidden-tab-shown: the geo page held in the background, then shown again. */
+async function hiddenTab(ctx, bidi, tab, port) {
+  const run = "geo-hidden";
+  await bidi.navigate(tab, `http://b.test:${port}/geo-first.html?run=${run}`);
+  for (let w = 0; w < 10000 && !ctx.server.beacons.find(x => x.run === run && x.k === "geo-frame"); w += 50) await sleep(50);
+  const front = await bidi.newTab();
+  try {
+    await bidi.navigate(front, "about:blank");
+    for (let w = 0; w < 3000 && (await bidi.evaluate(tab, "String(document.hidden)")) !== "true"; w += 100) await sleep(100);
+    const state = await bidi.evaluate(tab, "gfHold()");
+    await sleep(2000);
+    const count = s => `${s.get.length}/${s.watch.length}`;
+    const whileHidden = JSON.parse(await bidi.evaluate(tab, "gfRead()"));
+    await bidi.cmd("browsingContext.activate", { context: tab });
+    for (let w = 0; w < 3000 && (await bidi.evaluate(tab, "String(document.hidden)")) !== "false"; w += 100) await sleep(100);
+    await sleep(1500);
+    const afterShown = JSON.parse(await bidi.evaluate(tab, "gfRead()"));
+    const done = JSON.parse(await bidi.evaluate(tab, "gfKick()", { timeoutMs: 15000 }));
+    return { ...done, hidden: state, whileHidden: count(whileHidden), afterShown: count(afterShown) };
+  } finally {
+    await bidi.cmd("browsingContext.close", { context: front }).catch(() => {});
+  }
 }

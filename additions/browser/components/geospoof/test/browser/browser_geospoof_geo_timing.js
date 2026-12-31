@@ -80,3 +80,57 @@ add_task(async function requests_wait_a_measured_delay() {
     );
   });
 });
+add_task(async function a_new_frame_is_not_a_new_position() {
+  // Each new window in the tab runs the actor. Setting the same position again would be a new
+  // device position to Firefox: it calls the tab's watches and answers a waiting request at once.
+  const min = Math.min(...ANSWER_DELAYS_MS);
+  await Engine.setPolicy(policy(), ADDON);
+  await BrowserTestUtils.withNewTab(PAGE, async browser => {
+    const r = await SpecialPowers.spawn(browser, [], async () => {
+      const doc = content.document;
+      const sleep = ms => new content.Promise(res => content.setTimeout(res, ms));
+      const addFrame = () =>
+        new content.Promise(res => {
+          const frame = doc.createElement("iframe");
+          frame.srcdoc = "<p>frame</p>";
+          frame.onload = res;
+          doc.body.append(frame);
+        });
+      let calls = 0;
+      let first;
+      const firstCall = new content.Promise(res => (first = res));
+      content.navigator.geolocation.watchPosition(() => {
+        calls++;
+        first();
+      });
+      await firstCall;
+      for (let i = 0; i < 3; i++) {
+        await addFrame();
+      }
+      await sleep(300);
+      const watchCalls = calls;
+      const waits = [];
+      for (let i = 0; i < 12; i++) {
+        waits.push(
+          await new content.Promise(resolve => {
+            const t0 = content.performance.now();
+            content.navigator.geolocation.getCurrentPosition(
+              () => resolve(content.performance.now() - t0),
+              () => resolve(-1)
+            );
+            content.setTimeout(addFrame, 3);
+          })
+        );
+      }
+      return { watchCalls, waits };
+    });
+    is(r.watchCalls, 1, "the watch got one position; three new frames called it no more");
+    for (const ms of r.waits) {
+      Assert.greaterOrEqual(ms, min - 1, `waited ${Math.round(ms)} ms with a frame added`);
+    }
+    Assert.ok(
+      r.waits.some(ms => ms >= 50),
+      `some requests waited 50 ms or more with a frame added (${r.waits.map(Math.round)})`
+    );
+  });
+});

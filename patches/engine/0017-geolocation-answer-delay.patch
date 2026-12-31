@@ -21,6 +21,15 @@ Why: an override answered getCurrentPosition and a watch's first callback
  answers keep the list's range and quartiles without landing on its values
  (review of 2026-12-31: two calls made together had been answered at
  unrelated times, and the answers formed spikes at the listed values).
+ An answer time is delivered once, as a device update is: it reaches every
+ request and watch of the tab's shown documents (Geolocation::Update), and
+ a hidden document's requests and watches wait, with their timeouts
+ running, for a later one: the next request's answer or a change. Core
+ Location does the same (measured 2026-12-31 through GeoSpoof Browser 0.1
+ with GeoSpoof off: nothing reached a background tab in 12 launches, or the
+ tab in the 20-40 s after it was shown in 11, and the next request's answer
+ reached the held request and watch with it in 6 of 6); the override had
+ answered a background tab after its delay, and called no other watch.
  The waiting request is held with the page's others: a change of the override answers
  it at once, as a new device position does, and clearing the override hands
  it to the real device, or ends it if it was answered without a prompt
@@ -30,16 +39,16 @@ Why: an override answered getCurrentPosition and a watch's first callback
  before.
 Upstream: none
 Tests: dom/geolocation/test/browser/browser_geospoof_answer_delay.js
-Leak-matrix: geo-answer-latency, geo-answer-together
+Leak-matrix: geo-answer-latency, geo-answer-together, geo-hidden-tab, geo-hidden-tab-shown
 ---
  docshell/base/BrowsingContext.cpp             |   3 +-
  docshell/base/BrowsingContext.h               |   2 +-
  dom/chrome-webidl/BrowsingContext.webidl      |   4 +-
- dom/geolocation/Geolocation.cpp               |  84 +++++-
- dom/geolocation/Geolocation.h                 |  15 +
+ dom/geolocation/Geolocation.cpp               |  88 ++++-
+ dom/geolocation/Geolocation.h                 |  17 +
  dom/geolocation/test/browser/browser.toml     |   3 +
- .../browser/browser_geospoof_answer_delay.js  | 273 ++++++++++++++++++
- 7 files changed, 380 insertions(+), 4 deletions(-)
+ .../browser/browser_geospoof_answer_delay.js  | 334 ++++++++++++++++++
+ 7 files changed, 447 insertions(+), 4 deletions(-)
  create mode 100644 dom/geolocation/test/browser/browser_geospoof_answer_delay.js
 
 diff --git a/docshell/base/BrowsingContext.cpp b/docshell/base/BrowsingContext.cpp
@@ -94,7 +103,7 @@ index 4655f59..d40210e 100644
    // The watchedByDevTools flag indicates whether or not DevTools are currently
    // debugging this browsing context.
 diff --git a/dom/geolocation/Geolocation.cpp b/dom/geolocation/Geolocation.cpp
-index e1c2859..076cfb6 100644
+index e1c2859..2490661 100644
 --- a/dom/geolocation/Geolocation.cpp
 +++ b/dom/geolocation/Geolocation.cpp
 @@ -11,6 +11,7 @@
@@ -159,7 +168,7 @@ index e1c2859..076cfb6 100644
      }
      Update(position);
  
-@@ -550,6 +576,46 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
+@@ -550,6 +576,49 @@ nsGeolocationRequest::Allow(JS::Handle<JS::Value> aChoices) {
    return NS_OK;
  }
  
@@ -196,23 +205,27 @@ index e1c2859..076cfb6 100644
 +      NS_FAILED(position->GetCoords(getter_AddRefs(coords))) || !coords) {
 +    return;
 +  }
-+  if (!mIsWatchPositionRequest) {
-+    mLocator->RemoveRequest(this);
++  // One answer time is one device update (Geolocation::Update): it reaches
++  // every request and watch of the tab's shown documents; a hidden one waits.
++  if (gs->mDeliveredAt == mAnswerAt) {
++    return;
 +  }
++  gs->mDeliveredAt = mAnswerAt;
 +  gs->mAnsweredAtMs = PR_Now() / PR_USEC_PER_MSEC;
-+  Update(new nsGeoPosition(coords, gs->mAnsweredAtMs));
++  gs->Update(new nsGeoPosition(coords, gs->mAnsweredAtMs));
 +}
 +
  void nsGeolocationRequest::SetTimeoutTimer() {
    MOZ_ASSERT(!mShutdown, "set timeout after shutdown");
  
-@@ -913,6 +979,22 @@ CachedPositionAndAccuracy nsGeolocationService::GetCachedPosition() {
+@@ -913,6 +982,23 @@ CachedPositionAndAccuracy nsGeolocationService::GetCachedPosition() {
    return mLastPosition;
  }
  
 +TimeStamp nsGeolocationService::NextAnswerAt() {
 +  const TimeStamp now = TimeStamp::Now();
-+  if (!mNextAnswerAt.IsNull() && mNextAnswerAt > now) {
++  if (!mNextAnswerAt.IsNull() && mNextAnswerAt > now &&
++      mNextAnswerAt != mDeliveredAt) {
 +    return mNextAnswerAt;
 +  }
 +  // Between two neighbouring times, so answers spread as a device's do.
@@ -230,10 +243,10 @@ index e1c2859..076cfb6 100644
    if (!StaticPrefs::geo_enabled()) {
      return NS_ERROR_NOT_AVAILABLE;
 diff --git a/dom/geolocation/Geolocation.h b/dom/geolocation/Geolocation.h
-index e9c0a8a..e13fac0 100644
+index e9c0a8a..6b1b88d 100644
 --- a/dom/geolocation/Geolocation.h
 +++ b/dom/geolocation/Geolocation.h
-@@ -79,6 +79,19 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+@@ -79,6 +79,21 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
    // An override that answers its tab's requests with no permission prompt.
    void SetAnswersWithoutPrompt(bool aValue) { mAnswersWithoutPrompt = aValue; }
    bool AnswersWithoutPrompt() const { return mAnswersWithoutPrompt; }
@@ -248,12 +261,14 @@ index e9c0a8a..e13fac0 100644
 +  // When a waiting request is answered: with the answer already pending, as
 +  // one device update answers every request, or after a new delay.
 +  mozilla::TimeStamp NextAnswerAt();
-+  // When the override last answered a request, for maximumAge.
++  // When the override last answered a request, for maximumAge, and the answer
++  // time it last delivered.
 +  EpochTimeStamp mAnsweredAtMs = 0;
++  mozilla::TimeStamp mDeliveredAt;
  
    void SetCachedPosition(nsIDOMGeoPosition* aPosition);
    CachedPositionAndAccuracy GetCachedPosition();
-@@ -123,6 +136,8 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
+@@ -123,6 +138,8 @@ class nsGeolocationService final : public nsIGeolocationUpdate,
    // accuracy.
    mozilla::Maybe<bool> mStarting;
    bool mAnswersWithoutPrompt = false;
@@ -278,10 +293,10 @@ index a9d0ccb..48db87e 100644
  
 diff --git a/dom/geolocation/test/browser/browser_geospoof_answer_delay.js b/dom/geolocation/test/browser/browser_geospoof_answer_delay.js
 new file mode 100644
-index 0000000..609fbcc
+index 0000000..43186db
 --- /dev/null
 +++ b/dom/geolocation/test/browser/browser_geospoof_answer_delay.js
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,334 @@
 +/* Any copyright is dedicated to the Public Domain.
 +   http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -295,7 +310,9 @@ index 0000000..609fbcc
 +// as one device update answers them all. The page's timeout counts during the
 +// delay. A change of the override answers waiting requests at once, as a new
 +// device position does; clearing it sends a waiting request to the real
-+// device. An empty list answers at once.
++// device. An answer is one device update: it reaches every request and watch
++// of the tab's shown documents, and a hidden document waits for a later one.
++// An empty list answers at once.
 +
 +requestLongerTimeout(3);
 +
@@ -469,6 +486,65 @@ index 0000000..609fbcc
 +  });
 +});
 +
++add_task(async function test_hidden_document_waits_for_a_later_answer() {
++  await withGeoTab(async browser => {
++    await installAsk(browser);
++    await setOverride(browser, override(10, 20), false, [300]);
++    const tab = gBrowser.selectedTab;
++    const front = await BrowserTestUtils.openNewForegroundTab(gBrowser, "about:blank");
++    const held = SpecialPowers.spawn(browser, [], async () => {
++      await ContentTaskUtils.waitForCondition(() => content.document.hidden, "hidden");
++      const geo = content.navigator.geolocation;
++      content.wrappedJSObject.seen = Cu.cloneInto({ get: [], watch: [] }, content);
++      const seen = content.wrappedJSObject.seen;
++      geo.getCurrentPosition(() => seen.get.push(content.performance.now()), () => {}, { maximumAge: 0 });
++      geo.watchPosition(() => seen.watch.push(content.performance.now()));
++      return content.document.hidden;
++    });
++    ok(await held, "the page is hidden");
++    const late = await ask(browser, { maximumAge: 0, timeout: 600 });
++    is(late.error, 3, "hidden: a request with a timeout times out");
++    const read = async () =>
++      JSON.parse(await SpecialPowers.spawn(browser, [], () => JSON.stringify(content.wrappedJSObject.seen)));
++    let seen = await read();
++    is(seen.get.length + seen.watch.length, 0, "hidden: no answer");
++    gBrowser.selectedTab = tab;
++    await SpecialPowers.spawn(browser, [], () =>
++      ContentTaskUtils.waitForCondition(() => !content.document.hidden, "shown")
++    );
++    await new Promise(r => setTimeout(r, 800));
++    seen = await read();
++    is(seen.get.length + seen.watch.length, 0, "shown again: no answer until the next one");
++    const next = await ask(browser);
++    is(next.lat, 10, "the next request: the override's position");
++    Assert.greaterOrEqual(next.ms, 295, `the next request waited (${next.ms} ms)`);
++    seen = await read();
++    is(seen.get.length, 1, "the held request is answered with it");
++    is(seen.watch.length, 1, "the held watch's first position comes with it");
++    Assert.less(Math.abs(seen.get[0] - seen.watch[0]), 20, "together");
++    BrowserTestUtils.removeTab(front);
++    await setOverride(browser, null);
++  });
++});
++add_task(async function test_an_answer_reaches_running_watches() {
++  await withGeoTab(async browser => {
++    await installAsk(browser);
++    await setOverride(browser, override(10, 20), false, [300]);
++    await SpecialPowers.spawn(browser, [], () => {
++      content.wrappedJSObject.seen = Cu.cloneInto({ watch: [] }, content);
++      const seen = content.wrappedJSObject.seen;
++      content.navigator.geolocation.watchPosition(() => seen.watch.push(content.performance.now()));
++    });
++    await new Promise(r => setTimeout(r, 800));
++    const read = () => SpecialPowers.spawn(browser, [], () => content.wrappedJSObject.seen.watch.length);
++    is(await read(), 1, "the watch's first position");
++    // Each request starts the device again, and its position reaches every watch.
++    const r = await ask(browser);
++    Assert.greaterOrEqual(r.ms, 295, `the request waited (${r.ms} ms)`);
++    is(await read(), 2, "the request's answer reaches the watch");
++    await setOverride(browser, null);
++  });
++});
 +add_task(async function test_maximum_age_and_timeout() {
 +  await withGeoTab(async browser => {
 +    await installAsk(browser);
