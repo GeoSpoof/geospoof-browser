@@ -8,18 +8,24 @@
 EXTRA_JS_MODULES.geospoof += [
     "FirefoxLocales.sys.mjs",
     "GeolocationTiming.sys.mjs",
+    "GeoSpoofCommands.sys.mjs",
+    "GeoSpoofDisplay.sys.mjs",
     "GeoSpoofEngine.sys.mjs",
     "GeoSpoofLook.sys.mjs",
     "GeoSpoofResolver.sys.mjs",
+    "GeoSpoofUI.sys.mjs",
 ]
 
 EXTRA_JS_MODULES.geospoof.actors += [
     "actors/GeoSpoofGeoChild.sys.mjs",
     "actors/GeoSpoofGeoParent.sys.mjs",
+    "actors/GeoSpoofNewTabChild.sys.mjs",
+    "actors/GeoSpoofNewTabParent.sys.mjs",
 ]
 
 XPCOM_MANIFESTS += ["components.conf"]
-# The look's stylesheets and icons, chrome://geospoof-look/content/ (GeoSpoofLook.sys.mjs).
+# The look's stylesheets and icons, chrome://geospoof-look/content/ (GeoSpoofLook.sys.mjs), and
+# the new tab card's stylesheet and pin, chrome://geospoof-ui/content/ (GeoSpoofUI.sys.mjs).
 JAR_MANIFESTS += ["jar.mn"]
 
 XPCSHELL_TESTS_MANIFESTS += ["test/xpcshell/xpcshell.toml"]

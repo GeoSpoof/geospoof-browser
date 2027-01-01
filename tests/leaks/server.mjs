@@ -329,9 +329,10 @@ window.parity = async () => {
   // B9) must not be loadable by a page: fetch(), an image and a stylesheet of one behave as in
   // stock ESR, which has no such file. The app's own copy under res/locale/ is the control.
   const pageStrings = {};
-  // The look's stylesheet (GeoSpoofLook.sys.mjs) is in a chrome package registered without
-  // contentaccessible; stock ESR has no such package. Both must refuse a page the same way.
-  for (const url of ["resource://gre/res/page-l10n/ja-JP-mac/dom/dom.properties", "resource://gre/res/locale/dom/dom.properties", "chrome://geospoof-look/content/geospoof-look.css"]) {
+  // The look's stylesheet (GeoSpoofLook.sys.mjs) and the new tab's pin and stylesheet
+  // (GeoSpoofUI.sys.mjs) are in chrome packages registered without contentaccessible; stock ESR
+  // has no such packages. Both must refuse a page the same way.
+  for (const url of ["resource://gre/res/page-l10n/ja-JP-mac/dom/dom.properties", "resource://gre/res/locale/dom/dom.properties", "chrome://geospoof-look/content/geospoof-look.css", "chrome://geospoof-ui/content/geospoof-glyph.svg", "chrome://geospoof-ui/content/newtab.css"]) {
     const r = {};
     try { r.fetch = "status " + (await fetch(url)).status; } catch (e) { r.fetch = "error: " + e.name + ": " + e.message; }
     const load = make => new Promise(res => {

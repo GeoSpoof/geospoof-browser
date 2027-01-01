@@ -9,6 +9,7 @@ firefox-appdir = "browser"
 geospoof-appdir = "browser"
 
 ["test_geospoof_addon_off.js"]
+["test_geospoof_display.js"]
 ["test_geospoof_engine.js"]
 
 ["test_geospoof_look.js"]

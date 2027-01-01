@@ -6,12 +6,14 @@
 ["browser_geospoof_addon_disabled_geo.js"]
 support-files = ["file_geospoof_geo.html"]
 
+["browser_geospoof_commands.js"]
 ["browser_geospoof_defaults.js"]
 
 ["browser_geospoof_geo_timing.js"]
 support-files = ["file_geospoof_geo.html"]
 
 ["browser_geospoof_look.js"]
+["browser_geospoof_newtab.js"]
 
 ["browser_geospoof_popup.js"]
 ["browser_geospoof_prompt.js"]

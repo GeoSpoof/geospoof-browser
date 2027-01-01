@@ -25,9 +25,9 @@ these exceptions:
 - additions/browser/components/geospoof/look/ holds the browser's look, from two third-party
   projects (see "Third-party code" below): WaveFox's stylesheets stay under the MIT License, and
   Lepton's icons and stylesheet under the MPL 2.0.
-- The GeoSpoof and GeoSpoof Browser names and the artwork under branding/assets/ are not licensed
-  for reuse. All rights in them are reserved by GeoSpoof LLC. A fork must use its own name and
-  icon.
+- The GeoSpoof and GeoSpoof Browser names, the artwork under branding/assets/ and the GeoSpoof
+  pin in additions/browser/components/geospoof/ui/geospoof-glyph.svg are not licensed for reuse.
+  All rights in them are reserved by GeoSpoof LLC. A fork must use its own name and icon.
 
 Mozilla's Firefox source code is not part of this repository. It is downloaded at build time and
 remains under its own licenses, chiefly the MPL 2.0.

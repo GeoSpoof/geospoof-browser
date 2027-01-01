@@ -1,0 +1,92 @@
+/* Copyright (c) 2026 GeoSpoof LLC.
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* The new tab's place card (actors/GeoSpoofNewTabChild.sys.mjs), in place of Firefox's logo and
+ * wordmark row. An author sheet on about:home and about:newtab only, from chrome://geospoof-ui/,
+ * which a web page can't load. Colours are Activity Stream's own variables, so its light and
+ * dark modes, add-on themes and wallpapers keep working; light-dark() follows the color-scheme
+ * Activity Stream sets for each of them. */
+
+.geospoof-place + h1.logo-and-wordmark-wrapper {
+  display: none !important;
+}
+
+.geospoof-place {
+  --geospoof-green: light-dark(#2e7d32, #4caf50);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  /* The logo row's spacing below it (_Logo.scss). */
+  margin-block: 0 var(--space-xxlarge, 48px);
+  color: var(--newtab-contextual-text-primary-color, var(--newtab-text-primary-color));
+  grid-column: 1 / -1;
+}
+
+.lightWallpaper .geospoof-place {
+  color-scheme: light;
+}
+
+.darkWallpaper .geospoof-place {
+  color-scheme: dark;
+}
+
+.geospoof-place-pin {
+  display: block;
+  width: 44px;
+  height: 44px;
+}
+
+.geospoof-place[data-off] .geospoof-place-pin {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.geospoof-place-heading {
+  margin: 12px 0 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+.geospoof-place-row {
+  margin: 6px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: 10px;
+  font-size: 14px;
+}
+
+.geospoof-place-line {
+  color: var(--newtab-text-secondary-text, var(--newtab-text-secondary-color));
+}
+
+.geospoof-place-action {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--geospoof-green);
+  text-decoration: none;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.geospoof-place-action:focus-visible {
+  outline: 2px solid var(--geospoof-green);
+  outline-offset: 2px;
+}
+
+@media (prefers-contrast) {
+  .geospoof-place-line {
+    color: inherit;
+  }
+}

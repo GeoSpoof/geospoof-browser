@@ -5,6 +5,10 @@
 # The look (GeoSpoofLook.sys.mjs). Its own package, registered without contentaccessible, so a
 # web page can't load these files: chrome://browser/content/ is content-accessible
 # (browser/base/jar.mn), and a file a page can load there would mark this browser.
+# GeoSpoof Browser's own screens (GeoSpoofUI.sys.mjs) have a package of their own for the same
+# reason, chrome://geospoof-ui/, independent of the look's pref.
 browser.jar:
 % content geospoof-look %content/geospoof-look/
     content/geospoof-look/ (look/**)
+% content geospoof-ui %content/geospoof-ui/
+    content/geospoof-ui/ (ui/**)
