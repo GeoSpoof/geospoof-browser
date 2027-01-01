@@ -19,3 +19,4 @@ support-files = [
   "file_geospoof_geo.html",
   "!/dom/tests/browser/file_empty.html",
 ]
+["browser_geospoof_sync.js"]
