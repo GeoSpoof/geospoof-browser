@@ -23,8 +23,12 @@
  *   and the drag space above the tabs applies in full screen too
  *   (WaveFox.HorizontalTabs.AttachedTabs.DragSpace 3 instead of the approved 2; with 2 a
  *   full-screen page was 8px taller). Normal and maximized windows look as approved.
- * - Popup panels get 22px corners and a thin border (the last rule below), approved from a mock-up
- *   on 2026-12-29.
+ * - Popup panels get 22px corners and a thin border (the panels rule below), approved from a
+ *   mock-up on 2026-12-29.
+ * - Accessibility, measured on 2027-01-01 (browser_geospoof_look_a11y.js): a tab's keyboard focus
+ *   ring and its Increase Contrast outline are drawn on the tab's content (the last rule below),
+ *   because WaveFox's attached tabs hid them; wavefox_tab_media_icons_and_text.css keeps a tab's
+ *   audio button in the accessibility tree, undrawn, where WaveFox removed it with display: none.
  * - Installed in the browser, not in a profile's chrome folder: GeoSpoofLook.sys.mjs adds this
  *   sheet to each browser window as a user sheet, the origin userChrome.css has, only while
  *   geospoof.look.enabled is true, vertical tabs are off and a built-in theme is active. The
@@ -53,4 +57,34 @@ panel[type="arrow"] {
 }
 :root:not([style*="--panel-border-color"]) panel[type="arrow"] {
   --panel-border-color: color-mix(in srgb, light-dark(black, white) 45%, transparent) !important;
+}
+/* ---------- GeoSpoof Browser: tab focus ring and Increase Contrast outlines ---------- */
+/* Firefox draws a tab's keyboard focus ring, and with Increase Contrast the selected and hovered
+ * tab's outline, as the outline of .tab-background (browser/themes/shared/tabbrowser/tabs.css,
+ * tab.tokens.css). WaveFox's attached tabs remove that outline and clip .tab-background to the
+ * curved shape, so they are drawn on .tab-content here, under Firefox's own conditions. Nothing is
+ * drawn without keyboard focus or Increase Contrast. Tabs in a group or split view aren't
+ * clipped and keep Firefox's ring. */
+@media -moz-pref("WaveFox.HorizontalTabs.AttachedTabs") {
+  @scope (:root) to (tab-group, tab-split-view-wrapper) {
+    .tabbrowser-tab > .tab-stack > .tab-content {
+      border-radius: var(--tab-border-radius) !important;
+    }
+    @media (prefers-contrast) {
+      .tabbrowser-tab > .tab-stack > .tab-content {
+        outline: var(--tab-outline) !important;
+        outline-offset: var(--tab-outline-offset) !important;
+      }
+      .tabbrowser-tab:hover > .tab-stack > .tab-content:not([selected], [multiselected]) {
+        outline-color: var(--tab-hover-outline-color) !important;
+      }
+      .tabbrowser-tab > .tab-stack > .tab-content[selected] {
+        outline-color: var(--tab-selected-outline-color) !important;
+      }
+    }
+    #tabbrowser-tabs[tablist-has-focus] .tabbrowser-tab.tablist-keyboard-focus > .tab-stack > .tab-content {
+      outline: var(--focus-outline) !important;
+      outline-offset: var(--focus-outline-inset) !important;
+    }
+  }
 }

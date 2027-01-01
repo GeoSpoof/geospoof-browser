@@ -13,6 +13,8 @@ support-files = ["file_geospoof_geo.html"]
 
 ["browser_geospoof_look.js"]
 
+["browser_geospoof_look_a11y.js"]
+
 ["browser_geospoof_popup.js"]
 ["browser_geospoof_prompt.js"]
 support-files = [
