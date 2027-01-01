@@ -28,7 +28,11 @@ export class GeoSpoofNewTabChild extends JSWindowActorChild {
   #observer = null;
   #onChange = null;
   #card = null;
+  /** The model the card shows, serialized. */
   #key = null;
+  /** The published entry, or null, and its model serialized: read only when sharedData changes. */
+  #value = null;
+  #valueKey = null;
 
   #start() {
     if (this.#observer) {
@@ -45,34 +49,42 @@ export class GeoSpoofNewTabChild extends JSWindowActorChild {
     }
     this.#onChange = event => {
       if (event.changedKeys.includes(SHARED_KEY)) {
-        this.#key = null;
+        this.#read();
         this.#place();
       }
     };
     Services.cpmm.sharedData.addEventListener("change", this.#onChange);
     this.#observer = new win.MutationObserver(() => this.#place());
     this.#observer.observe(this.document, { childList: true, subtree: true });
+    this.#read();
     this.#place();
   }
 
-  /** Put the card (or none) where it belongs; cheap when nothing changed. */
+  #read() {
+    const value = Services.cpmm.sharedData.get(SHARED_KEY) ?? null;
+    this.#value = value?.model ? value : null;
+    this.#valueKey = this.#value ? JSON.stringify(this.#value.model) : null;
+  }
+
+  /**
+   * Put the card (or none) where it belongs. Runs on every DOM mutation, so it only moves the card
+   * or draws it again for a new model; #read() keeps the model.
+   */
   #place() {
     const doc = this.document;
     if (!doc) {
       return;
     }
-    const value = Services.cpmm.sharedData.get(SHARED_KEY) ?? null;
     const logo = doc.querySelector("h1.logo-and-wordmark-wrapper");
-    if (!value?.model || !logo) {
+    if (!this.#value || !logo) {
       this.#remove();
       return;
     }
-    const key = JSON.stringify(value.model);
-    if (!this.#card || this.#key !== key) {
-      const card = this.#render(value);
+    if (!this.#card || this.#key !== this.#valueKey) {
+      const card = this.#render(this.#value);
       this.#card?.replaceWith(card);
       this.#card = card;
-      this.#key = key;
+      this.#key = this.#valueKey;
     }
     if (logo.previousElementSibling !== this.#card) {
       logo.before(this.#card);
