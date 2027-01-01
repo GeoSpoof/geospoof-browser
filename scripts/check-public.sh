@@ -138,6 +138,13 @@ for path in files:
         for rule, span in hits_in(text, path.endswith(".svg")):
             if not allowed(path, text, span):
                 report(path, no, rule)
+# Without the private words (CI), an entry for a private word has no hit to allow. It still has to
+# match its file's text, so a stale entry fails there too.
+if sys.argv[3] == "/dev/null":
+    for e in allow:
+        if not e[3] and e[0] in files:
+            text = open(e[0], "rb").read().decode("utf-8", "replace")
+            e[3] = any(e[1].search(line) for line in text.splitlines())
 unused = [e for e in allow if not e[3]]
 for e in unused:
     print(f"ERROR {sys.argv[2]}:{e[4]} allowlist entry matched nothing ({e[0]})")
