@@ -144,9 +144,15 @@
             margin-inline-end: 8px !important;
         }
 
+        /* GeoSpoof: WaveFox had display: none, which took Firefox's "Mute tab" button out of
+           the accessibility tree too. It stays there for VoiceOver, undrawn and over the icon,
+           where the badge you click is. */
         .tab-audio-button
         {
-            display: none !important;
+            position: absolute !important;
+            margin: 0px !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
         }
     }
     

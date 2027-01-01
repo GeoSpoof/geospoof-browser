@@ -2298,3 +2298,39 @@ prompt and preonboarding stay off.
   Mozilla's own Sync UI tests pass on the build (`browser/components/preferences/tests/sync`,
   `browser/base/content/test/sync`, Firefox View's two synced-tabs tests). Leak suite: every test
   passed with no status change; `stock-parity` 161 fields equal.
+## 2027-01-01: The look keeps Firefox's accessibility
+- **Decision:** the look takes nothing away from VoiceOver, Increase Contrast or keyboard users,
+  with Firefox's own look (`geospoof.look.enabled` false) as the oracle, checked by
+  `browser_geospoof_look_a11y.js`. Two changes to the look:
+  - A tab's keyboard focus ring, and with Increase Contrast the selected and hovered tab's
+    outline, are drawn on the tab's `.tab-content` (`geospoof-look.css`, last rule). Firefox draws
+    them as the outline of `.tab-background`, which WaveFox's attached tabs set to `none` and clip
+    to the curved tab shape. The ring takes Firefox's conditions and colours, so nothing new is
+    drawn without keyboard focus or Increase Contrast; it is a rounded box inside the tab, not
+    the curved shape.
+  - A tab's audio button ("Mute tab", "Unmute tab") stays in the accessibility tree, undrawn
+    (`opacity: 0`, no pointer events) and laid over the tab's icon, where WaveFox removed it with
+    `display: none`. The badge on the icon is still the control you see and click.
+- **Reason:** the maintainer asked for an accessibility check of the look and fixes (2026-12-31).
+  A page can't see either change: both are in the window's user sheet.
+- **Evidence:** measured 2027-01-01, headless, on the 2027-01-01 build. Before the fix: the
+  muted tab's "Unmute tab" button was missing from the tree with the look (44 accessibles without
+  it, 42 with); a keyboard-focused tab drew 0 focus-colour pixels against Firefox's 967, selected
+  or moved to with accel+arrow; Increase Contrast drew 0 outline pixels on the selected and
+  hovered tab against Firefox's 541 and 467. After: the trees are equal (toolbars and tabs 44, the
+  muted tab 5, the ☰ menu 31), the focus rings 523 and 916 pixels, the outlines 414 and 419. The
+  muted tab's pixels were identical with and without the audio button element. Already fine
+  before: the toolbar buttons' focus rings (7 buttons, 216-217 pixels with the look against
+  195-227 without), the ☰ menu's 18 focusable items (the same ring, inside the 22px corners),
+  and the ☰ menu's border with Increase Contrast (3.35:1 against Firefox's 1.14:1).
+  Increase Contrast is simulated with `ui.useAccessibilityTheme` 1, the LookAndFeel value macOS's
+  setting feeds (`widget/cocoa/nsLookAndFeel.mm`, `accessibilityDisplayShouldIncreaseContrast`,
+  read); the chrome then matches `(prefers-contrast: more)`. The leak suite on the same build
+  passed every test with no status change (2027-01-01 18:54Z); look-size ran 11 cases, not 13,
+  because the two native full-screen cases never entered full screen with the Mac's screen locked,
+  as on 2026-12-29, and the hand-set full-screen state in `browser_geospoof_look.js` still gives
+  the page the same size.
+- **Not checked:** VoiceOver itself (the test reads the tree `accessible/mac` exposes, not what
+  VoiceOver speaks), the real macOS Increase Contrast setting, Windows High Contrast, and the
+  GeoSpoof popup's own content. Multiselected tabs keep WaveFox's 1px accent line in every mode;
+  Firefox outlines them in the focus colour.
