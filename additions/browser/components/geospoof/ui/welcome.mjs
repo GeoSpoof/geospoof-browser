@@ -201,7 +201,13 @@ function setBusy(value) {
  */
 async function leave() {
   try {
-    await GeoSpoofCommands.send("completeOnboarding", {});
+    // Short timeouts: a failure here costs only the panel's own onboarding later, so a slow
+    // background must not hold the page.
+    await GeoSpoofCommands.send(
+      "completeOnboarding",
+      {},
+      { timeoutMs: 3000, wakeTimeoutMs: 3000 }
+    );
   } catch (e) {
     console.error("GeoSpoof welcome: completeOnboarding failed:", e);
   }

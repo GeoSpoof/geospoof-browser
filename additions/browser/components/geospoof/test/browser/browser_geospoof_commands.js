@@ -49,7 +49,11 @@ async function storedSettings() {
 }
 
 add_task(async function complete_onboarding_through_the_addon() {
-  info(`onboardingCompleted before: ${(await storedSettings())?.onboardingCompleted}`);
+  isnot(
+    (await storedSettings())?.onboardingCompleted,
+    true,
+    "onboarding isn't completed before the command"
+  );
   Assert.deepEqual(
     await GeoSpoofCommands.send("completeOnboarding", {}),
     { success: true },
