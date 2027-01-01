@@ -11,6 +11,9 @@
 // barely move between launches (CreepJS's and TorZillaPrint's, and recursion through
 // resolvedOptions()) then read about 15-25 calls fewer than in a build without one
 // (docs/decisions.md, "Recursion depth: the crash reporter's environment, not the compiler").
+// E18 and B15 close most of that, not all: the fixed build still reads one or two calls off
+// stock's in every launch (docs/decisions.md, 2027-01-01), so the surface stays a known gap and
+// the cases check that the residual stays that small, which a return of the old gap fails.
 //
 // Both apps are cloned (APFS clonefile) into one /tmp/gsb-rdepth-* folder at paths of the same
 // length, because each app path appears in a content process's arguments about six times. An
@@ -20,7 +23,7 @@
 //   1. Every build: a content process's arguments and environment take as many bytes at the top
 //      of its stack as stock ESR's, within STACK_TOP_SLACK (lib/stack-top.py, KERN_PROCARGS2).
 //   2. A release build (AppConstants.MOZILLA_OFFICIAL) only: every count that is stable between
-//      launches lies within DEPTH_SLACK of stock ESR's range, in the page and in a worker. A
+//      launches lies within its DEPTH_SLACK of stock ESR's range, in the page and in a worker. A
 //      development build has no PGO or LTO and its compiled frames differ from Mozilla's (its
 //      worker read 14-17 calls deeper than stock's, 2026-12-31), so there the counts are noted.
 // Plain recursion and getTimezoneOffset recursion are noted only: they move by thousands between
@@ -34,8 +37,16 @@ const LAUNCHES = 3;
  * digits move a stock ESR process by a few bytes each launch; under half the 46-62 bytes one call
  * of the stable counts takes. */
 const STACK_TOP_SLACK = 32;
-/** Calls outside stock ESR's measured range a stable count may be: what STACK_TOP_SLACK can move. */
-const DEPTH_SLACK = 2;
+/**
+ * Calls outside stock ESR's range over LAUNCHES launches each stable count may read: the residual
+ * measured with E18 and B15 (docs/decisions.md, 2027-01-01), where CreepJS and TorZillaPrint read
+ * 1 call more and both worker counts 1 fewer in every launch, and resolvedOptions, which moves by up
+ * to 5 calls between launches of one build, read up to 3 below stock's range (full suite,
+ * 2027-01-01 06:29:08Z) and 2 above it through LaunchServices. The build without E18 read CreepJS
+ * 15, TorZillaPrint 20 and resolvedOptions 12-21 calls over (2026-12-31 23:05:56Z), so each bound
+ * fails that gap.
+ */
+const DEPTH_SLACK = { creep: 2, tzp: 2, resolvedOptions: 5, workerCreep: 2, workerTzp: 2 };
 const STABLE = ["creep", "tzp", "resolvedOptions", "workerCreep", "workerTzp"];
 const stackTop = path.join(path.dirname(new URL(import.meta.url).pathname), "../lib/stack-top.py");
 const appOf = bin => path.resolve(bin, "../../..");
@@ -124,7 +135,7 @@ export async function run(ctx) {
     ctx.error("recursion-depth", "setup", `${appOf(ctx.bin)} is an objdir app with no packaged copy beside it (run mach package)`);
     return { cases, surfaces, setupFailed: true };
   }
-  if (measured !== ctx.bin) ctx.note(`measured the packaged app ${appOf(measured)}`);
+  if (measured !== ctx.bin) ctx.note(`measured the packaged app ${path.relative(path.dirname(path.dirname(appOf(ctx.bin))), appOf(measured))}`);
   const dir = fs.mkdtempSync("/tmp/gsb-rdepth-");
   ctx.onExit(() => fs.rmSync(dir, { recursive: true, force: true }));
   try {
@@ -151,18 +162,19 @@ export async function run(ctx) {
       const s = values("stock", m);
       const o = values("ours", m);
       const [lo, hi] = [Math.min(...s), Math.max(...s)];
-      return { m, ok: o.every(v => typeof v === "number" && v >= lo - DEPTH_SLACK && v <= hi + DEPTH_SLACK), text: `${m} ours ${o.join("/")}, stock ${s.join("/")}` };
+      return { m, ok: o.every(v => typeof v === "number" && v >= lo - DEPTH_SLACK[m] && v <= hi + DEPTH_SLACK[m]), text: `${m} ours ${o.join("/")}, stock ${s.join("/")}` };
     });
     const depthText = ranges.map(r => r.text).join("; ");
     if (official) {
-      check(`stable recursion depths within ${DEPTH_SLACK} of stock ESR's range (release build)`, ranges.every(r => r.ok), depthText);
+      check(`stable recursion depths within the measured residual of stock ESR's range (release build: ${STABLE.map(m => `${m} ${DEPTH_SLACK[m]}`).join(", ")} calls)`, ranges.every(r => r.ok), depthText);
     } else {
       ctx.note(`development build: stable depths not asserted (compiled frames differ from Mozilla's): ${depthText}`);
     }
     ctx.note(`noisy depths: plain ours ${values("ours", "plain").join("/")}, stock ${values("stock", "plain").join("/")}; getTimezoneOffset ours ${values("ours", "getTimezoneOffset").join("/")}, stock ${values("stock", "getTimezoneOffset").join("/")}`);
-    const ok = cases.every(c => c.ok);
+    // Never "spoofed": 3 launches can't show the counts are stock's, and 12 showed they aren't
+    // (docs/decisions.md, 2027-01-01). The cases above fail if the residual grows.
     surfaces["recursion-depth"] = {
-      measured: ok ? "spoofed" : "known-gap",
+      measured: "known-gap",
       value: `${official ? "release" : "development"} build; stack-top bytes ours/stock ${tops("ours").join(",")} / ${tops("stock").join(",")}; ${depthText}`,
     };
     return { cases, surfaces, runs };

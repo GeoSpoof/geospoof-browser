@@ -31,9 +31,10 @@ development build:
   (`geo-answer-latency`, known-gap on 0.1 at 23:52:03Z, median 18 ms; spoofed 2026-12-31 00:37:42Z,
   median 80 ms).
 - **Rank 8, recursion depth** (E18, B15): measured over 10 launches of 0.1 and kept open, then
-  fixed: the cause was a content process's environment and arguments, which Mozilla's crash reporter
-  lengthens (`recursion-depth`, known-gap on 0.1 at 2026-12-31 20:29:37Z; spoofed on a release build with E18 and B15
-  2027-01-01 06:22:06Z, stack top 7,141 bytes against stock's 7,138-7,139).
+  narrowed, not closed: most of the gap was a content process's environment and arguments, which
+  Mozilla's crash reporter lengthens (`recursion-depth`, known-gap on 0.1 at 2026-12-31 20:29:37Z,
+  CreepJS +15 and TorZillaPrint +20 calls; with E18 and B15 still known-gap, +1 and +1 in every one of
+  12 launches, 2027-01-01, the test now failing if the residual grows).
 - **Review of round five** (2026-12-31, E17 amended): requests made together are answered together,
   as one device update answers them in Firefox, and each delay is drawn between two neighbouring
   measured times rather than being one of them (`geo-answer-together`, known-gap without the change
@@ -189,7 +190,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | **fixed 2026-12-30** for the default voice (E16; measured at Tokyo and Paris); the voice names stay in the build's language, see below |
 | 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits a time drawn from Core Location's 39 measured answer times, and requests made together are answered together since 2026-12-31; measured by `geo-answer-latency` and `geo-answer-together`), see below |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
-| 8 | Recursion depth of our build | all | measured | open: build config; 10 launches of 0.1 (2026-12-30) tell it from stock by `resolvedOptions`' depth in every launch (below) |
+| 8 | Recursion depth of our build | all | measured | open, narrowed 2027-01-01 (E18, B15): 15-20 calls off stock on 0.1, 1-2 with the fix, still in every launch (below) |
 | 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
 | 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser and Core Location | **fixed 2026-12-28** (with gap 2) with a fractional accuracy; **corrected 2026-12-30** to whole metres, Core Location's format, see below |
@@ -513,8 +514,8 @@ so it is the build's compiled frame sizes, not GeoSpoof's code (inferred from th
 frame sizes; the option left, cross-language LTO, needs a rustc on Mozilla's LLVM
 (`docs/decisions.md`, "The release build: PGO, thin LTO, Mozilla's CPU flags"), so rank 8 stays open
 (`docs/decisions.md`, "Recursion depth stays a known difference").
-**Fixed 2026-12-31** (`docs/decisions.md`, "Recursion depth: the crash reporter's environment, not
-the compiler"). The inference above was wrong. A content process's script stack limit is measured
+**Narrowed 2026-12-31** (`docs/decisions.md`, "Recursion depth: the crash reporter's environment, not
+the compiler"). The inference above was wrong for most of the gap. A content process's script stack limit is measured
 from the top of its stack, where macOS copies its arguments and environment, and on 0.1 those took
 6,184 bytes against stock ESR's 7,141 (`tests/leaks/lib/stack-top.py`): the crash reporter's
 variables and child arguments, which a build without it doesn't have, and two variables macOS
@@ -526,6 +527,11 @@ camera-housing mode Firefox ESR runs in. Measured by the new `recursion-depth` t
 top 7,141 bytes against stock's 7,138-7,139 in 3 launches each, CreepJS 29,459 against 29,458,
 TorZillaPrint 39,317 against 39,316, resolvedOptions 27,365-27,366 against 27,365-27,367, workers
 21,671/21,710 against 21,672/21,711. Through LaunchServices, 7,018-7,019 bytes against 7,014-7,015.
+**Still open, 2027-01-01** (`docs/decisions.md`, "E18 and B15 ship as a partial fix"): over 12
+alternating launches of each build, CreepJS and TorZillaPrint read 1 call more than stock and both
+worker counts 1 fewer in every launch (p < 0.001), and through LaunchServices resolvedOptions read 2
+more; the worker offset is the same as 0.1's, so the rest is most likely compiled frames (inferred).
+`recursion-depth` reports known-gap and fails if a count leaves that residual.
 
 ### 9. Unlabelled text's font language follows the real language (language on)
 
