@@ -2263,7 +2263,8 @@ Browsing: the options").
   inference and was wrong for the release build (its workers already matched stock within 1 call).
   Setting the variables the crash reporter would set makes the fix follow Mozilla's code, for any
   user, profile and launch; turning the crash reporter on instead would run a crash helper and
-  write crash reports, against B13's "no crash reports". Nothing but the crash reporter reads those
+  write crash reports, against B13's "no crash reports". E18 sets the variables only: it creates
+  none of the folders they name and starts nothing. Nothing but the crash reporter reads those
   variables (read: no reader outside `toolkit/crashreporter`). B15 puts the app in the camera-housing
   compatibility mode ESR 153 runs in: Firefox never set the key, and macOS applies the mode to its
   bundle id (bug 1737953; Firefox 155 sets the key to NO, so a rebase onto it drops B15,
@@ -2283,10 +2284,22 @@ Browsing: the options").
   depth was found in either tracker. Their users are meant to look like each other, not like Firefox
   (read 2026-12-31). TorZillaPrint rounds the count it hashes to thousands (`js/globals.js`,
   arkenfox/user.js#1789); CreepJS shows its stack size without hashing it (`src/status/index.ts`).
-- **Evidence:** TODO
+- **Evidence:** measured 2027-01-01 on this Mac (Mac16,13, macOS 27.0.1). `recursion-depth` on a
+  release build with E18 and B15 (PGO, `obj-macos-release`, its packaged copy signed ad hoc), run at
+  06:22:06Z, 2/2 cases: a content process's stack top 7,141 bytes in each of 3 launches against stock
+  ESR's 7,138-7,139; CreepJS 29,459 against 29,458, TorZillaPrint 39,317 against 39,316,
+  resolvedOptions 27,365-27,366 against 27,365-27,367, workers 21,671/21,710 against 21,672/21,711.
+  The same build without the C++ read 6,335 against 7,237 (2026-12-31 23:05:56Z). Launched through
+  LaunchServices (`open -n`, no harness arguments), a content process's stack top was 7,018-7,019
+  bytes against stock's 7,014-7,015, where the build without E18 read 6,177 against 6,940. E18's
+  mochitest `browser_geospoof_crash_reporter_environment.js` on a development build: 2 passed and 7
+  failed before the C++, 9 passed after. No `Crash Reports` or `Pending Pings` folder appeared under
+  `~/Library/Application Support/GeoSpoof` and no `crashes` folder in the profile (stock ESR's profile
+  has `crashes/events`; a profile folder isn't visible to pages).
 ## 2026-12-31: The engine patch budget is 2,050 lines
 - **Decision:** engine patches may total 2,050 changed lines of code, tests excluded (1,950 since
   earlier the same day). No single patch over 400, as before.
 - **Reason:** E18 (the entry above) fixes gap rank 8, a difference a page can measure, and it has to
   be in C++: the parent's environment and a child's launch environment are set there.
-- **Evidence:** TODO lines counted from the exported `patches/engine/` (blueprint 4.4): 1,924 before.
+- **Evidence:** counted 2026-12-31 from the exported `patches/engine/` (blueprint 4.4): 2,014 lines
+  of code, 1,924 before and E18's 90 (118 of test); the largest patch is still E7, 352.

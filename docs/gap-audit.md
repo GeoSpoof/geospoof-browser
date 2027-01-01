@@ -32,7 +32,8 @@ development build:
   median 80 ms).
 - **Rank 8, recursion depth** (E18, B15): measured over 10 launches of 0.1 and kept open, then
   fixed: the cause was a content process's environment and arguments, which Mozilla's crash reporter
-  lengthens (`recursion-depth`, known-gap on 0.1 at 2026-12-31 20:29:37Z, TODO).
+  lengthens (`recursion-depth`, known-gap on 0.1 at 2026-12-31 20:29:37Z; spoofed on a release build with E18 and B15
+  2027-01-01 06:22:06Z, stack top 7,141 bytes against stock's 7,138-7,139).
 - **Review of round five** (2026-12-31, E17 amended): requests made together are answered together,
   as one device update answers them in Firefox, and each delay is drawn between two neighbouring
   measured times rather than being one of them (`geo-answer-together`, known-gap without the change
@@ -521,7 +522,10 @@ gives Firefox's bundle id on a Mac with a camera housing. Padding 0.1's environm
 difference made CreepJS's count 29,460 and TorZillaPrint's 39,319 against stock's 29,460 and
 39,318, and 0.1's workers already matched (21,671 and 21,710 against 21,672 and 21,711). E18
 sets the crash reporter's variables and a child variable as long as its arguments; B15 takes the
-camera-housing mode Firefox ESR runs in. Measured by the new `recursion-depth` test: TODO.
+camera-housing mode Firefox ESR runs in. Measured by the new `recursion-depth` test on a release build with both, 2027-01-01 06:22:06Z: stack
+top 7,141 bytes against stock's 7,138-7,139 in 3 launches each, CreepJS 29,459 against 29,458,
+TorZillaPrint 39,317 against 39,316, resolvedOptions 27,365-27,366 against 27,365-27,367, workers
+21,671/21,710 against 21,672/21,711. Through LaunchServices, 7,018-7,019 bytes against 7,014-7,015.
 
 ### 9. Unlabelled text's font language follows the real language (language on)
 

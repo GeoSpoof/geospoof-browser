@@ -200,7 +200,9 @@ A difference could hide in any of these. We list them so you know where our test
 - **How deep JavaScript can recurse, on other Macs.** On our Mac it now matches Mozilla's Firefox.
   It depends on how long the browser's program path, your user name and your settings folder are, as
   in Firefox, so a copy of GeoSpoof Browser renamed or moved reads a little differently, as Firefox
-  would. A Mac without the camera notch isn't tested.
+  would. In the Applications folder, "GeoSpoof Browser" is nine letters longer than "Firefox", which
+  we work out takes about one call off the count; a user name eight letters longer moves Firefox's
+  own count by about as much. A Mac without the camera notch isn't tested.
 - **The window size in native full screen.** The other window states we tried match Firefox.
 - **Branding images:** they have Firefox's sizes, but different artwork; whether a page can read
   their pixels isn't tested.
