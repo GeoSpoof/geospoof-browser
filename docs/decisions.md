@@ -2470,3 +2470,31 @@ prompt and preonboarding stay off.
   the page leaving when it fails; `bridge.test.ts` maps it to `COMPLETE_ONBOARDING`. On the build
   before it the commands test failed ("completeOnboarding: not a command"), the welcome test failed
   5 of 37 and the bridge test 1 of 20.
+## 2026-12-31: The installer window and file icons are GeoSpoof's
+- **Decision:** the DMG window shows GeoSpoof's background A, `#f5f5f7` with a `#2e7d32` arrow from
+  the app to Applications and no text (1440x880 px at 144 dpi, 720x440 pt), the app as
+  "GeoSpoof Browser.app" and a link named `Applications`, not Mozilla's `" "`, since the background
+  has no text and Finder's label is the only one. Window, icon size (128 pt), label size (12 pt) and
+  positions (the app at 209, 190, the link at 472, 190) are Mozilla's, read from unofficial's
+  `dsstore`. The `.DS_Store` is made once by `branding/make-dsstore.sh` (with `make-dsstore.py`,
+  `ds-store` 1.3.4 and `mac-alias` 2.2.4 through `uv`, build tools only) and committed as
+  `branding/assets/dsstore`, as Mozilla commits theirs; `branding/generate.sh` copies it and fails if
+  it doesn't name `<display name>.app`. The volume icon (`disk.icns`) is the app icon, and documents
+  the app opens get `document.icns`, a white page with a folded corner and the two-tone pin, with a
+  simpler 16 px drawing at 16 and 32 px; both hold 16x16 to 512x512@2x. All four files are copies of
+  exports from GeoSpoof's brand masters (not published). `scripts/make-dmg.sh` makes the unsigned DMG and
+  `scripts/release.sh` calls it. Amends "Branding is generated from `browser/branding/unofficial`;
+  macOS assets only": only the Windows assets stay unofficial's now.
+- **Reason:** the maintainer picked background A and the document icon option A in the branding pass
+  (2026-12-31). A was to ship only if Finder's labels read on it, because Finder draws icon labels in
+  the system appearance's colour whatever the picture; the grey fallback C (`#767676`, white arrow)
+  is kept with the brand masters for that case.
+- **Evidence:** measured 2027-01-01 (UTC) on a build of this change: the app's
+  `Contents/Resources/document.icns` equals `branding/assets/document.icns` (`cmp`); `iconutil -c
+  iconset` lists all ten sizes in both icns; the DMG's background reads 144 dpi (`sips`). Before
+  this change the volume's custom-icon flag was never set: `hdiutil create -srcfolder` doesn't copy
+  it from the stage folder (`GetFileInfo -a` on the volume: `avbstclinmedz`), so `make-dmg.sh` sets
+  it on an attached read-write image and then compresses (`avbstClinmedz`). Labels: with the Mac in
+  Dark Mode the maintainer opened the DMG and read both labels on A easily (seen by eye; no capture,
+  since the agent's process can't record the screen). In Light Mode Finder draws the labels dark on
+  A's light grey: inferred, not checked.

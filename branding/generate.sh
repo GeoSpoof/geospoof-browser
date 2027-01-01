@@ -8,9 +8,10 @@
 # them here (docs/decisions.md).
 #   branding/generate.sh <tree>
 #
-# Starts from Mozilla's browser/branding/unofficial and replaces every displayed name and every
-# macOS icon. Windows .ico/.bmp and MSIX assets, the DMG background and document icons stay
-# unofficial's: macOS is the only target so far (docs/decisions.md).
+# Starts from Mozilla's browser/branding/unofficial and replaces every displayed name, every macOS
+# icon and the DMG window: dmg-background.png, disk.icns (the app icon) and document.icns are copies
+# from the same brand masters, and dsstore is made by branding/make-dsstore.sh. Only the Windows
+# .ico/.bmp and MSIX assets stay unofficial's: macOS is the only target so far (docs/decisions.md).
 # A page can load every image under chrome://branding/content/ (the jar.mn says contentaccessible)
 # and read its intrinsic size, so each image we replace keeps official Firefox's size, read from
 # browser/branding/official so a rebase picks up Mozilla's changes (docs/gap-audit.md, rank 7).
@@ -27,6 +28,16 @@ layered="$GSB_REPO/branding/assets/AppIcon.icon"
 [ -f "$layered/icon.json" ] || die "branding: $layered missing"
 
 display_name=$(toml "$product" display.name)
+for f in dsstore dmg-background.png disk.icns document.icns; do
+  [ -f "$GSB_REPO/branding/assets/$f" ] || die "branding: branding/assets/$f missing"
+done
+# The .DS_Store places the app by its name, so it must name this display name's .app.
+python3 - "$GSB_REPO/branding/assets/dsstore" "$display_name.app" <<'PY' ||
+import sys
+with open(sys.argv[1], "rb") as f:
+    sys.exit(0 if sys.argv[2].encode("utf-16-be") in f.read() else 1)
+PY
+  die "branding: branding/assets/dsstore doesn't place '$display_name.app'; run branding/make-dsstore.sh"
 short_name=$(toml "$product" display.short_name)
 distribution_id=$(toml "$product" identifiers.distribution_id)
 bundle_id=$(toml "$product" identifiers.bundle_id)
@@ -51,6 +62,12 @@ MOZ_APP_DISPLAYNAME="$display_name"
 MOZ_MACBUNDLE_ID=$bundle_suffix
 EOF
 
+# The DMG window (scripts/make-dmg.sh puts the first three on the DMG) and the icon of the documents
+# the app opens (browser/app/Makefile.in copies it into Contents/Resources).
+cp "$GSB_REPO/branding/assets/dsstore" "$out/dsstore"
+cp "$GSB_REPO/branding/assets/dmg-background.png" "$out/background.png"
+cp "$GSB_REPO/branding/assets/disk.icns" "$out/disk.icns"
+cp "$GSB_REPO/branding/assets/document.icns" "$out/document.icns"
 # Fluent and .properties brand names. -brand-product-name is this product: most of Mozilla's strings
 # use it to name the browser the user is running. -vendor-short-name stays Mozilla, because every
 # string left using it names a Mozilla service (docs/mozilla-services.md, "Strings").

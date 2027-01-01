@@ -23,8 +23,9 @@ From a clean commit, in the background (log in `$GSB_WORK/logs/release-<time>.lo
    `codesign --verify --deep --strict`; notarized with `asc notarization submit --wait` and stapled.
 4. The complete update: `tools/update-packaging/make_full_update.sh` on the stapled app, signed with
    the primary MAR key (`signmar`), verified against the certificate built into the updater (B4).
-5. The DMG in Mozilla's layout (the app, a link to /Applications, the branding's `.DS_Store`,
-   background and volume icon), made with `hdiutil create -srcfolder -fs HFS+` because Mozilla's
+5. The DMG, made by `scripts/make-dmg.sh` in Mozilla's layout (the app, an `Applications` link to
+   /Applications, the branding's `.DS_Store`, background and volume icon, from `branding/assets/`),
+   with `hdiutil create -srcfolder -fs HFS+` because Mozilla's
    macOS path (`hdiutil makehybrid`) gives every file Finder info that `codesign --verify --strict`
    rejects in any copy of the app; signed, notarized and stapled; Gatekeeper (`spctl`) must accept the app, the DMG and the app inside the DMG as
    "Notarized Developer ID"; `stapler validate` on both; `syspolicy_check distribution`.
