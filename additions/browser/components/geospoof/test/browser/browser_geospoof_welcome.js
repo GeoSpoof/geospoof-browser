@@ -7,8 +7,9 @@
 // A welcome page on first launch (docs/decisions.md, "A welcome page on first launch"):
 // about:geospoof-welcome, a parent-process page with the system principal, is a new profile's
 // only first tab. It searches for a city through the add-on's own lookup, and "Use <city>" and
-// "Sync with VPN" turn Location Protection on; every button then goes to about:home. No web page
-// can load or frame it.
+// "Sync with VPN" turn Location Protection on; every button then tells the add-on its first run is
+// done (so its panel doesn't show its own welcome too) and goes to about:home. No web page can
+// load or frame it.
 const { GeoSpoofCommands } = ChromeUtils.importESModule(
   "resource:///modules/geospoof/GeoSpoofCommands.sys.mjs"
 );
@@ -180,8 +181,9 @@ add_task(async function search_and_use() {
     [
       { type: "setLocation", payload: { latitude: LISBON.latitude, longitude: LISBON.longitude } },
       { type: "setProtection", payload: { enabled: true } },
+      { type: "completeOnboarding", payload: {} },
     ],
-    "Enter sets the place, then turns Location Protection on"
+    "Enter sets the place, turns Location Protection on, then completes onboarding"
   );
   BrowserTestUtils.removeTab(gBrowser.selectedTab);
 });
@@ -197,8 +199,8 @@ add_task(async function use_button() {
   await left;
   Assert.deepEqual(
     calls.filter(c => c.type !== "geocode").map(c => c.type),
-    ["setLocation", "setProtection"],
-    "Use sets the place, then turns Location Protection on"
+    ["setLocation", "setProtection", "completeOnboarding"],
+    "Use sets the place, turns Location Protection on, then completes onboarding"
   );
   BrowserTestUtils.removeTab(gBrowser.selectedTab);
 });
@@ -209,7 +211,25 @@ add_task(async function not_now() {
   const left = leavesForHome(browser);
   doc.getElementById("geospoof-welcome-not-now").click();
   await left;
-  is(calls.length, 0, "Not Now sends nothing");
+  Assert.deepEqual(
+    calls,
+    [{ type: "completeOnboarding", payload: {} }],
+    "Not Now changes nothing and completes onboarding"
+  );
+  BrowserTestUtils.removeTab(gBrowser.selectedTab);
+});
+
+add_task(async function leaves_when_completing_fails() {
+  const { calls } = recordCommands({
+    completeOnboarding: () => {
+      throw new Error("GeoSpoof command completeOnboarding: browser@geospoof.com is not running");
+    },
+  });
+  const { browser, doc } = await openWelcome();
+  const left = leavesForHome(browser);
+  doc.getElementById("geospoof-welcome-not-now").click();
+  await left;
+  Assert.deepEqual(calls.map(c => c.type), ["completeOnboarding"], "it tried once, then left anyway");
   BrowserTestUtils.removeTab(gBrowser.selectedTab);
 });
 
@@ -224,8 +244,9 @@ add_task(async function sync_with_vpn() {
     [
       { type: "syncVpn", payload: {} },
       { type: "setProtection", payload: { enabled: true } },
+      { type: "completeOnboarding", payload: {} },
     ],
-    "Sync with VPN syncs, then turns Location Protection on"
+    "Sync with VPN syncs, turns Location Protection on, then completes onboarding"
   );
   BrowserTestUtils.removeTab(gBrowser.selectedTab);
 });
@@ -239,7 +260,7 @@ add_task(async function vpn_failure_stays() {
     "the VPN message shows"
   );
   is(browser.currentURI.spec, WELCOME, "the page stays");
-  Assert.deepEqual(calls.map(c => c.type), ["syncVpn"], "protection isn't turned on");
+  Assert.deepEqual(calls.map(c => c.type), ["syncVpn"], "protection isn't turned on, onboarding isn't completed");
   ok(!doc.getElementById("geospoof-welcome-sync-vpn").disabled, "the buttons work again");
   BrowserTestUtils.removeTab(gBrowser.selectedTab);
 });

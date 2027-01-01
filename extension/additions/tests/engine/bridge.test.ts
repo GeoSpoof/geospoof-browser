@@ -183,11 +183,13 @@ describe("runEngineCommand", () => {
     await runEngineCommand(cmd("geocode", { query: "Paris" }));
     await runEngineCommand(cmd("setLocation", { latitude: 48.8566, longitude: 2.3522 }));
     await runEngineCommand(cmd("syncVpn", {}));
+    await runEngineCommand(cmd("completeOnboarding", {}));
     expect(handle.mock.calls.map(([m]) => m)).toEqual([
       { type: "SET_PROTECTION_STATUS", payload: { enabled: true } },
       { type: "GEOCODE_QUERY", payload: { query: "Paris" } },
       { type: "SET_LOCATION", payload: { latitude: 48.8566, longitude: 2.3522 } },
       { type: "SYNC_VPN", payload: { forceRefresh: false } },
+      { type: "COMPLETE_ONBOARDING" },
     ]);
   });
   it("replies ok with the handler's value", async () => {

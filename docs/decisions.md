@@ -2275,11 +2275,11 @@ Browsing: the options").
   153.9.0, and the 167 probe fields equal stock's.
 ## 2026-12-31: The browser's buttons change settings through the add-on's own messages
 - **Decision:** a button in the browser's own screens asks the built-in add-on to change a
-  setting through `GeoSpoofCommands.send(type, payload)` (parent process). Four types exist:
-  `setProtection`, `geocode`, `setLocation`, `syncVpn`. The `geospoofEngine` experiment API
+  setting through `GeoSpoofCommands.send(type, payload)` (parent process). Five types exist:
+  `setProtection`, `geocode`, `setLocation`, `syncVpn`, `completeOnboarding`. The `geospoofEngine` experiment API
   gains an `onCommand` event and `reply(id, result)`; the add-on's bridge runs each command
   through the extension's own `handleMessage` (`SET_PROTECTION_STATUS`, `GEOCODE_QUERY`,
-  `SET_LOCATION`, `SYNC_VPN`), validating the payload first, and replies `{ ok, value }` or
+  `SET_LOCATION`, `SYNC_VPN`, `COMPLETE_ONBOARDING`), validating the payload first, and replies `{ ok, value }` or
   `{ ok: false, error }`. Only `browser@geospoof.com` may reply. With no listener, `send` wakes
   the add-on's background (`extension.wakeupBackground()`) and waits up to 10 s; each command
   times out after 30 s.
@@ -2423,7 +2423,10 @@ prompt and preonboarding stay off.
   a line on what the choice does, and a city search. "Use <city>" (the green button, shown once a
   result is highlighted, with Enter doing the same) sends `setLocation` and then
   `setProtection {enabled: true}`; "Sync with VPN" sends `syncVpn` and then `setProtection`; "Not
-  Now" sends nothing. Each then goes to `about:home`, where the new tab card takes over. The page is
+  Now" changes nothing. Each then sends `completeOnboarding` (the extension's `COMPLETE_ONBOARDING`,
+  which sets `onboardingCompleted`) and goes to `about:home`, where the new tab card takes over; a
+  failed `completeOnboarding` is logged and the page leaves anyway. A failed Use or Sync stays on
+  the page and completes nothing. The page is
   an about module (`AboutGeoSpoofWelcome.sys.mjs`) shaped like `about:debugging`: it loads
   `chrome://geospoof-ui/content/welcome.html` in the parent process with the system principal, with
   the flags `ALLOW_SCRIPT | IS_SECURE_CHROME_UI | HIDE_FROM_ABOUTABOUT` and no
@@ -2438,7 +2441,13 @@ prompt and preonboarding stay off.
   navigate to it, frame it or fetch it, and stock ESR has no such page, so a page sees the same
   refusal in both. Use and Sync turn protection on because choosing where websites see you is the
   page's whole purpose, and the panel's own place pick leaves protection as it was. Nothing is
-  looked up until the user types, so the page makes no request on its own.
+  looked up until the user types, so the page makes no request on its own. Without
+  `completeOnboarding` the panel's first open showed the extension's own first-run dialog
+  ("Welcome to GeoSpoof!", `src/popup/settings.ts`), a second welcome for steps already done; the
+  extension skips that dialog on Safari for the same reason, because the app owns onboarding there.
+  Not Now completes it too: the extension counts Escape on its dialog as finishing onboarding ("a
+  dismissed tip shouldn't come back", `src/popup/onboarding.ts`), and Not Now is the same dismissal.
+  Profiles that never saw this page (the 0.1 beta's) keep the dialog, their only first-run guidance.
 - **Evidence:** measured 2027-01-01 (UTC) on a build of this change: `browser_geospoof_welcome.js`
   passed 36 subtests headless (the default branch's welcome URL, `getFirstWindowArgs()` for a new
   profile returning exactly `about:geospoof-welcome`, a non-remote page with the system principal,
@@ -2454,3 +2463,10 @@ prompt and preonboarding stay off.
   image and stylesheet loads exactly as in stock ESR 153.9.0, and the 173 probe fields equal stock's.
   look-size passed 12 of 12; its real first run opened `about:geospoof-welcome` (the update to
   "The 28px-short first run was the Bookmarks Toolbar on about:home").
+  `completeOnboarding`, measured 2027-01-01 on a build of it: `browser_geospoof_commands.js` sent it
+  through the real add-on, which answered `{ success: true }` and stored `onboardingCompleted: true`
+  (false before), 3 of 3; `browser_geospoof_welcome.js` passed 37 subtests, with
+  `completeOnboarding` last on Use, Enter, Sync with VPN and Not Now, not sent when Sync fails, and
+  the page leaving when it fails; `bridge.test.ts` maps it to `COMPLETE_ONBOARDING`. On the build
+  before it the commands test failed ("completeOnboarding: not a command"), the welcome test failed
+  5 of 37 and the bridge test 1 of 20.

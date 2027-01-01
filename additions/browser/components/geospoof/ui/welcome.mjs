@@ -6,8 +6,10 @@
 /**
  * about:geospoof-welcome (AboutGeoSpoofWelcome.sys.mjs). A city search through the add-on's own
  * lookup, then "Use <city>", "Sync with VPN" or "Not Now". Use and Sync turn Location Protection
- * on, because the page's purpose is that websites see the place; every button then goes to
- * about:home, where the new tab card takes over. The page runs with the system principal and
+ * on, because the page's purpose is that websites see the place. Every way out (Not Now too, as
+ * the panel counts Escape on its own first-run dialog) then sends completeOnboarding, so the
+ * panel doesn't show that dialog as a second welcome, and goes to about:home, where the new tab
+ * card takes over. The page runs with the system principal and
  * sends the add-on commands through the shared GeoSpoofCommands module (imported with
  * ChromeUtils, so it is the instance the add-on listens on, not a copy in this window). Nothing is
  * looked up until the user types. Text from the add-on is set with textContent only.
@@ -193,11 +195,20 @@ function setBusy(value) {
   }
 }
 
-function leave() {
+/**
+ * The first run is done: tell the add-on, then go home. A failure only means the panel shows its
+ * own first-run dialog once, so it is logged and the page leaves anyway.
+ */
+async function leave() {
+  try {
+    await GeoSpoofCommands.send("completeOnboarding", {});
+  } catch (e) {
+    console.error("GeoSpoof welcome: completeOnboarding failed:", e);
+  }
   location.replace(HOME);
 }
 
-/** Run an action once at a time; on failure show `failedId` and stay. */
+/** Run an action once at a time, then leave; on failure show `failedId` and stay. */
 async function act(failedId, action) {
   if (busy) {
     return;
@@ -206,12 +217,13 @@ async function act(failedId, action) {
   showStatus(null);
   try {
     await action();
-    leave();
   } catch (e) {
     console.error("GeoSpoof welcome:", e);
     showStatus(failedId);
     setBusy(false);
+    return;
   }
+  await leave();
 }
 
 function usePlace(result) {
@@ -244,6 +256,7 @@ useButton.addEventListener("click", () => {
 syncButton.addEventListener("click", syncWithVpn);
 notNowButton.addEventListener("click", () => {
   if (!busy) {
+    setBusy(true);
     leave();
   }
 });

@@ -13,7 +13,7 @@
  * with the value the add-on gives reply(). The add-on runs it through its own message handler, so
  * the browser changes a setting exactly as the panel does, with the panel's requests and no
  * others. The background may be asleep (an event page): then send() wakes it and waits for its
- * listener. Only the four commands below exist, and only the built-in add-on may answer.
+ * listener. Only the five commands below exist, and only the built-in add-on may answer.
  */
 
 import { ADDON_ID } from "resource:///modules/geospoof/GeoSpoofEngine.sys.mjs";
@@ -24,7 +24,13 @@ ChromeUtils.defineESModuleGetters(lazy, {
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
-export const COMMAND_TYPES = Object.freeze(["setProtection", "geocode", "setLocation", "syncVpn"]);
+export const COMMAND_TYPES = Object.freeze([
+  "setProtection",
+  "geocode",
+  "setLocation",
+  "syncVpn",
+  "completeOnboarding",
+]);
 const DEFAULT_TIMEOUT_MS = 30000;
 const DEFAULT_WAKE_TIMEOUT_MS = 10000;
 

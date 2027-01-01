@@ -164,6 +164,9 @@ function messageFor(type: string, payload: unknown): Message | string {
       return p && (p.forceRefresh === undefined || typeof p.forceRefresh === "boolean")
         ? { type: "SYNC_VPN", payload: { forceRefresh: p.forceRefresh === true } }
         : "syncVpn: forceRefresh is not a boolean";
+    case "completeOnboarding":
+      // The welcome page's exits: the first run is done, so the popup skips its own dialog.
+      return { type: "COMPLETE_ONBOARDING" };
     default:
       return `${type}: not a command`;
   }
