@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 GeoSpoof LLC.
+   - This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!-- about:geospoof-welcome (AboutGeoSpoofWelcome.sys.mjs): a new profile's first page. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src chrome:; object-src 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title data-l10n-id="geospoof-welcome-title"></title>
+    <link rel="icon" type="image/svg+xml" href="chrome://geospoof-ui/content/geospoof-glyph.svg" />
+    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
+    <link rel="stylesheet" href="chrome://geospoof-ui/content/welcome.css" />
+    <link rel="localization" href="browser/geospoof.ftl" />
+    <script type="module" src="chrome://geospoof-ui/content/welcome.mjs"></script>
+  </head>
+  <body>
+    <main class="geospoof-welcome">
+      <header class="geospoof-welcome-header">
+        <img id="geospoof-welcome-pin" src="chrome://geospoof-ui/content/geospoof-glyph.svg" width="48" height="48" alt="" />
+        <h1 id="geospoof-welcome-heading" data-l10n-id="geospoof-welcome-heading"></h1>
+        <p id="geospoof-welcome-intro" data-l10n-id="geospoof-welcome-intro"></p>
+      </header>
+      <div class="geospoof-welcome-search-box">
+        <input
+          id="geospoof-welcome-search"
+          type="text"
+          role="combobox"
+          autocomplete="off"
+          spellcheck="false"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          aria-controls="geospoof-welcome-results"
+          data-l10n-id="geospoof-welcome-search"
+        />
+        <ul id="geospoof-welcome-results" role="listbox" hidden="hidden"></ul>
+        <p id="geospoof-welcome-status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="geospoof-welcome-buttons">
+        <button id="geospoof-welcome-sync-vpn" type="button" data-l10n-id="geospoof-welcome-sync-vpn"></button>
+        <div class="geospoof-welcome-end">
+          <button id="geospoof-welcome-not-now" type="button" class="ghost-button" data-l10n-id="geospoof-welcome-not-now"></button>
+          <button id="geospoof-welcome-use" type="button" class="primary" hidden="hidden"></button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

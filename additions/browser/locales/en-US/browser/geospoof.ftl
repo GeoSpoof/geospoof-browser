@@ -38,3 +38,23 @@ geospoof-toolbar-tooltip-site = GeoSpoof: { $place } on { $site }
 geospoof-toolbar-tooltip-off = GeoSpoof: Off
 # $site (String) - the site's host name ("example.com").
 geospoof-toolbar-tooltip-off-site = GeoSpoof: Off on { $site }
+
+## Welcome: about:geospoof-welcome, the first page of a new profile. The city names in search
+## results come from the add-on.
+
+# The tab's title.
+geospoof-welcome-title = Welcome
+geospoof-welcome-heading = Choose where websites see you
+geospoof-welcome-intro = Websites get the location, time zone and language of the place you pick. Change it any time with the pin in the toolbar.
+geospoof-welcome-search =
+    .placeholder = Search for a city
+    .aria-label = Search for a city
+geospoof-welcome-searching = Searching…
+geospoof-welcome-no-results = No places found.
+geospoof-welcome-search-failed = Search failed. Try again.
+geospoof-welcome-set-failed = Couldn’t set that place. Try again.
+geospoof-welcome-vpn-failed = Couldn’t find your VPN’s location. Try again, or pick a city.
+geospoof-welcome-sync-vpn = Sync with VPN
+geospoof-welcome-not-now = Not Now
+# $city (String) - the highlighted search result's city, from the add-on ("Lisbon").
+geospoof-welcome-use = Use { $city }

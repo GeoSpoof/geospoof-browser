@@ -331,8 +331,10 @@ window.parity = async () => {
   const pageStrings = {};
   // The look's stylesheet (GeoSpoofLook.sys.mjs) and the new tab's pin and stylesheet
   // (GeoSpoofUI.sys.mjs) are in chrome packages registered without contentaccessible; stock ESR
-  // has no such packages. Both must refuse a page the same way.
-  for (const url of ["resource://gre/res/page-l10n/ja-JP-mac/dom/dom.properties", "resource://gre/res/locale/dom/dom.properties", "chrome://geospoof-look/content/geospoof-look.css", "chrome://geospoof-ui/content/geospoof-glyph.svg", "chrome://geospoof-ui/content/newtab.css"]) {
+  // has no such packages. Both must refuse a page the same way. So must the welcome page,
+  // about:geospoof-welcome (AboutGeoSpoofWelcome.sys.mjs), which stock ESR doesn't have, and its
+  // file in chrome://geospoof-ui/.
+  for (const url of ["resource://gre/res/page-l10n/ja-JP-mac/dom/dom.properties", "resource://gre/res/locale/dom/dom.properties", "chrome://geospoof-look/content/geospoof-look.css", "chrome://geospoof-ui/content/geospoof-glyph.svg", "chrome://geospoof-ui/content/newtab.css", "chrome://geospoof-ui/content/welcome.html", "about:geospoof-welcome"]) {
     const r = {};
     try { r.fetch = "status " + (await fetch(url)).status; } catch (e) { r.fetch = "error: " + e.name + ": " + e.message; }
     const load = make => new Promise(res => {

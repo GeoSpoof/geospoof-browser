@@ -1386,6 +1386,11 @@ Browsing: the options").
   `about:home` 1280x927.5 with toolbars TabsToolbar 44, nav-bar 40, PersonalToolbar 28, then
   `size.html` 1280x956; stock ESR real first run `about:welcome` 1280x955.5, TabsToolbar 44 and
   nav-bar 40. Inferred: the earlier 28px run read the first page (or a new tab) on a real first run.
+- **Update (2026-12-31):** the real first page is now the welcome page, `about:geospoof-welcome`
+  ("A welcome page on first launch"), which shows no Bookmarks Toolbar. Measured, look-size,
+  2027-01-01 07:11Z: real first run, look on and off, `about:geospoof-welcome` 1280x955.5 with
+  TabsToolbar 44 and nav-bar 40, the same as stock ESR's `about:welcome` (1280x955.5), then
+  `size.html` 1280x956 in all three.
 
 ## 2026-12-29: 0.1 is built, signed and notarized on the build Mac by scripts/release.sh
 - **Decision:** the 0.1 beta for macOS on Apple silicon is built, signed with the Developer ID
@@ -2411,3 +2416,41 @@ prompt and preonboarding stay off.
   build before it, all 8 of its tasks timed out waiting for the label. The look-size leak test
   passed 12 of 12: on a first launch the page got inner 1280x956, outer 1280x1040 with and
   without the label ("Paris7:15 AM" as text), equal to stock ESR 153.9.0.
+
+## 2026-12-31: A welcome page on first launch
+- **Decision:** a new profile's first window opens one tab, `about:geospoof-welcome`, titled
+  "Welcome", with an empty address bar: the GeoSpoof pin (48 px), "Choose where websites see you",
+  a line on what the choice does, and a city search. "Use <city>" (the green button, shown once a
+  result is highlighted, with Enter doing the same) sends `setLocation` and then
+  `setProtection {enabled: true}`; "Sync with VPN" sends `syncVpn` and then `setProtection`; "Not
+  Now" sends nothing. Each then goes to `about:home`, where the new tab card takes over. The page is
+  an about module (`AboutGeoSpoofWelcome.sys.mjs`) shaped like `about:debugging`: it loads
+  `chrome://geospoof-ui/content/welcome.html` in the parent process with the system principal, with
+  the flags `ALLOW_SCRIPT | IS_SECURE_CHROME_UI | HIDE_FROM_ABOUTABOUT` and no
+  `URI_SAFE_FOR_UNTRUSTED_CONTENT`, and sends commands through `GeoSpoofCommands`. The branding sets
+  `startup.homepage_welcome_url` to it; Firefox opens that URL once, for a new profile only, and
+  alone (`browser.startup.firstrunSkipsHomepage`). `GeoSpoofUI.sys.mjs` adds the URL to each
+  window's `gInitialPages` so the address bar stays empty, as on `about:home`. The search waits for
+  3 characters and 300 ms as the panel's does, ignores an answer older than the newest request, and
+  sets every string from the add-on with `textContent`. Strings are in `browser/geospoof.ftl`.
+- **Reason:** the maintainer picked it in the branding pass (2026-12-31). A parent-process page can
+  use the command channel directly, with no actor and no content-process code; a web page can't
+  navigate to it, frame it or fetch it, and stock ESR has no such page, so a page sees the same
+  refusal in both. Use and Sync turn protection on because choosing where websites see you is the
+  page's whole purpose, and the panel's own place pick leaves protection as it was. Nothing is
+  looked up until the user types, so the page makes no request on its own.
+- **Evidence:** measured 2027-01-01 (UTC) on a build of this change: `browser_geospoof_welcome.js`
+  passed 36 subtests headless (the default branch's welcome URL, `getFirstWindowArgs()` for a new
+  profile returning exactly `about:geospoof-welcome`, a non-remote page with the system principal,
+  tab label "Welcome", an empty address bar, the 48 px pin, one lookup for "Lis" after the debounce,
+  the rows and highlight, the arrow keys, Enter and Use, Not Now, Sync with VPN, the search and VPN
+  failures, no lookup for two letters, and a page's own script refused: "Location.href setter:
+  Access to 'about:geospoof-welcome' from script denied", its iframe not loading it); on the build
+  before it, three of its first tasks failed and the page never loaded. A test that navigates from
+  SpecialPowers' sandbox uses the system principal, gets past the content process's check and
+  crashes the parent at the parent's check ("Illegal load attempt of about:geospoof-welcome URL
+  from webIsolated"), so the test has the page's own script try. The stock-parity leak test passed
+  11 of 11: `about:geospoof-welcome` and `chrome://geospoof-ui/content/welcome.html` fail fetch,
+  image and stylesheet loads exactly as in stock ESR 153.9.0, and the 173 probe fields equal stock's.
+  look-size passed 12 of 12; its real first run opened `about:geospoof-welcome` (the update to
+  "The 28px-short first run was the Bookmarks Toolbar on about:home").

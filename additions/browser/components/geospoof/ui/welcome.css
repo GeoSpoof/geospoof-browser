@@ -1,0 +1,221 @@
+/* Copyright (c) 2026 GeoSpoof LLC.
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* about:geospoof-welcome (welcome.html), over Firefox's in-content look (common.css). Neutral
+ * colours are Firefox's design tokens, so light, dark and high contrast follow the system. The
+ * brand green is #2e7d32 on light pages and #4caf50 on dark ones; the primary button is #2e7d32
+ * with white text (5.13:1) in both. */
+
+:root {
+  --welcome-accent: #2e7d32;
+  --welcome-primary: #2e7d32;
+  --welcome-primary-hover: #276b2b;
+  --welcome-primary-active: #1f5922;
+  --welcome-highlight: #e9f3ea;
+
+  @media (prefers-color-scheme: dark) {
+    --welcome-accent: #4caf50;
+    --welcome-highlight: #35473a;
+  }
+}
+
+body {
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 0 24px;
+}
+
+.geospoof-welcome {
+  width: 100%;
+  max-width: 524px;
+  padding-block: 18vh 48px;
+}
+
+.geospoof-welcome-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+#geospoof-welcome-pin {
+  display: block;
+  width: 48px;
+  height: 48px;
+}
+
+#geospoof-welcome-heading {
+  margin: 24px 0 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+#geospoof-welcome-intro {
+  margin: 10px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-color-deemphasized);
+}
+
+.geospoof-welcome-search-box {
+  margin-top: 32px;
+}
+
+#geospoof-welcome-search {
+  display: block;
+  width: 100%;
+  height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 12px 0 38px;
+  border: 1px solid var(--border-color-interactive);
+  border-radius: 8px;
+  background-color: var(--background-color-box);
+  background-image: url("chrome://global/skin/icons/search-glass.svg");
+  background-repeat: no-repeat;
+  background-position: 12px center;
+  background-size: 16px;
+  -moz-context-properties: fill;
+  fill: var(--text-color-deemphasized);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 15px;
+
+  &::placeholder {
+    color: var(--text-color-deemphasized);
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--welcome-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--welcome-accent) 20%, transparent);
+  }
+
+  @media (forced-colors) {
+    &:focus-visible {
+      outline: var(--focus-outline);
+    }
+  }
+}
+
+#geospoof-welcome-results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--background-color-box);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.08);
+  font-size: 14px;
+
+  @media (prefers-color-scheme: dark) {
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.35);
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.geospoof-welcome-result {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  cursor: default;
+  overflow: hidden;
+  white-space: nowrap;
+
+  &[aria-selected="true"] {
+    background-color: var(--welcome-highlight);
+  }
+
+  @media (forced-colors) {
+    &[aria-selected="true"] {
+      background-color: SelectedItem;
+      color: SelectedItemText;
+    }
+  }
+}
+
+.geospoof-welcome-city {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+
+.geospoof-welcome-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-color-deemphasized);
+
+  [aria-selected="true"] > & {
+    @media (forced-colors) {
+      color: inherit;
+    }
+  }
+}
+
+#geospoof-welcome-status {
+  margin: 8px 0 0;
+  min-height: 1lh;
+  font-size: 13px;
+  color: var(--text-color-deemphasized);
+
+  &:empty {
+    min-height: 0;
+    margin: 0;
+  }
+}
+
+.geospoof-welcome-buttons {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 20px;
+}
+
+.geospoof-welcome-end {
+  display: flex;
+  gap: 8px;
+}
+
+.geospoof-welcome-buttons button {
+  min-height: 32px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#geospoof-welcome-not-now:not(:hover, :active) {
+  background-color: transparent;
+}
+
+#geospoof-welcome-use {
+  @media not (forced-colors) {
+    background-color: var(--welcome-primary);
+    border-color: transparent;
+    color: #fff;
+
+    &:enabled:hover {
+      background-color: var(--welcome-primary-hover);
+    }
+
+    &:enabled:hover:active {
+      background-color: var(--welcome-primary-active);
+    }
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}

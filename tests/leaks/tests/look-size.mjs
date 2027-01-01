@@ -13,8 +13,8 @@
 //     (a locked screen) is noted, and the CSS state still compared.
 //   - First launch of a fresh profile with the look on and one with it off, then a second launch of
 //     each: equal. Then the same first launch without the suite's quiet-startup prefs and the
-//     remote agent's recommended prefs (a real first run, which shows the bookmarks toolbar on new
-//     tab pages), look on and off: equal. Each first launch records every visible toolbar's height,
+//     remote agent's recommended prefs (a real first run, whose first page is the welcome page,
+//     about:geospoof-welcome, where stock ESR's is about:welcome), look on and off: equal. Each first launch records every visible toolbar's height,
 //     any notification bar, the window's outer size and sizemode, so a difference has a cause.
 //   - The look-on first launch then sets a place (Paris, through the add-on's messages), so the
 //     GeoSpoof button shows its label ("Paris 9:42 PM", GeoSpoofToolbar.sys.mjs), and measures the
