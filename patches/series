@@ -18,6 +18,7 @@ product/0012-newtab-wallpapers-without-firefox-category.patch
 product/0013-data-collection-description.patch
 product/0014-app-vendor.patch
 product/0015-sync-strings.patch
+product/0016-display-safe-area-compatibility.patch
 engine/0001-keep-overrides-on-restore.patch
 engine/0002-document-dates-in-override-zone.patch
 engine/0003-emulation-policy-navigation-hook.patch
@@ -35,3 +36,4 @@ engine/0014-geolocation-without-prompt.patch
 engine/0015-webtransport-accept-language.patch
 engine/0016-default-speech-voice.patch
 engine/0017-geolocation-answer-delay.patch
+engine/0018-crash-reporter-environment.patch

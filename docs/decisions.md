@@ -1938,6 +1938,8 @@ Browsing: the options").
   2026-12-30. `Intl.DateTimeFormat().resolvedOptions()` recursion with GeoSpoof off read 27,173 to
   27,178, stock ESR 27,150 to 27,159, in every run; plain recursion and `getTimezoneOffset` overlap
   stock (numbers in docs/gap-audit.md rank 8).
+- **Reopened 2026-12-31:** the cause was the crash reporter's environment, not frame sizes
+  ("Recursion depth: the crash reporter's environment, not the compiler").
 ## 2026-12-31: Location requests waiting together are answered together, at times between the measured ones (E17)
 - **Decision:** E17 amended. The override keeps one pending answer time per tab: a request that has
   to wait takes it while it is still ahead, and otherwise draws a new one, so requests made while
@@ -2240,6 +2242,125 @@ Browsing: the options").
   before (vendor "Mozilla", update folder under `~/Library/Caches/Mozilla/updates`) and passes after;
   `version_names_geospoof_once` failed with the vendor alone ("GeoSpoof GeoSpoof 153.9.0esr") and
   passes with the `DumpVersion` change.
+## 2026-12-31: Recursion depth: the crash reporter's environment, not the compiler (E18, B16)
+- **Decision:** gap rank 8 is narrowed in the source (not closed: "E18 and B16 ship as a partial
+  fix", 2027-01-01), reopening "Recursion depth stays a known difference" (2026-12-30) on new
+  evidence. Engine patch E18 (`engine/0018-crash-reporter-environment`):
+  a macOS build without the crash reporter sets, in the parent, the environment variables Mozilla's
+  crash reporter sets there (`MOZ_CRASHREPORTER_RESTART_ARG_<n>`, `_DATA_DIRECTORY`,
+  `_PING_DIRECTORY`, `_EVENTS_DIRECTORY`), with the values it would give them, and gives each child
+  `GEOSPOOF_CRASH_REPORTER_ARGS`, as long as the four arguments the crash reporter gives a child.
+  Product patch B16 (`product/0016-display-safe-area-compatibility`): Info.plist sets
+  `NSPrefersDisplaySafeAreaCompatibilityMode`, and a child gets
+  `_NS_SAFE_APERTURE_COMPATIBILITY_MODES=2` when macOS gave the parent
+  `APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE` without it. The new leak test `recursion-depth`
+  checks both (surface `recursion-depth`).
+- **Reason:** a content process's script stack limit is measured from the top of its main thread's
+  stack, where macOS copies the process's arguments and environment. On 0.1 a content process had
+  957 bytes less there than stock ESR's: the crash reporter's variables (685 bytes with their
+  pointers), its four child arguments (169), and two variables macOS gives Firefox's bundle id on a
+  Mac with a camera housing (103). That is the whole gap: with 0.1's environment padded by those
+  bytes, its counts equalled stock's. The 2026-12-30 entry's cause, compiled frame sizes, was an
+  inference and was wrong for the release build (its workers already matched stock within 1 call).
+  Setting the variables the crash reporter would set makes the fix follow Mozilla's code, for any
+  user, profile and launch; turning the crash reporter on instead would run a crash helper and
+  write crash reports, against B13's "no crash reports". E18 sets the variables only: it creates
+  none of the folders they name and starts nothing. Nothing but the crash reporter reads those
+  variables (read: no reader outside `toolkit/crashreporter`). B16 puts the app in the camera-housing
+  compatibility mode ESR 153 runs in: Firefox never set the key, and macOS applies the mode to its
+  bundle id (bug 1737953; Firefox 155 sets the key to NO, so a rebase onto it drops B16,
+  `docs/rebase.md`). The key alone gave the app only the first variable (measured), hence the
+  child's second. Rejected: lowering `javascript.options.main_thread_stack_quota_cap` by the
+  difference. It matched stock on one setup (0.1 with the cap 927 bytes lower read creep 29,460 and
+  TorZillaPrint 39,318, equal to stock), but the bytes to make up depend on the home folder, the
+  profile path and the launch's arguments (the leak suite's six arguments add 353 bytes that a
+  Finder launch doesn't have), so any constant is right for one setup only. Cross-language LTO wasn't
+  needed: the 0.1 build already used rustc 1.93.1 on LLVM 21.1.8, the version of Mozilla's clang
+  (its `config.status`), not 1.97 on LLVM 22 as the 2026-12-29 entry says, and Mozilla's 153.9.0
+  XUL carries rustc 1.94.1's commit (`/rustc/e408947…`), also LLVM 21.1.8
+  (rust-lang/llvm-project's `LLVMVersion.cmake` at 1.94.1's submodule). Tor Browser and Mullvad
+  Browser build without a crash reporter too (`build/moz.configure/basebrowser.configure`:
+  `imply_option("--enable-crashreporter", False)`) and keep Firefox's stack quota
+  (`XPCJSContext.cpp`, `StaticPrefList.yaml` on `tor-browser-160.0a1-17.0-2`); no issue on recursion
+  depth was found in either tracker. Their users are meant to look like each other, not like Firefox
+  (read 2026-12-31). TorZillaPrint rounds the count it hashes to thousands (`js/globals.js`,
+  arkenfox/user.js#1789); CreepJS shows its stack size without hashing it (`src/status/index.ts`).
+- **Evidence:** measured 2027-01-01 on this Mac (Mac16,13, macOS 27.0.1). `recursion-depth` on a
+  release build with E18 and B16 (PGO, `obj-macos-release`, its packaged copy signed ad hoc), run at
+  06:22:06Z, 2/2 cases: a content process's stack top 7,141 bytes in each of 3 launches against stock
+  ESR's 7,138-7,139; CreepJS 29,459 against 29,458, TorZillaPrint 39,317 against 39,316,
+  resolvedOptions 27,365-27,366 against 27,365-27,367, workers 21,671/21,710 against 21,672/21,711.
+  The same build without the C++ read 6,335 against 7,237 (2026-12-31 23:05:56Z). Launched through
+  LaunchServices (`open -n`, no harness arguments), a content process's stack top was 7,018-7,019
+  bytes against stock's 7,014-7,015, where the build without E18 read 6,177 against 6,940. E18's
+  mochitest `browser_geospoof_crash_reporter_environment.js` on a development build: 2 passed and 7
+  failed before the C++, 9 passed after. No `Crash Reports` or `Pending Pings` folder appeared under
+  `~/Library/Application Support/GeoSpoof` and no `crashes` folder in the profile (stock ESR's profile
+  has `crashes/events`; a profile folder isn't visible to pages).
+## 2027-01-01: E18 and B16 not shipped: a residual of one or two calls remains
+- **Reversed 2027-01-01:** "E18 and B16 ship as a partial fix", below. The measurements stand.
+- **Decision:** the entry above stays on `fix/recursion-depth` and is not merged. Recursion depth
+  stays a known difference ("Recursion depth stays a known difference", 2026-12-30, still stands,
+  though its cause is now known: see the entry above).
+- **Reason:** the full suite at 2027-01-01T06:29:08Z failed `recursion-depth` on resolvedOptions
+  (ours 27,356-27,361, stock 27,359-27,360, `DEPTH_SLACK` 2). Before changing the test's bound, the
+  pass criterion was written down before measuring:
+  per stable count and the stack top, |median(ours) - median(stock)| <= half of stock's own spread
+  over its launches, and Mann-Whitney two-sided p >= 0.05. It fails. The fixed build is not
+  indistinguishable from stock: on this Mac it reads exactly one call more in CreepJS's and
+  TorZillaPrint's counts and one fewer in both worker counts in every launch, where stock doesn't
+  move. The worker offset is the same as before E18 (21,671/21,710 against 21,672/21,711 on 0.1), and
+  ours reads deeper in the page with 2-4 more bytes of stack top, so the residual is most likely
+  compiled frames (inferred, not measured), which E18 and B16 don't touch. Under LaunchServices resolvedOptions also reads two calls more. The pre-fix gap
+  was 15-20 calls, so the patches remove most of it, not all.
+- **Evidence:** measured 2027-01-01 on this Mac (Mac16,13, macOS 27.0.1), release build
+  `obj-macos-release` with E18 and B16 (3a6427d), its packaged copy signed ad hoc. Leak harness: 4 runs
+  of `recursion-depth` back to back (07:42:25Z-07:45:14Z), 12 launches each, stock and ours
+  alternating, all 4 runs 2/2 with `DEPTH_SLACK` 2. Median ours / stock, stock's spread W, p:
+  stack top 7,123 / 7,121 bytes (W 0, p < 0.001); CreepJS 29,459 / 29,458 (W 1, p < 0.001);
+  TorZillaPrint 39,317 / 39,316 (W 1, p < 0.001); resolvedOptions 27,365 / 27,365 (ours
+  27,365-27,367, stock 27,362-27,366, W 4, p 0.21); worker CreepJS 21,671 / 21,672 and worker
+  TorZillaPrint 21,710 / 21,711 (W 0, p < 0.001). LaunchServices (`open -n` of clones at
+  equal-length paths, fresh profiles under `/tmp/gsb-r8ls3`, a local page running the suite's
+  `window.recursion()`, no spoofing configured), 10 launches each, alternating: stack top 6,904.5 /
+  6,901 (W 1); CreepJS 29,463 / 29,462 (W 0); TorZillaPrint 39,322 / 39,321 (W 0); resolvedOptions
+  27,370 / 27,368 (ours 27,369-27,370, stock 27,364-27,368, W 4, p < 0.001); workers 21,671 / 21,672
+  and 21,710 / 21,711 (W 0); every p < 0.001. Plain recursion was indistinguishable in both (p 0.31,
+  0.14). Both sets of runs needed `ApplePersistenceIgnoreState` set for `com.geospoof.browser`
+  (AppKit's reopen-windows alert, progress.md session 3), deleted afterwards.
+## 2027-01-01: E18 and B16 ship as a partial fix
+- **Decision:** E18 and B16 are merged, reversing "E18 and B16 not shipped" above. Recursion depth
+  stays a known difference: the `recursion-depth` surface is `known-gap` and `docs/gaps.md` lists it
+  with the new numbers. The test never reports `spoofed`; its cases now fail when a count leaves the
+  measured residual of stock's range over 3 launches (CreepJS, TorZillaPrint and both worker counts
+  2 calls, resolvedOptions 5, which moves by up to 5 between launches of one build), so the gap
+  before E18 fails them (CreepJS +15, TorZillaPrint +20, resolvedOptions +12 to +21).
+- **Reason:** the drop held the patches to "can't be told apart from stock", and that was the wrong
+  bar. The question is whether a patch brings the browser closer to stock ESR without making
+  anything worse; the maintainer's standing instruction is to attempt a fix for anything fixable whose
+  detectability and difference from Firefox we know. Against the same release build without the C++,
+  under the same harness (2026-12-31 23:05:56Z, 3 launches each), no measure moves away from stock:
+  stack top -902 bytes to +2; CreepJS +15 calls to +1; TorZillaPrint +20 to +1; resolvedOptions 12 to
+  21 over stock's range to overlapping it (12 launches, p 0.21; +2 through LaunchServices); worker
+  counts -1 and -1 before and after (21,671/21,710 against 21,672/21,711 in both), as on 0.1. Plain
+  and `getTimezoneOffset` recursion move by thousands between launches and overlap stock with the
+  fix (p 0.31, 0.14). Nothing else a page sees changed: every other leak test passed in the full
+  suites with the fix (06:29:08Z, 07:53:27Z and 08:07:06Z). For the user, E18 starts no crash helper and
+  creates no folder (measured, entry above), and B16 puts the app in the camera-housing
+  compatibility mode Firefox ESR runs in on a Mac with a camera housing, so a full-screen window
+  there should sit below the housing as Firefox's does (inferred from bug 1737953, not measured).
+- **Renumbered:** the camera-housing patch is B16, `product/0016-display-safe-area-compatibility`;
+  B15, `product/0015-sync-strings`, merged first ("Mozilla-account Sync is on (B15)"). The entries
+  above call it B16 too.
+- **Evidence:** the two entries above, and the full suite at 2027-01-01 08:07:06Z (`docs/leak-report.md`):
+  every test passed, `recursion-depth` 2/2 and known-gap, stack top 7,163 bytes against 7,161.
+## 2026-12-31: The engine patch budget is 2,050 lines
+- **Decision:** engine patches may total 2,050 changed lines of code, tests excluded (1,950 since
+  earlier the same day). No single patch over 400, as before.
+- **Reason:** E18 (the entry above) fixes gap rank 8, a difference a page can measure, and it has to
+  be in C++: the parent's environment and a child's launch environment are set there.
+- **Evidence:** counted 2026-12-31 from the exported `patches/engine/` (blueprint 4.4): 2,014 lines
+  of code, 1,924 before and E18's 90 (118 of test); the largest patch is still E7, 352.
 ## 2026-12-31: Mozilla-account Sync is on (B15)
 Supersedes "Mozilla-account Sync and the Terms of Use prompt are off" for Sync. The Terms of Use
 prompt and preonboarding stay off.

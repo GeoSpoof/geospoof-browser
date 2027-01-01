@@ -2,7 +2,7 @@
 
 This page lists every known way a website can tell GeoSpoof Browser from Mozilla's Firefox in the
 place you picked, and what we haven't tested yet. It covers the current source of GeoSpoof Browser
-(Firefox ESR 153.9.0) and was checked on 2026-12-31. Fixes made since **0.1 beta** reach you with the
+(Firefox ESR 153.9.0) and was checked on 2027-01-01. Fixes made since **0.1 beta** reach you with the
 next release; the [gap audit's round five](gap-audit.md#round-five) lists them.
 
 ## Are there still tells?
@@ -103,21 +103,24 @@ shown it yet. **Inferred** means we worked it out from other results.
 
 ### How deep JavaScript can recurse
 
-- **What differs:** the number of nested function calls a page can make before an error is slightly
-  different from Mozilla's build of the same Firefox. Fingerprinting scripts such as
+- **What differs:** the number of nested function calls a page can make before an error is one or
+  two calls different from Mozilla's build of the same Firefox. Fingerprinting scripts such as
   [CreepJS](https://abrahamjuliot.github.io/creepjs/) and
   [TorZillaPrint](https://arkenfox.github.io/TZP/) read it to tell builds apart. It says nothing about
   your location.
-- **When it matters:** only to a site that keeps a table of these numbers for each Firefox build.
+- **When it matters:** only to a site that keeps a table of these numbers for each Firefox build and
+  compares them call for call. TorZillaPrint rounds the count it records to thousands, so a
+  difference this small changes its record only near a round number (read in its source).
 - **What you can do:** nothing.
-- **Why it stays:** the difference comes from how the browser's code is compiled, not from GeoSpoof:
-  it is the same with GeoSpoof off. No change to Firefox's code moves it, and the one build option
-  that might needs the same compiler versions as Mozilla's, which this build can't use yet.
-- **How we know:** measured on the 0.1 release, 10 launches each (2026-12-30). The plain count and the
-  one inside `getTimezoneOffset` overlap Mozilla's build. The one inside
-  `Intl.DateTimeFormat().resolvedOptions()` was 14 to 28 calls deeper in every launch (27,173 to
-  27,178 against Mozilla's 27,150 to 27,159), so a single reading can tell the builds apart on our Mac.
-  CreepJS and TorZillaPrint haven't been run on 0.1 yet.
+- **What we changed:** on the 0.1 release the counts were 15 to 20 calls off. Most of that came from
+  the settings Mozilla's crash reporter gives Firefox when it starts, which take room at the top of
+  the page's stack; GeoSpoof Browser now sets the same ones, without running a crash reporter. What is
+  left is most likely from how the code is compiled (worked out, not measured).
+- **How we know:** measured on our Mac, 12 launches of each browser in a row (2027-01-01). CreepJS's
+  and TorZillaPrint's counts read one call more than Mozilla's build in every launch, and one fewer in
+  a worker; the count inside `Intl.DateTimeFormat().resolvedOptions()` overlaps Mozilla's, and read
+  two calls more when the browser was opened from the Finder. On 0.1 they were 15, 20 and 12 to 21
+  calls more.
 
 <a id="the-default-speech-voice-stays-your-macs"></a>
 ### Speech voice names stay in English
@@ -217,6 +220,12 @@ A difference could hide in any of these. We list them so you know where our test
   built-in PDF viewer's language.
 - **Text the browser writes into pages that no test reads yet.** The tests read form messages and
   widths, image titles, XML and XSLT errors and deprecation reports.
+- **How deep JavaScript can recurse, on other Macs.** On our Mac it is one or two calls off Mozilla's
+  Firefox ([above](#how-deep-javascript-can-recurse)). It depends on how long the browser's program path, your user name and your settings folder are, as
+  in Firefox, so a copy of GeoSpoof Browser renamed or moved reads a little differently, as Firefox
+  would. In the Applications folder, "GeoSpoof Browser" is nine letters longer than "Firefox", which
+  we work out takes about one call off the count; a user name eight letters longer moves Firefox's
+  own count by about as much. A Mac without the camera notch isn't tested.
 - **The window size in native full screen.** The other window states we tried match Firefox.
 - **Branding images:** they have Firefox's sizes, but different artwork; whether a page can read
   their pixels isn't tested.

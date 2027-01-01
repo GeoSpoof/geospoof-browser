@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Thu, 31 Dec 2026 15:46:34 -0500
+Subject: [PATCH] [product] The app takes macOS's camera-housing compatibility
+ mode, as Firefox does
+
+GeoSpoof-Patch: product/0016-display-safe-area-compatibility
+Why: on a Mac with a camera housing, macOS puts Firefox (bundle id org.mozilla.firefox) in its
+ safe-area compatibility mode, and with it sets APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE=YES and
+ _NS_SAFE_APERTURE_COMPATIBILITY_MODES=2, which every child process inherits. A GeoSpoof Browser
+ content process lacked those 103 bytes at the top of its stack, where its script stack limit is
+ measured from, so a page could recurse about 2 calls deeper than in Firefox (measured on a
+ Mac16,13, 2026-12-31). NSPrefersDisplaySafeAreaCompatibilityMode gives this app the same mode
+ and the first variable only (measured), so a child gets the second from GeckoChildProcessHost
+ when the parent has the first without it. Firefox ESR 153 never sets the key (bug 1737953;
+ Firefox 155 sets it to NO), so drop this patch on an ESR that sets it. Whether macOS sets the
+ variables on a Mac without a camera housing, for either app, is not measured.
+Upstream: none
+Tests: tests/leaks/tests/recursion-depth.mjs in the GeoSpoof Browser repo
+Leak-matrix: recursion-depth
+---
+ browser/app/macbuild/Contents/Info.plist.in |  2 ++
+ ipc/glue/GeckoChildProcessHost.cpp          | 13 +++++++++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/browser/app/macbuild/Contents/Info.plist.in b/browser/app/macbuild/Contents/Info.plist.in
+index 8f7d397..e7edf57 100644
+--- a/browser/app/macbuild/Contents/Info.plist.in
++++ b/browser/app/macbuild/Contents/Info.plist.in
+@@ -260,6 +260,8 @@
+   <true/>
+   <key>NSRequiresAquaSystemAppearance</key>
+   <false/>
++  <key>NSPrefersDisplaySafeAreaCompatibilityMode</key>
++  <true/>
+   <key>NSPrincipalClass</key>
+   <string>GeckoNSApplication</string>
+ 	<key>SMPrivilegedExecutables</key>
+diff --git a/ipc/glue/GeckoChildProcessHost.cpp b/ipc/glue/GeckoChildProcessHost.cpp
+index 4ce8149..6f719c2 100644
+--- a/ipc/glue/GeckoChildProcessHost.cpp
++++ b/ipc/glue/GeckoChildProcessHost.cpp
+@@ -1124,6 +1124,19 @@ Result<Ok, LaunchError> BaseProcessLauncher::DoSetup() {
+ 
+   MapChildLogging();
+ 
++#ifdef XP_MACOSX
++  // GeoSpoof Browser: macOS gives Firefox's bundle id, on a Mac with a camera
++  // housing, APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE=YES and
++  // _NS_SAFE_APERTURE_COMPATIBILITY_MODES=2, which its children inherit.
++  // NSPrefersDisplaySafeAreaCompatibilityMode gives this app the mode and the
++  // first only, so a child gets the second from here.
++  if (PR_GetEnv("APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE") &&
++      !PR_GetEnv("_NS_SAFE_APERTURE_COMPATIBILITY_MODES")) {
++    mLaunchOptions->env_map[ENVIRONMENT_LITERAL(
++        "_NS_SAFE_APERTURE_COMPATIBILITY_MODES")] = ENVIRONMENT_LITERAL("2");
++  }
++#endif
++
+   geckoargs::sInitialChannelID.Put(mInitialChannelIdString, mChildArgs);
+ 
+   geckoargs::sParentPid.Put(static_cast<uint64_t>(base::GetCurrentProcId()),
