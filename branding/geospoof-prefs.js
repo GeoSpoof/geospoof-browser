@@ -54,9 +54,20 @@ pref("browser.newtabpage.activity-stream.widgets.weather.enabled", false);
 // menu items are hidden (product/0011-report-broken-site-hidden; without that patch, false only
 // swaps Mozilla's form for a webcompat.com tab).
 pref("ui.new-webcompat-reporter.enabled", false);
-// Mozilla-account Sync: off. Sync stores data with Mozilla's account service under Mozilla's
-// terms, which don't cover this build (docs/mozilla-services.md, "Services").
-pref("identity.fxaccounts.enabled", false);
+// Mozilla-account Sync is on, as in Firefox (docs/decisions.md, 2026-12-31, "Mozilla-account Sync
+// is on"). Sync doesn't sync the prefs above that this build turns off where Firefox has them on:
+// it sends a pref at its default as "no value", and the receiving device clears its own setting,
+// so GeoSpoof Browser would turn studies, sponsored content and the rest back on in the user's
+// Firefox (services/sync/modules/engines/prefs.sys.mjs). The download checks are off in every
+// build (GeoSpoofEngine.sys.mjs safeBrowsingDefaults()) and are left out for the same reason.
+pref("services.sync.prefs.sync.app.shield.optoutstudies.enabled", false);
+pref("services.sync.prefs.sync.nimbus.rollouts.enabled", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.feeds.section.topstories", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsored", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.downloads.enabled", false);
 // Safe Browsing with GeoSpoof LLC's own Google Safe Browsing key, when the build has one
 // (docs/decisions.md, 2026-12-28, "Safe Browsing is on exactly when the build has a key"). This
 // file isn't preprocessed, so it can't test for the key: the engine module's startup()

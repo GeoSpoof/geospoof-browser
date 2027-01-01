@@ -2240,3 +2240,61 @@ Browsing: the options").
   before (vendor "Mozilla", update folder under `~/Library/Caches/Mozilla/updates`) and passes after;
   `version_names_geospoof_once` failed with the vendor alone ("GeoSpoof GeoSpoof 153.9.0esr") and
   passes with the `DumpVersion` change.
+## 2026-12-31: Mozilla-account Sync is on (B15)
+Supersedes "Mozilla-account Sync and the Terms of Use prompt are off" for Sync. The Terms of Use
+prompt and preonboarding stay off.
+- **Decision:** `identity.fxaccounts.enabled` keeps Firefox's default, true: the account button,
+  Settings > Sync, Firefox View's tabs from other devices and Send Tab work as in Firefox, and a
+  user who signs in syncs with Mozilla's servers. Three changes come with it:
+  - Product patch B15 (`product/0015-sync-strings`) rewrites eight en-US account strings that
+    would say something false with the product name set: "Sign in to sync" and "Reconnect to your
+    account…" (a Mozilla account, not a GeoSpoof one), "Sync with Firefox on your phone or tablet",
+    "1. Open Firefox on your mobile device." and "Try Firefox for mobile" (there is no GeoSpoof
+    Browser for phones; the pairing code is for Firefox), "Your tabs on all your devices", "Sign
+    in on your phone or another computer to see tabs here", and "…instantly accessible on all your
+    devices" (it said "everywhere you use GeoSpoof", which is also the iOS app). The message ids
+    stay.
+  - `branding/geospoof-prefs.js` sets `services.sync.prefs.sync.<name>` false for the eight prefs
+    this build turns off where Firefox has them on and Firefox would sync: studies
+    (`app.shield.optoutstudies.enabled`), `nimbus.rollouts.enabled`, the two CFR recommendation
+    prefs, new-tab stories, sponsored shortcuts and stories, and the download checks
+    (`browser.safebrowsing.downloads.enabled`).
+  - Nothing changes in what Sync sends about itself: its storage requests carry
+    `GeoSpoof/<version> (<OS>) FxSync/<Sync version>.<build id>.desktop`, and the device registers
+    as "<user>’s GeoSpoof on <computer>".
+- **Reason:** the maintainer decided it (2026-12-31), on new evidence. Mozilla's terms for
+  third-party Sync clients (https://mozilla-services.readthedocs.io/en/latest/tos.html, marked
+  archived, read 2026-12-31) let a client use Mozilla's hosted Sync under Mozilla's Firefox Sync
+  terms if it keeps a privacy policy, stores data only encrypted, doesn't hide or mask its
+  identity, is non-confusing about who people are dealing with, and doesn't imply Mozilla made or
+  endorsed it. Sync encrypts on the device, its user agent starts with the app's name, and B15
+  removes the strings that named a GeoSpoof account or a GeoSpoof Browser for phones. LibreWolf
+  lets users turn Sync on (https://librewolf.net/docs/faq/, "Can I use Firefox Sync with
+  LibreWolf?", read 2026-12-31). The old decision's "ask Mozilla first" was the
+  2026-12-28 legal research's precaution; Sync stays on the legal review's list (blueprint
+  section 14). Sync is on by default because it is in stock Firefox ESR, the oracle, and nothing is
+  sent until the user signs in (inferred from the code: FxA and Sync make no request while signed
+  out). The prefs are left out because Sync sends a pref at its default as "no value" and the
+  receiving device clears its own setting (`services/sync/modules/engines/prefs.sys.mjs`
+  `_getAllPrefs`, `_setAllPrefs`): a user who had turned studies or sponsored content off in
+  Firefox would find them on again there after GeoSpoof Browser synced. LibreWolf's FAQ gives the
+  same warning about syncing settings across installations. The GeoSpoof add-on keeps its
+  settings in `storage.local`, which Sync doesn't sync, so locations stay on the computer. The
+  site's privacy policy line is separate work.
+- **Not measured:** a real sign-in, the first sync and what Mozilla's servers accept. They need a
+  Mozilla account and are the maintainer's to do (`docs/mozilla-services.md`, "Sync: what a
+  real sign-in still has to show").
+- **Evidence:** read in 153.9.0esr: `services/sync/modules/util.sys.mjs` 76-96 (the user agent),
+  `services/sync/modules/resource.sys.mjs` 100, `services/fxaccounts/FxAccountsDevice.sys.mjs`
+  `getDefaultLocalName`, `browser/app/profile/firefox.js` 1671-1760 (the synced prefs).
+  Measured on the 2026-12-31 build (before) and the 2027-01-01 build (after), headless:
+  `browser_geospoof_sync.js` failed before (30 of 49 checks: the account UI disabled, the eight
+  strings Mozilla's, the eight prefs uploaded and taken from another device) and passes after
+  (40/40), and `browser_geospoof_defaults.js` failed before on `identity.fxaccounts.enabled` and
+  passes after (75/75). Sync's storage user agent, measured against a local server:
+  `GeoSpoof/153.9.0 (Intel Mac OS X 10.15) FxSync/1.155.0.<build id>.desktop`; the token and
+  account servers got the browser's `… Firefox/153.0`; the default device name "<user>’s GeoSpoof
+  on <computer>". The ☰ menu's account item opens `accounts.firefox.com` with `service=sync`.
+  Mozilla's own Sync UI tests pass on the build (`browser/components/preferences/tests/sync`,
+  `browser/base/content/test/sync`, Firefox View's two synced-tabs tests). Leak suite: every test
+  passed with no status change; `stock-parity` 161 fields equal.
