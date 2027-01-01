@@ -2496,5 +2496,7 @@ prompt and preonboarding stay off.
   it from the stage folder (`GetFileInfo -a` on the volume: `avbstclinmedz`), so `make-dmg.sh` sets
   it on an attached read-write image and then compresses (`avbstClinmedz`). Labels: with the Mac in
   Dark Mode the maintainer opened the DMG and read both labels on A easily (seen by eye; no capture,
-  since the agent's process can't record the screen). In Light Mode Finder draws the labels dark on
-  A's light grey: inferred, not checked.
+  since the agent's process couldn't record the screen then). In Light Mode, later the same day, a
+  capture of the Finder window (a DMG from `make-dmg.sh` on the integration build) shows both labels
+  dark on A's light grey, the app and the `Applications` link at their two positions, and the arrow
+  between them (seen in the capture, not measured as a contrast ratio).
