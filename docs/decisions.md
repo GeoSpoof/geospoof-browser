@@ -2296,6 +2296,36 @@ Browsing: the options").
   failed before the C++, 9 passed after. No `Crash Reports` or `Pending Pings` folder appeared under
   `~/Library/Application Support/GeoSpoof` and no `crashes` folder in the profile (stock ESR's profile
   has `crashes/events`; a profile folder isn't visible to pages).
+## 2027-01-01: E18 and B15 not shipped: a residual of one or two calls remains
+- **Decision:** the entry above stays on `fix/recursion-depth` and is not merged. Recursion depth
+  stays a known difference ("Recursion depth stays a known difference", 2026-12-30, still stands,
+  though its cause is now known: see the entry above).
+- **Reason:** the full suite at 2027-01-01T06:29:08Z failed `recursion-depth` on resolvedOptions
+  (ours 27,356-27,361, stock 27,359-27,360, `DEPTH_SLACK` 2). Before changing the test's bound, the
+  pass criterion was written down (`.agents/tasks/recursion-depth/progress.md`, before measuring):
+  per stable count and the stack top, |median(ours) - median(stock)| <= half of stock's own spread
+  over its launches, and Mann-Whitney two-sided p >= 0.05. It fails. The fixed build is not
+  indistinguishable from stock: on this Mac it reads exactly one call more in CreepJS's and
+  TorZillaPrint's counts and one fewer in both worker counts in every launch, where stock doesn't
+  move. The worker offset is the same as before E18 (21,671/21,710 against 21,672/21,711 on 0.1), and
+  ours reads deeper in the page with 2-4 more bytes of stack top, so the residual is most likely
+  compiled frames (inferred, not measured), which E18 and B15 don't touch. Under LaunchServices resolvedOptions also reads two calls more. The pre-fix gap
+  was 15-20 calls, so the patches remove most of it, not all.
+- **Evidence:** measured 2027-01-01 on this Mac (Mac16,13, macOS 27.0.1), release build
+  `obj-macos-release` with E18 and B15 (3a6427d), its packaged copy signed ad hoc. Leak harness: 4 runs
+  of `recursion-depth` back to back (07:42:25Z-07:45:14Z), 12 launches each, stock and ours
+  alternating, all 4 runs 2/2 with `DEPTH_SLACK` 2. Median ours / stock, stock's spread W, p:
+  stack top 7,123 / 7,121 bytes (W 0, p < 0.001); CreepJS 29,459 / 29,458 (W 1, p < 0.001);
+  TorZillaPrint 39,317 / 39,316 (W 1, p < 0.001); resolvedOptions 27,365 / 27,365 (ours
+  27,365-27,367, stock 27,362-27,366, W 4, p 0.21); worker CreepJS 21,671 / 21,672 and worker
+  TorZillaPrint 21,710 / 21,711 (W 0, p < 0.001). LaunchServices (`open -n` of clones at
+  equal-length paths, fresh profiles under `/tmp/gsb-r8ls3`, a local page running the suite's
+  `window.recursion()`, no spoofing configured), 10 launches each, alternating: stack top 6,904.5 /
+  6,901 (W 1); CreepJS 29,463 / 29,462 (W 0); TorZillaPrint 39,322 / 39,321 (W 0); resolvedOptions
+  27,370 / 27,368 (ours 27,369-27,370, stock 27,364-27,368, W 4, p < 0.001); workers 21,671 / 21,672
+  and 21,710 / 21,711 (W 0); every p < 0.001. Plain recursion was indistinguishable in both (p 0.31,
+  0.14). Both sets of runs needed `ApplePersistenceIgnoreState` set for `com.geospoof.browser`
+  (AppKit's reopen-windows alert, progress.md session 3), deleted afterwards.
 ## 2026-12-31: The engine patch budget is 2,050 lines
 - **Decision:** engine patches may total 2,050 changed lines of code, tests excluded (1,950 since
   earlier the same day). No single patch over 400, as before.
