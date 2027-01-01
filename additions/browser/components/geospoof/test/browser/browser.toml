@@ -24,3 +24,5 @@ support-files = [
   "!/dom/tests/browser/file_empty.html",
 ]
 ["browser_geospoof_sync.js"]
+
+["browser_geospoof_toolbar.js"]

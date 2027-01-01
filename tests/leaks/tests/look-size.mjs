@@ -16,9 +16,13 @@
 //     remote agent's recommended prefs (a real first run, which shows the bookmarks toolbar on new
 //     tab pages), look on and off: equal. Each first launch records every visible toolbar's height,
 //     any notification bar, the window's outer size and sizemode, so a difference has a cause.
+//   - The look-on first launch then sets a place (Paris, through the add-on's messages), so the
+//     GeoSpoof button shows its label ("Paris 9:42 PM", GeoSpoofToolbar.sys.mjs), and measures the
+//     page again: equal. Its second launch starts with that place saved, so the label shows there.
 //   - Stock Firefox ESR's first launch, normal window: window-inner-size compares the page's size
-//     with GeoSpoof Browser's (look on). The real first run is recorded for stock ESR too.
-import { launch, STOCK_ESR } from "../lib/session.mjs";
+//     with GeoSpoof Browser's (look on, without and with the label). The real first run is
+//     recorded for stock ESR too.
+import { configure, launch, STOCK_ESR } from "../lib/session.mjs";
 import { sleep } from "../lib/bidi.mjs";
 import fs from "node:fs";
 const LOOK = "geospoof.look.enabled";
@@ -81,6 +85,11 @@ async function waitChrome(bidi, chrome, condition, timeoutMs = 15000) {
   }
   return false;
 }
+/** The GeoSpoof button's label as shown, or null when it isn't. */
+const TOOLBAR_LABEL = `(() => {
+  const p = document.querySelector("#browser_geospoof_com-browser-action .geospoof-toolbar-place");
+  return p && p.checkVisibility() ? p.textContent : null;
+})()`;
 async function firstTab(bidi) {
   const { contexts } = await bidi.cmd("browsingContext.getTree", {});
   return contexts[0].context;
@@ -194,7 +203,7 @@ export async function run(ctx) {
     }
   }
   // ---- First launches. ----
-  const firstLaunch = async (label, { bin = ctx.bin, kind = "geospoof", extraPrefs = {}, omitPrefs = [], url = "about:blank", relaunch = false } = {}) => {
+  const firstLaunch = async (label, { bin = ctx.bin, kind = "geospoof", extraPrefs = {}, omitPrefs = [], url = "about:blank", relaunch = false, place = false } = {}) => {
     const { browser } = await launch(ctx, { bin, kind, extraPrefs, omitPrefs, url });
     const out = {};
     try {
@@ -214,7 +223,25 @@ export async function run(ctx) {
         const size = await settledSize(b, tab);
         const layout = JSON.parse(await b.evaluate(chrome, chromeLayout(kind === "geospoof")));
         out[run] = { initial, size, layout };
-        ctx.log(`look-size: ${label}, ${run} launch: initial ${JSON.stringify(initial)}; on ${sizeUrl} ${fmt(size)} ${JSON.stringify(layout)}`);
+        if (kind === "geospoof") {
+          // BiDi returns a null result as no value.
+          out[run].toolbarLabel = (await b.evaluate(chrome, TOOLBAR_LABEL)) ?? null;
+        }
+        ctx.log(`look-size: ${label}, ${run} launch: initial ${JSON.stringify(initial)}; on ${sizeUrl} ${fmt(size)} ${JSON.stringify(layout)}; toolbar label ${JSON.stringify(out[run].toolbarLabel)}`);
+        if (place && run === "first") {
+          if (!(await configure(ctx, "look-size", b))) {
+            out.setupFailed = true;
+            break;
+          }
+          await waitChrome(b, chrome, TOOLBAR_LABEL);
+          await b.navigate(tab, sizeUrl);
+          out.labelled = {
+            toolbarLabel: (await b.evaluate(chrome, TOOLBAR_LABEL)) ?? null,
+            size: await settledSize(b, tab),
+            layout: JSON.parse(await b.evaluate(chrome, chromeLayout())),
+          };
+          ctx.log(`look-size: ${label}, first launch, with a place: toolbar label ${JSON.stringify(out.labelled.toolbarLabel)}; on ${sizeUrl} ${fmt(out.labelled.size)} ${JSON.stringify(out.labelled.layout)}`);
+        }
       }
     } finally {
       await browser.stop();
@@ -222,7 +249,14 @@ export async function run(ctx) {
     measurements.firstLaunch[label] = out;
     return out;
   };
-  const on = await firstLaunch("GeoSpoof Browser, look on", { relaunch: true });
+  const on = await firstLaunch("GeoSpoof Browser, look on", { relaunch: true, place: true });
+  if (on.setupFailed) {
+    return { cases, surfaces, measurements, setupFailed: true };
+  }
+  check("first launch, normal window: the page's size is the same with the GeoSpoof button's label shown",
+    on.first.toolbarLabel === null && typeof on.labelled.toolbarLabel === "string" && on.labelled.toolbarLabel.startsWith("Paris") &&
+      JSON.stringify(on.labelled.size) === JSON.stringify(on.first.size),
+    `no label ${fmt(on.first.size)} (toolbars ${on.first.layout.toolbars.join(", ")}); label ${JSON.stringify(on.labelled.toolbarLabel)} ${fmt(on.labelled.size)} (toolbars ${on.labelled.layout.toolbars.join(", ")})`);
   const off = await firstLaunch("GeoSpoof Browser, look off", { extraPrefs: { [LOOK]: false }, relaunch: true });
   for (const run of ["first", "second"]) {
     check(`${run} launch of a fresh profile: the page's size is the same with the look on and off`,
@@ -244,12 +278,13 @@ export async function run(ctx) {
   }
   const stock = await firstLaunch("stock ESR", { bin: STOCK_ESR, kind: "stock ESR" });
   await firstLaunch("stock ESR, real first run", { bin: STOCK_ESR, kind: "stock ESR", ...real });
-  const equal = JSON.stringify(stock.first.size) === JSON.stringify(on.first.size);
+  const equal = JSON.stringify(stock.first.size) === JSON.stringify(on.first.size) &&
+    JSON.stringify(stock.first.size) === JSON.stringify(on.labelled.size);
   surfaces["window-inner-size"] = {
     measured: equal ? "spoofed" : "known-gap",
     value: equal
-      ? `equal to stock ESR on a first launch, normal window: ${fmt(on.first.size)}`
-      : `stock ESR ${fmt(stock.first.size)} (toolbars ${stock.first.layout.toolbars.join(", ")}); GeoSpoof Browser, look on, ${fmt(on.first.size)} (toolbars ${on.first.layout.toolbars.join(", ")})`,
+      ? `equal to stock ESR on a first launch, normal window, with and without the GeoSpoof button's label: ${fmt(on.first.size)}`
+      : `stock ESR ${fmt(stock.first.size)} (toolbars ${stock.first.layout.toolbars.join(", ")}); GeoSpoof Browser, look on, ${fmt(on.first.size)} (toolbars ${on.first.layout.toolbars.join(", ")}), with the label ${fmt(on.labelled.size)}`,
   };
   return { cases, surfaces, measurements };
 }

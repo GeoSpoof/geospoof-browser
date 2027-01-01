@@ -1,0 +1,51 @@
+/* Copyright (c) 2026 GeoSpoof LLC.
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+/* The GeoSpoof button's label, "Paris 9:42 PM" (GeoSpoofToolbar.sys.mjs). An author sheet on
+ * browser windows only, from chrome://geospoof-ui/, which a web page can't load. The label sits in
+ * the button's badge stack after the pin, so Firefox's hover, pressed and focus shapes, drawn on
+ * the stack, cover pin and words as one button. The stack keeps its padding and the label is no
+ * taller than the 16 px icon, so the toolbar keeps its height; the address bar gives up the width.
+ * The ids are GeoSpoofToolbar.WIDGET_ID and TOOLBAR_AREAS. */
+.geospoof-toolbar-place {
+  display: none;
+}
+:is(#nav-bar, #TabsToolbar, #PersonalToolbar, #toolbar-menubar) #browser_geospoof_com-browser-action[geospoof-kind] {
+  .toolbarbutton-badge-stack {
+    display: flex;
+    align-items: center;
+  }
+  /* The words carry the state while they show. */
+  .toolbarbutton-badge {
+    display: none;
+  }
+  .geospoof-toolbar-place {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: 6px;
+    height: 16px;
+    font-size: 13px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .geospoof-toolbar-city {
+    display: block;
+    max-width: 12em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+  .geospoof-toolbar-time {
+    display: block;
+    font-variant-numeric: tabular-nums;
+    &[hidden] {
+      display: none;
+    }
+  }
+}
+:is(#nav-bar, #TabsToolbar, #PersonalToolbar, #toolbar-menubar) #browser_geospoof_com-browser-action[geospoof-kind="off"] .toolbarbutton-icon {
+  filter: grayscale(1);
+  opacity: 0.55;
+}

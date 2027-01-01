@@ -22,3 +22,19 @@ geospoof-newtab-turn-on = Turn On
 geospoof-newtab-first-heading = Choose where websites see you
 geospoof-newtab-first-line = Pick a city to set your location, time zone and language.
 geospoof-newtab-choose = Choose a Place
+
+## Toolbar: the GeoSpoof button's label and tooltip. The label is the city ("Paris"), which comes
+## from the add-on, then its local time.
+
+# Shown instead of the city while Location Protection is off.
+geospoof-toolbar-off = Off
+# $place (String) - the place websites see, from the add-on ("Paris, France").
+geospoof-toolbar-tooltip = GeoSpoof: { $place }
+# $place (String) - the place websites see, from the add-on ("Paris, France").
+geospoof-toolbar-tooltip-vpn = GeoSpoof: { $place }, synced with your VPN
+# $place (String) - the place this site sees, from the add-on ("Tokyo, Japan").
+# $site (String) - the site's host name ("example.com").
+geospoof-toolbar-tooltip-site = GeoSpoof: { $place } on { $site }
+geospoof-toolbar-tooltip-off = GeoSpoof: Off
+# $site (String) - the site's host name ("example.com").
+geospoof-toolbar-tooltip-off-site = GeoSpoof: Off on { $site }

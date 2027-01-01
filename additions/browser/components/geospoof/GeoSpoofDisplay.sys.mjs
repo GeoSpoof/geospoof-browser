@@ -14,9 +14,10 @@
  * startup() keeps the new tab's finished model in Services.ppmm.sharedData under
  * NEWTAB_SHARED_KEY ({ model, glyph }, or null for no card), which the GeoSpoofNewTab actor reads
  * in the content process, and re-publishes it when the policy changes (the engine's
- * "geospoof-display-changed") and at each minute while a time is shown. Each publish notifies
- * REFRESH_TOPIC for the other screens. Nothing here reads Core Location or the network: every
- * value comes from the policy the add-on sent.
+ * "geospoof-display-changed") and at each minute while there is a display. Each publish
+ * notifies REFRESH_TOPIC for the other screens, such as the toolbar (GeoSpoofToolbar.sys.mjs).
+ * Nothing here reads Core Location or the network: every value comes from the policy the add-on
+ * sent.
  */
 
 const lazy = {};
@@ -180,6 +181,12 @@ let started = false;
 let timer = null;
 let glyph = null;
 let generation = 0;
+let testNow = null;
+
+/** The time every screen formats: now, or the date a test set with _tickForTesting. */
+export function now() {
+  return testNow ?? new Date();
+}
 
 async function readGlyph() {
   if (glyph === null) {
@@ -198,7 +205,9 @@ function schedule(display) {
     lazy.clearTimeout(timer);
     timer = null;
   }
-  if (!display?.timezone) {
+  // While there is a display at all: a site location's time can show in the toolbar when the
+  // main place has none.
+  if (!display) {
     return;
   }
   // The next minute, plus a little, so the label never shows the minute before.
@@ -216,7 +225,7 @@ export async function refresh() {
   let display = null;
   try {
     display = lazy.GeoSpoofEngine.displayFor(null);
-    const time = formatTime(new Date(), display?.timezone, Services.locale.appLocalesAsBCP47);
+    const time = formatTime(now(), display?.timezone, Services.locale.appLocalesAsBCP47);
     const model = await localizeNewTab(newTabModel(display, time));
     if (model) {
       value = { model, glyph: await readGlyph() };
@@ -250,8 +259,12 @@ export function startup() {
   refresh();
 }
 
-/** Tests only: publish now, as the minute timer would. */
-export function _tickForTesting() {
+/**
+ * Tests only: publish now, as the minute timer would. A `date` is the time every screen shows
+ * from then on; null goes back to the clock.
+ */
+export function _tickForTesting(date) {
+  testNow = date ?? null;
   return refresh();
 }
 
@@ -262,6 +275,7 @@ export const GeoSpoofDisplay = {
   toolbarModel,
   resultParts,
   localizeNewTab,
+  now,
   refresh,
   startup,
 };
