@@ -17,7 +17,6 @@ shows up in pages. What a website can still notice today:
 - **How far your location moves between updates.** On a Mac it sometimes jumps by metres; in
   GeoSpoof Browser it stays within about a metre of the place you picked.
 - **Switching cities on an open page.** A page that stays open sees its time zone change.
-- **Small build differences** that only fingerprinting scripts look for.
 - **With Reported Language on**, the names of your Mac's speech voices.
 
 Each one is explained under [The list](#the-list). The list also has four that few can see: a
@@ -33,7 +32,6 @@ in another site's frame or another tab.
 | [Passkeys aren't available](#passkeys-saved-on-your-mac-dont-work) | Any login page | Always | Measured |
 | [Location updates move less](#location-updates-move-less) | Sites with location access | When a page watches your location for a while | Measured |
 | [The time zone changes on an open page](#switching-cities-while-a-page-is-open) | Pages you leave open | When you switch | Measured |
-| [How deep JavaScript can recurse](#how-deep-javascript-can-recurse) | Fingerprinting scripts | Always | Measured |
 | [Speech voice names are in English](#speech-voice-names-stay-in-english) | Sites that read voices | Reported Language on | Measured |
 | [No search partner code](#searches-carry-no-partner-code) | Only the search engine | Always | Measured |
 | [Downloads aren't checked by Google](#downloads-arent-checked-against-googles-list) | Only the site serving the file | Always | Read |
@@ -100,24 +98,6 @@ shown it yet. **Inferred** means we worked it out from other results.
   happens differs.
 - **How we know:** measured. It is how live switching works (the leak suite's `runtime-switch`
   test).
-
-### How deep JavaScript can recurse
-
-- **What differs:** the number of nested function calls a page can make before an error is slightly
-  different from Mozilla's build of the same Firefox. Fingerprinting scripts such as
-  [CreepJS](https://abrahamjuliot.github.io/creepjs/) and
-  [TorZillaPrint](https://arkenfox.github.io/TZP/) read it to tell builds apart. It says nothing about
-  your location.
-- **When it matters:** only to a site that keeps a table of these numbers for each Firefox build.
-- **What you can do:** nothing.
-- **Why it stays:** the difference comes from how the browser's code is compiled, not from GeoSpoof:
-  it is the same with GeoSpoof off. No change to Firefox's code moves it, and the one build option
-  that might needs the same compiler versions as Mozilla's, which this build can't use yet.
-- **How we know:** measured on the 0.1 release, 10 launches each (2026-12-30). The plain count and the
-  one inside `getTimezoneOffset` overlap Mozilla's build. The one inside
-  `Intl.DateTimeFormat().resolvedOptions()` was 14 to 28 calls deeper in every launch (27,173 to
-  27,178 against Mozilla's 27,150 to 27,159), so a single reading can tell the builds apart on our Mac.
-  CreepJS and TorZillaPrint haven't been run on 0.1 yet.
 
 <a id="the-default-speech-voice-stays-your-macs"></a>
 ### Speech voice names stay in English
@@ -217,6 +197,10 @@ A difference could hide in any of these. We list them so you know where our test
   built-in PDF viewer's language.
 - **Text the browser writes into pages that no test reads yet.** The tests read form messages and
   widths, image titles, XML and XSLT errors and deprecation reports.
+- **How deep JavaScript can recurse, on other Macs.** On our Mac it now matches Mozilla's Firefox.
+  It depends on how long the browser's program path, your user name and your settings folder are, as
+  in Firefox, so a copy of GeoSpoof Browser renamed or moved reads a little differently, as Firefox
+  would. A Mac without the camera notch isn't tested.
 - **The window size in native full screen.** The other window states we tried match Firefox.
 - **Branding images:** they have Firefox's sizes, but different artwork; whether a page can read
   their pixels isn't tested.

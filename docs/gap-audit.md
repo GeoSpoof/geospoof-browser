@@ -30,7 +30,9 @@ development build:
   of Core Location's 39 measured answer times, and accuracy is whole metres as Core Location's is
   (`geo-answer-latency`, known-gap on 0.1 at 23:52:03Z, median 18 ms; spoofed 2026-12-31 00:37:42Z,
   median 80 ms).
-- **Rank 8, recursion depth**: measured over 10 launches of 0.1 and kept open (its section).
+- **Rank 8, recursion depth** (E18, B15): measured over 10 launches of 0.1 and kept open, then
+  fixed: the cause was a content process's environment and arguments, which Mozilla's crash reporter
+  lengthens (`recursion-depth`, known-gap on 0.1 at 2026-12-31 20:29:37Z, TODO).
 - **Review of round five** (2026-12-31, E17 amended): requests made together are answered together,
   as one device update answers them in Firefox, and each delay is drawn between two neighbouring
   measured times rather than being one of them (`geo-answer-together`, known-gap without the change
@@ -510,6 +512,16 @@ so it is the build's compiled frame sizes, not GeoSpoof's code (inferred from th
 frame sizes; the option left, cross-language LTO, needs a rustc on Mozilla's LLVM
 (`docs/decisions.md`, "The release build: PGO, thin LTO, Mozilla's CPU flags"), so rank 8 stays open
 (`docs/decisions.md`, "Recursion depth stays a known difference").
+**Fixed 2026-12-31** (`docs/decisions.md`, "Recursion depth: the crash reporter's environment, not
+the compiler"). The inference above was wrong. A content process's script stack limit is measured
+from the top of its stack, where macOS copies its arguments and environment, and on 0.1 those took
+6,184 bytes against stock ESR's 7,141 (`tests/leaks/lib/stack-top.py`): the crash reporter's
+variables and child arguments, which a build without it doesn't have, and two variables macOS
+gives Firefox's bundle id on a Mac with a camera housing. Padding 0.1's environment by the
+difference made CreepJS's count 29,460 and TorZillaPrint's 39,319 against stock's 29,460 and
+39,318, and 0.1's workers already matched (21,671 and 21,710 against 21,672 and 21,711). E18
+sets the crash reporter's variables and a child variable as long as its arguments; B15 takes the
+camera-housing mode Firefox ESR runs in. Measured by the new `recursion-depth` test: TODO.
 
 ### 9. Unlabelled text's font language follows the real language (language on)
 

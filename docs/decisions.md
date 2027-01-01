@@ -1938,6 +1938,8 @@ Browsing: the options").
   2026-12-30. `Intl.DateTimeFormat().resolvedOptions()` recursion with GeoSpoof off read 27,173 to
   27,178, stock ESR 27,150 to 27,159, in every run; plain recursion and `getTimezoneOffset` overlap
   stock (numbers in docs/gap-audit.md rank 8).
+- **Reopened 2026-12-31:** the cause was the crash reporter's environment, not frame sizes
+  ("Recursion depth: the crash reporter's environment, not the compiler").
 ## 2026-12-31: Location requests waiting together are answered together, at times between the measured ones (E17)
 - **Decision:** E17 amended. The override keeps one pending answer time per tab: a request that has
   to wait takes it while it is still ahead, and otherwise draws a new one, so requests made while
@@ -2212,3 +2214,51 @@ Browsing: the options").
   languages, is in `docs/mozilla-services.md`, "Open".
 - **Evidence:** measured 2026-12-31: `browser_geospoof_defaults.js` `data_collection_description`
   read Mozilla's sentence in about:preferences#privacy before and the new one after.
+## 2026-12-31: Recursion depth: the crash reporter's environment, not the compiler (E18, B15)
+- **Decision:** gap rank 8 is fixed in the source, reopening "Recursion depth stays a known
+  difference" (2026-12-30) on new evidence. Engine patch E18 (`engine/0018-crash-reporter-environment`):
+  a macOS build without the crash reporter sets, in the parent, the environment variables Mozilla's
+  crash reporter sets there (`MOZ_CRASHREPORTER_RESTART_ARG_<n>`, `_DATA_DIRECTORY`,
+  `_PING_DIRECTORY`, `_EVENTS_DIRECTORY`), with the values it would give them, and gives each child
+  `GEOSPOOF_CRASH_REPORTER_ARGS`, as long as the four arguments the crash reporter gives a child.
+  Product patch B15 (`product/0015-display-safe-area-compatibility`): Info.plist sets
+  `NSPrefersDisplaySafeAreaCompatibilityMode`, and a child gets
+  `_NS_SAFE_APERTURE_COMPATIBILITY_MODES=2` when macOS gave the parent
+  `APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE` without it. The new leak test `recursion-depth`
+  checks both (surface `recursion-depth`).
+- **Reason:** a content process's script stack limit is measured from the top of its main thread's
+  stack, where macOS copies the process's arguments and environment. On 0.1 a content process had
+  957 bytes less there than stock ESR's: the crash reporter's variables (685 bytes with their
+  pointers), its four child arguments (169), and two variables macOS gives Firefox's bundle id on a
+  Mac with a camera housing (103). That is the whole gap: with 0.1's environment padded by those
+  bytes, its counts equalled stock's. The 2026-12-30 entry's cause, compiled frame sizes, was an
+  inference and was wrong for the release build (its workers already matched stock within 1 call).
+  Setting the variables the crash reporter would set makes the fix follow Mozilla's code, for any
+  user, profile and launch; turning the crash reporter on instead would run a crash helper and
+  write crash reports, against B13's "no crash reports". Nothing but the crash reporter reads those
+  variables (read: no reader outside `toolkit/crashreporter`). B15 puts the app in the camera-housing
+  compatibility mode ESR 153 runs in: Firefox never set the key, and macOS applies the mode to its
+  bundle id (bug 1737953; Firefox 155 sets the key to NO, so a rebase onto it drops B15,
+  `docs/rebase.md`). The key alone gave the app only the first variable (measured), hence the
+  child's second. Rejected: lowering `javascript.options.main_thread_stack_quota_cap` by the
+  difference. It matched stock on one setup (0.1 with the cap 927 bytes lower read creep 29,460 and
+  TorZillaPrint 39,318, equal to stock), but the bytes to make up depend on the home folder, the
+  profile path and the launch's arguments (the leak suite's six arguments add 353 bytes that a
+  Finder launch doesn't have), so any constant is right for one setup only. Cross-language LTO wasn't
+  needed: the 0.1 build already used rustc 1.93.1 on LLVM 21.1.8, the version of Mozilla's clang
+  (its `config.status`), not 1.97 on LLVM 22 as the 2026-12-29 entry says, and Mozilla's 153.9.0
+  XUL carries rustc 1.94.1's commit (`/rustc/e408947…`), also LLVM 21.1.8
+  (rust-lang/llvm-project's `LLVMVersion.cmake` at 1.94.1's submodule). Tor Browser and Mullvad
+  Browser build without a crash reporter too (`build/moz.configure/basebrowser.configure`:
+  `imply_option("--enable-crashreporter", False)`) and keep Firefox's stack quota
+  (`XPCJSContext.cpp`, `StaticPrefList.yaml` on `tor-browser-160.0a1-17.0-2`); no issue on recursion
+  depth was found in either tracker. Their users are meant to look like each other, not like Firefox
+  (read 2026-12-31). TorZillaPrint rounds the count it hashes to thousands (`js/globals.js`,
+  arkenfox/user.js#1789); CreepJS shows its stack size without hashing it (`src/status/index.ts`).
+- **Evidence:** TODO
+## 2026-12-31: The engine patch budget is 2,050 lines
+- **Decision:** engine patches may total 2,050 changed lines of code, tests excluded (1,950 since
+  earlier the same day). No single patch over 400, as before.
+- **Reason:** E18 (the entry above) fixes gap rank 8, a difference a page can measure, and it has to
+  be in C++: the parent's environment and a child's launch environment are set there.
+- **Evidence:** TODO lines counted from the exported `patches/engine/` (blueprint 4.4): 1,924 before.
