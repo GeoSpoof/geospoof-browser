@@ -2290,3 +2290,97 @@ Browsing: the options").
   covers the unknown type, the caller check, `{ ok: false }`, the timeout and no add-on. The
   bridge tests in `bridge.test.ts` (the display, each command's message, bad payloads, the reply)
   failed 11 of 11 against the previous bridge and pass in the extension suite (6,589 tests).
+## 2026-12-31: Mozilla-account Sync is on (B15)
+Supersedes "Mozilla-account Sync and the Terms of Use prompt are off" for Sync. The Terms of Use
+prompt and preonboarding stay off.
+- **Decision:** `identity.fxaccounts.enabled` keeps Firefox's default, true: the account button,
+  Settings > Sync, Firefox View's tabs from other devices and Send Tab work as in Firefox, and a
+  user who signs in syncs with Mozilla's servers. Three changes come with it:
+  - Product patch B15 (`product/0015-sync-strings`) rewrites eight en-US account strings that
+    would say something false with the product name set: "Sign in to sync" and "Reconnect to your
+    account…" (a Mozilla account, not a GeoSpoof one), "Sync with Firefox on your phone or tablet",
+    "1. Open Firefox on your mobile device." and "Try Firefox for mobile" (there is no GeoSpoof
+    Browser for phones; the pairing code is for Firefox), "Your tabs on all your devices", "Sign
+    in on your phone or another computer to see tabs here", and "…instantly accessible on all your
+    devices" (it said "everywhere you use GeoSpoof", which is also the iOS app). The message ids
+    stay.
+  - `branding/geospoof-prefs.js` sets `services.sync.prefs.sync.<name>` false for the eight prefs
+    this build turns off where Firefox has them on and Firefox would sync: studies
+    (`app.shield.optoutstudies.enabled`), `nimbus.rollouts.enabled`, the two CFR recommendation
+    prefs, new-tab stories, sponsored shortcuts and stories, and the download checks
+    (`browser.safebrowsing.downloads.enabled`).
+  - Nothing changes in what Sync sends about itself: its storage requests carry
+    `GeoSpoof/<version> (<OS>) FxSync/<Sync version>.<build id>.desktop`, and the device registers
+    as "<user>’s GeoSpoof on <computer>".
+- **Reason:** the maintainer decided it (2026-12-31), on new evidence. Mozilla's terms for
+  third-party Sync clients (https://mozilla-services.readthedocs.io/en/latest/tos.html, marked
+  archived, read 2026-12-31) let a client use Mozilla's hosted Sync under Mozilla's Firefox Sync
+  terms if it keeps a privacy policy, stores data only encrypted, doesn't hide or mask its
+  identity, is non-confusing about who people are dealing with, and doesn't imply Mozilla made or
+  endorsed it. Sync encrypts on the device, its user agent starts with the app's name, and B15
+  removes the strings that named a GeoSpoof account or a GeoSpoof Browser for phones. LibreWolf
+  lets users turn Sync on (https://librewolf.net/docs/faq/, "Can I use Firefox Sync with
+  LibreWolf?", read 2026-12-31). The old decision's "ask Mozilla first" was the
+  2026-12-28 legal research's precaution; Sync stays on the legal review's list (blueprint
+  section 14). Sync is on by default because it is in stock Firefox ESR, the oracle, and nothing is
+  sent until the user signs in (inferred from the code: FxA and Sync make no request while signed
+  out). The prefs are left out because Sync sends a pref at its default as "no value" and the
+  receiving device clears its own setting (`services/sync/modules/engines/prefs.sys.mjs`
+  `_getAllPrefs`, `_setAllPrefs`): a user who had turned studies or sponsored content off in
+  Firefox would find them on again there after GeoSpoof Browser synced. LibreWolf's FAQ gives the
+  same warning about syncing settings across installations. The GeoSpoof add-on keeps its
+  settings in `storage.local`, which Sync doesn't sync, so locations stay on the computer. The
+  site's privacy policy line is separate work.
+- **Not measured:** a real sign-in, the first sync and what Mozilla's servers accept. They need a
+  Mozilla account and are the maintainer's to do (`docs/mozilla-services.md`, "Sync: what a
+  real sign-in still has to show").
+- **Evidence:** read in 153.9.0esr: `services/sync/modules/util.sys.mjs` 76-96 (the user agent),
+  `services/sync/modules/resource.sys.mjs` 100, `services/fxaccounts/FxAccountsDevice.sys.mjs`
+  `getDefaultLocalName`, `browser/app/profile/firefox.js` 1671-1760 (the synced prefs).
+  Measured on the 2026-12-31 build (before) and the 2027-01-01 build (after), headless:
+  `browser_geospoof_sync.js` failed before (30 of 49 checks: the account UI disabled, the eight
+  strings Mozilla's, the eight prefs uploaded and taken from another device) and passes after
+  (40/40), and `browser_geospoof_defaults.js` failed before on `identity.fxaccounts.enabled` and
+  passes after (75/75). Sync's storage user agent, measured against a local server:
+  `GeoSpoof/153.9.0 (Intel Mac OS X 10.15) FxSync/1.155.0.<build id>.desktop`; the token and
+  account servers got the browser's `… Firefox/153.0`; the default device name "<user>’s GeoSpoof
+  on <computer>". The ☰ menu's account item opens `accounts.firefox.com` with `service=sync`.
+  Mozilla's own Sync UI tests pass on the build (`browser/components/preferences/tests/sync`,
+  `browser/base/content/test/sync`, Firefox View's two synced-tabs tests). Leak suite: every test
+  passed with no status change; `stock-parity` 161 fields equal.
+## 2027-01-01: The look keeps Firefox's accessibility
+- **Decision:** the look takes nothing away from VoiceOver, Increase Contrast or keyboard users,
+  with Firefox's own look (`geospoof.look.enabled` false) as the oracle, checked by
+  `browser_geospoof_look_a11y.js`. Two changes to the look:
+  - A tab's keyboard focus ring, and with Increase Contrast the selected and hovered tab's
+    outline, are drawn on the tab's `.tab-content` (`geospoof-look.css`, last rule). Firefox draws
+    them as the outline of `.tab-background`, which WaveFox's attached tabs set to `none` and clip
+    to the curved tab shape. The ring takes Firefox's conditions and colours, so nothing new is
+    drawn without keyboard focus or Increase Contrast; it is a rounded box inside the tab, not
+    the curved shape.
+  - A tab's audio button ("Mute tab", "Unmute tab") stays in the accessibility tree, undrawn
+    (`opacity: 0`, no pointer events) and laid over the tab's icon, where WaveFox removed it with
+    `display: none`. The badge on the icon is still the control you see and click.
+- **Reason:** the maintainer asked for an accessibility check of the look and fixes (2026-12-31).
+  A page can't see either change: both are in the window's user sheet.
+- **Evidence:** measured 2027-01-01, headless, on the 2027-01-01 build. Before the fix: the
+  muted tab's "Unmute tab" button was missing from the tree with the look (44 accessibles without
+  it, 42 with); a keyboard-focused tab drew 0 focus-colour pixels against Firefox's 967, selected
+  or moved to with accel+arrow; Increase Contrast drew 0 outline pixels on the selected and
+  hovered tab against Firefox's 541 and 467. After: the trees are equal (toolbars and tabs 44, the
+  muted tab 5, the ☰ menu 31), the focus rings 523 and 916 pixels, the outlines 414 and 419. The
+  muted tab's pixels were identical with and without the audio button element. Already fine
+  before: the toolbar buttons' focus rings (7 buttons, 216-217 pixels with the look against
+  195-227 without), the ☰ menu's 18 focusable items (the same ring, inside the 22px corners),
+  and the ☰ menu's border with Increase Contrast (3.35:1 against Firefox's 1.14:1).
+  Increase Contrast is simulated with `ui.useAccessibilityTheme` 1, the LookAndFeel value macOS's
+  setting feeds (`widget/cocoa/nsLookAndFeel.mm`, `accessibilityDisplayShouldIncreaseContrast`,
+  read); the chrome then matches `(prefers-contrast: more)`. The leak suite on the same build
+  passed every test with no status change (2027-01-01 18:54Z); look-size ran 11 cases, not 13,
+  because the two native full-screen cases never entered full screen with the Mac's screen locked,
+  as on 2026-12-29, and the hand-set full-screen state in `browser_geospoof_look.js` still gives
+  the page the same size.
+- **Not checked:** VoiceOver itself (the test reads the tree `accessible/mac` exposes, not what
+  VoiceOver speaks), the real macOS Increase Contrast setting, Windows High Contrast, and the
+  GeoSpoof popup's own content. Multiselected tabs keep WaveFox's 1px accent line in every mode;
+  Firefox outlines them in the focus colour.

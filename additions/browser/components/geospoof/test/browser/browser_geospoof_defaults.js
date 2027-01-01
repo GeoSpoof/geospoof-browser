@@ -199,14 +199,15 @@ add_task(async function data_collection_description() {
     );
   });
 });
-// Mozilla's and Google's services this build turns off or changes (docs/mozilla-services.md,
-// "Services"): Mozilla-account Sync, the Terms of Use prompt with its preonboarding modal, and
-// Safe Browsing. Safe Browsing is on exactly when the build has a Google Safe Browsing key
-// (docs/decisions.md, 2026-12-28, "Safe Browsing is on exactly when the build has a key"): with
-// one, the malware and phishing checks keep Firefox's defaults; without, they are off. The
-// download checks are off either way. Either way the client id isn't Mozilla's, the phishing list
-// is Google's public one rather than the one licensed to Mozilla, the provider lists name only the
-// lists GeoSpoof LLC's key can fetch, and the report links go to Google's own forms.
+// Mozilla's and Google's services and their defaults here (docs/mozilla-services.md, "Services"):
+// Mozilla-account Sync (on, as in Firefox, since 2026-12-31; browser_geospoof_sync.js), the Terms
+// of Use prompt with its preonboarding modal (off), and Safe Browsing. Safe Browsing is on exactly
+// when the build has a Google Safe Browsing key (docs/decisions.md, 2026-12-28, "Safe Browsing is
+// on exactly when the build has a key"): with one, the malware and phishing checks keep Firefox's
+// defaults; without, they are off. The download checks are off either way. Either way the client
+// id isn't Mozilla's, the phishing list is Google's public one rather than the one licensed to
+// Mozilla, the provider lists name only the lists GeoSpoof LLC's key can fetch, and the report
+// links go to Google's own forms.
 const SAFE_BROWSING_KEY = AppConstants.MOZ_GOOGLE_SAFEBROWSING_API_KEY;
 const HAS_SAFE_BROWSING_KEY =
   !!SAFE_BROWSING_KEY &&
@@ -215,7 +216,7 @@ const HAS_SAFE_BROWSING_KEY =
 const GOOGLE_LISTS = "googpub-phish-proto,goog-malware-proto,goog-unwanted-proto";
 const REPORT_ERROR_URL = "https://safebrowsing.google.com/safebrowsing/report_error/?url=";
 const SERVICE_DEFAULTS = {
-  "identity.fxaccounts.enabled": false,
+  "identity.fxaccounts.enabled": true,
   "browser.safebrowsing.malware.enabled": HAS_SAFE_BROWSING_KEY,
   "browser.safebrowsing.phishing.enabled": HAS_SAFE_BROWSING_KEY,
   "browser.safebrowsing.downloads.enabled": false,
