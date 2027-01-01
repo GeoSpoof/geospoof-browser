@@ -29,6 +29,12 @@ From a clean commit, in the background (log in `$GSB_WORK/logs/release-<time>.lo
    macOS path (`hdiutil makehybrid`) gives every file Finder info that `codesign --verify --strict`
    rejects in any copy of the app; signed, notarized and stapled; Gatekeeper (`spctl`) must accept the app, the DMG and the app inside the DMG as
    "Notarized Developer ID"; `stapler validate` on both; `syspolicy_check distribution`.
+   `make-dmg.sh` then attaches the image read-write (`-nobrowse`) to set the volume's custom-icon
+   flag, and converts it to UDBZ. On 2027-01-01 that path kept a signed app valid: the app from the
+   build's DMG, signed ad hoc with `mach macos-sign -e developer -c release`, passed
+   `codesign --verify --deep --strict` before `make-dmg.sh` and inside its DMG, with no Finder info
+   on any file. The Developer ID signature, notarization and Gatekeeper on that DMG are first
+   proven by the next `release.sh` run, whose checks above fail closed.
 6. `release.json` (versions, build id, commit, hashes, notarization ids), `SHA256SUMS`, the update
    feed (`scripts/update-feed.sh`, earlier builds from `config/releases.json`), the source archive
    (`scripts/source-tarball.sh`), `publish-steps.md` (`scripts/publish-steps.sh`), and
