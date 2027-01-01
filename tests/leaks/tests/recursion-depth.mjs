@@ -11,7 +11,7 @@
 // barely move between launches (CreepJS's and TorZillaPrint's, and recursion through
 // resolvedOptions()) then read about 15-25 calls fewer than in a build without one
 // (docs/decisions.md, "Recursion depth: the crash reporter's environment, not the compiler").
-// E18 and B15 close most of that, not all: the fixed build still reads one or two calls off
+// E18 and B16 close most of that, not all: the fixed build still reads one or two calls off
 // stock's in every launch (docs/decisions.md, 2027-01-01), so the surface stays a known gap and
 // the cases check that the residual stays that small, which a return of the old gap fails.
 //
@@ -39,7 +39,7 @@ const LAUNCHES = 3;
 const STACK_TOP_SLACK = 32;
 /**
  * Calls outside stock ESR's range over LAUNCHES launches each stable count may read: the residual
- * measured with E18 and B15 (docs/decisions.md, 2027-01-01), where CreepJS and TorZillaPrint read
+ * measured with E18 and B16 (docs/decisions.md, 2027-01-01), where CreepJS and TorZillaPrint read
  * 1 call more and both worker counts 1 fewer in every launch, and resolvedOptions, which moves by up
  * to 5 calls between launches of one build, read up to 3 below stock's range (full suite,
  * 2027-01-01 06:29:08Z) and 2 above it through LaunchServices. The build without E18 read CreepJS
@@ -83,7 +83,7 @@ function clonePair(dir, ours, stock) {
   }
   // A bundle mach package staged is unsigned as a bundle (only its binaries are linker-signed),
   // and macOS then leaves out _NS_SAFE_APERTURE_COMPATIBILITY_MODES (measured 2026-12-31), which
-  // a signed release gets with B15. The clone is signed ad hoc so it starts as a release does.
+  // a signed release gets with B16. The clone is signed ad hoc so it starts as a release does.
   const id = execFileSync("plutil", ["-extract", "CFBundleIdentifier", "raw", path.join(oursApp, "Contents/Info.plist")], { encoding: "utf8" }).trim();
   const signature = spawnSync("codesign", ["-dv", oursApp], { encoding: "utf8" }).stderr;
   const resigned = !signature.split("\n").includes(`Identifier=${id}`);

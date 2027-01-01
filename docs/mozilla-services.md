@@ -38,7 +38,10 @@ How a message is resolved:
   removes it from the UI. Test: `browser/components/preferences/tests/home/browser_geospoof_no_support_firefox.js`.
   Since 2026-12-31 also `product/0012` (the wallpaper category) and `product/0013` (a rewritten
   sentence), both tested in `browser_geospoof_defaults.js`.
-- **Unreachable**: its feature is off (Sync, the crash reporter, Nimbus), so nothing shows it.
+- **Unreachable**: its feature is off (the crash reporter, Nimbus), so nothing shows it.
+- **Rewritten for Sync**: shown since Sync came back on (2026-12-31), false with the product
+  name, and rewritten in en-US by `product/0015-sync-strings`. Test:
+  `browser_geospoof_sync.js` `account_strings`.
 - **Still shown**: listed under "Open" at the end.
 
 | File | What its messages say after the rename | Resolution |
@@ -52,7 +55,7 @@ How a message is resolved:
 | `browser/locales/en-US/browser/aboutDialog.ftl` | "GeoSpoof Browser Help"; `community-2` "GeoSpoof is designed by Mozilla, a global community…", `community-exp` | Help: true (its link opens geospoof.com/support/browser/, "Help links" below). `community-2` and `community-exp` are no longer in the dialog (`product/0006-about-geospoof`); the strings stay in the file, unused |
 | `browser/locales/en-US/browser/aboutLogins.ftl` | "When you save a password in GeoSpoof Browser…", "All passwords you save to GeoSpoof Browser are encrypted" | True |
 | `browser/locales/en-US/browser/addonNotifications.ftl` | "Report this extension to Mozilla" | True: add-on abuse reports go to Mozilla's AMO |
-| `browser/locales/en-US/browser/appmenu.ftl` | "Sign in to GeoSpoof Browser" (a Mozilla account) | Unreachable once Sync is off (`identity.fxaccounts.enabled` false, FEAT-002) |
+| `browser/locales/en-US/browser/appmenu.ftl` | "Sign in to GeoSpoof Browser" (a Mozilla account) | Rewritten for Sync: "Sign in to sync" (`product/0015`) |
 | `browser/locales/en-US/browser/backupSettings.ftl` | "Restore GeoSpoof Browser", "GeoSpoof BrowserBackup", restore descriptions | True: local backups of this browser |
 | `browser/locales/en-US/browser/browser.ftl` | 18 `trustpanel-*` messages ("GeoSpoof Browser blocked these things for you"), `quickactions-help`, `urlbar-result-addons-subtitle` "GeoSpoof Browser extension" | True. The `trustpanel-*-tab-header` ids have no reference (built at run time, inferred) |
 | | `data-reporting-notification-message` "GeoSpoof automatically sends some data to Mozilla" | Hidden: the infobar needs `datareporting.policy.dataSubmissionEnabled` (`TelemetryReportingPolicy.sys.mjs` 853), false |
@@ -61,22 +64,23 @@ How a message is resolved:
 | `browser/locales/en-US/browser/contextual-manager.ftl` | "How does GeoSpoof Browser know about breaches / weak passwords?" | True: the breach list is Mozilla's Remote Settings data, used by this browser |
 | `browser/locales/en-US/browser/extensionsUI.ftl`, `originControls.ftl`, `unifiedExtensions.ftl`; `toolkit/locales/en-US/toolkit/about/aboutAddons.ftl` (`addon-detail-quarantined-domains-help`) | "sites restricted by Mozilla", "Not allowed by Mozilla on this site" | True: the quarantined-domains list comes from Mozilla's Remote Settings |
 | `browser/locales/en-US/browser/featureCallout.ftl` | "The GeoSpoof Browser sidebar…" | No reference (remote feature callouts); true anyway |
-| `browser/locales/en-US/browser/firefoxView.ftl` | "Your GeoSpoof Browser on all your devices", "Sign in to GeoSpoof Browser on your phone", "Try GeoSpoof Browser for mobile" | Unreachable once Sync is off (FEAT-002); the mobile line would be false |
+| `browser/locales/en-US/browser/firefoxView.ftl` | "Your GeoSpoof Browser on all your devices", "Sign in to GeoSpoof Browser on your phone or another computer", "Try GeoSpoof Browser for mobile" (false: no GeoSpoof Browser for phones) | Rewritten for Sync: "Your tabs on all your devices", "Sign in on your phone or another computer…", "Try Firefox for mobile" (`product/0015`). The `firefoxview-tabpickup-*` errors ("{ -brand-short-name } can’t reach the syncing service") are true |
 | `browser/locales/en-US/browser/genai.ftl` | "llamafile from Mozilla's Innovation group" | True |
 | `browser/locales/en-US/browser/ipProtection.ftl` | "GeoSpoof Browser's built-in VPN" (Mozilla VPN), 9 messages | Hidden by Mozilla's default: `browser.ipProtection.enabled` false (`firefox.js` 3558) |
-| `browser/locales/en-US/browser/menubar.ftl` | "Reconnect to GeoSpoof Browser…" (a Mozilla account) | Unreachable once Sync is off |
+| `browser/locales/en-US/browser/menubar.ftl` | "Reconnect to GeoSpoof Browser…" (a Mozilla account) | Rewritten for Sync: "Reconnect to your account…" (`product/0015`) |
 | `browser/locales/en-US/browser/migrationWizard.ftl` | "Learn how GeoSpoof Browser matches extensions" | True (the link opens geospoof.com/support/browser/, "Help links" below) |
 | `browser/locales/en-US/browser/newtab/asrouter.ftl` | Sync and Windows 10 end-of-support messages ("Peace of mind, from GeoSpoof Browser") | No reference: remote messages. CFR is off (`asrouter.userprefs.cfr.addons`, `.cfr.features` false) and Nimbus is off. Inferred unreachable |
 | `browser/locales/en-US/browser/newtab/onboarding.ftl` | about:welcome and the upgrade spotlight: "Scan the QR code to get GeoSpoof Browser for mobile" (false), "Thank you for loving GeoSpoof Browser" | Hidden: `browser.aboutwelcome.enabled` false; the `FX_MR_106_UPGRADE` spotlight needs `browser.startup.upgradeDialog.enabled`, false by Mozilla's default (`firefox.js` 339); the backup spotlight is Windows 10 only (inferred from its strings) |
-| `browser/locales/en-US/browser/preferences/fxaPairDevice.ftl` | "Sync GeoSpoof Browser on your phone or tablet", "Open GeoSpoof Browser on your mobile device" (false) | Unreachable once Sync is off |
+| `browser/locales/en-US/browser/preferences/fxaPairDevice.ftl` | "Sync GeoSpoof Browser on your phone or tablet", "Open GeoSpoof Browser on your mobile device" (false: the code pairs Firefox for Android or iOS) | Rewritten for Sync: "Sync with Firefox on your phone or tablet", "1. Open Firefox on your mobile device." (`product/0015`) |
 | `browser/locales/en-US/browser/preferences/moreFromMozilla.ftl` | "More from Mozilla", "GeoSpoof Browser for Mobile" (false) | Hidden: `browser.preferences.moreFromMozilla` false (the `moreFromMozilla` Nimbus feature's fallback pref, read in `preferences.js` 434) |
 | `browser/locales/en-US/browser/preferences/preferences.ftl` | `home-prefs-recommended-by-description-generic` "curated by the GeoSpoof Browser family"; `home-prefs-support-firefox-header` "Support GeoSpoof Browser" (the legacy settings layout) | Hidden: `feeds.system.topstories` false; `product/0008` (both layouts) |
 | | `data-collection` "We strive to provide you with choices and collect only the minimal data necessary to improve GeoSpoof Browser for everyone" (read as GeoSpoof's statement); `data-collection-health-report*` "Send technical and interaction data to Mozilla" | `data-collection`'s description is rewritten by `product/0013-data-collection-description` (en-US): "GeoSpoof Browser doesn’t send telemetry, usage pings or crash reports." The checkbox label is true; with no `MOZ_TELEMETRY_REPORTING` the `-disabled` variant shows ("Data reporting is disabled for this build configuration", `permissions-data.mjs` 348-351) |
 | | `privacy-segmentation-radio-off` "Use GeoSpoof Browser recommendations" | Hidden by Mozilla's default: `browser.privacySegmentation.preferences.show` false (`firefox.js` 967) |
+| | `account-placeholder2` (Settings > Sync, signed out) "…instantly accessible everywhere you use GeoSpoof": `-brand-short-name`, outside this audit's two terms, but checked with the account strings because "GeoSpoof" is also the iOS app, which doesn't sync | Rewritten for Sync: "…instantly accessible on all your devices." (`product/0015`) |
 | `browser/locales/en-US/browser/preonboarding.ftl` | "Welcome to GeoSpoof Browser… you agree to the GeoSpoof Browser Terms of Use" (Mozilla's terms; false) | Hidden: the Terms of Use prompt is off with `termsofuse.bypassNotification` true (the default without `MOZILLA_OFFICIAL`; FEAT-002 sets it for release) and `browser.preonboarding.enabled` false (FEAT-002) |
 | `browser/locales/en-US/browser/protections.ftl` | `mobile-app-links` "GeoSpoof Browser Browser for Android and iOS" (false); `passwords-header-content` | Mobile: hidden, `browser.contentblocking.report.show_mobile_app` false. Passwords: true. The VPN card: `browser.vpn_promo.enabled` false |
 | `browser/locales/en-US/browser/reportBrokenSite.ftl` | "Your report helps us understand and fix issues in GeoSpoof Browser" (reports go to Mozilla's webcompat.com) | Hidden: `ui.new-webcompat-reporter.enabled` false, which with `product/0011` hides the menu items (without it, false only swaps the form for a webcompat.com tab; found 2026-12-29: the ☰ menu still showed the item), and the reporter also needs `datareporting.healthreport.uploadEnabled` (`ReportBrokenSite.sys.mjs` 416-422), false |
-| `browser/locales/en-US/browser/sync.ftl` | "GeoSpoof Browser will stop syncing your account…" | Unreachable once Sync is off |
+| `browser/locales/en-US/browser/sync.ftl` | "GeoSpoof Browser will stop syncing your account…", "each GeoSpoof Browser profile can only be synced to one account" | True |
 | `toolkit/locales/en-US/crashreporter/crashreporter.ftl` | "Tell Mozilla about this crash" | Unreachable: the crash reporter isn't built; true anyway |
 | `toolkit/locales/en-US/toolkit/about/aboutAddons.ftl` | "Extensions and themes let you customize GeoSpoof Browser", "Add to GeoSpoof Browser", colorway removal | True |
 | `toolkit/locales/en-US/toolkit/about/aboutGlean.ftl` | "a data collection library used in Mozilla projects" | True |
@@ -110,7 +114,7 @@ feedback" opens it as it is. Neither pref is page-visible. Test: `browser_geospo
 
 Still Mozilla's, each a full URL in its own pref rather than a topic under the base URL (read in
 `firefox.js` and `all.js`, 2026-12-31): `browser.lna.warning.infoURL`, `identity.sendtabpromo.url`
-and `identity.sendtab.deviceissues.url` (Sync, off), the protections report's
+and `identity.sendtab.deviceissues.url` (Sync's help, on Mozilla's support site), the protections report's
 `browser.contentblocking.report.*.url` (six), `app.normandy.shieldLearnMoreUrl` (studies, off),
 and `signon.firefoxRelay.learn_more_url`. Settings' "View Privacy Notice" opens
 `toolkit.datacollection.infoURL`, Mozilla's Firefox privacy notice.
@@ -154,7 +158,7 @@ against stock Firefox ESR 153.9.0, the oracle; the leak-matrix id is given where
 | Application updates | GeoSpoof's own feed, release builds only (development builds have no updater) | `product/0010-update-url`, `mozconfigs/macos-release.mozconfig` (`esr` channel), `config/product.toml` | Nothing | Measured on the first release build (check-app): it checked `https://cdn.geospoof.com/browser/update/esr/Darwin_aarch64-gcc3/<build id>/update.xml` and made no application-update request to `aus5.mozilla.org` (`/update/6/`) |
 | Studies, Normandy, Nimbus | Off | `app.normandy.enabled`, `app.shield.optoutstudies.enabled`, `nimbus.rollouts.enabled` and the rest in `geospoof-prefs.js` | Nothing | `MOZ_NORMANDY` is compiled in, as in every Firefox build (`browser/moz.configure` 10, read) |
 | Crash reports | Not built | `--disable-crashreporter` (`common.mozconfig`) | Nothing | Read |
-| Mozilla-account Sync | Off | `identity.fxaccounts.enabled` false | Nothing (stock-parity equal, 152 fields) | Measured: `browser_geospoof_defaults.js` (failing before, passing after) |
+| Mozilla-account Sync | On, as in Firefox, since 2026-12-31 (off from 2026-12-28). Nothing is sent until the user signs in. Settings this build turns off aren't synced | Firefox's default `identity.fxaccounts.enabled`; `services.sync.prefs.sync.<name>` false for eight prefs (`geospoof-prefs.js`); `product/0015-sync-strings` | Nothing (stock ESR has it on) | Measured: `browser_geospoof_defaults.js` and `browser_geospoof_sync.js` ("Sync" below) |
 | Safe Browsing (Google's phishing, malware and download lists) | On with GeoSpoof LLC's own Google Safe Browsing key when the build has one (malware, Google's public phishing list, unwanted software); off without a key, as in round two. Download checks off in every build. Client id `GeoSpoofBrowser`; report links go to Google's own forms | `--with-google-safebrowsing-api-keyfile` when `~/.config/geospoof-browser/safebrowsing.key` exists (`common.mozconfig`); `GeoSpoofEngine.sys.mjs` `safeBrowsingDefaults()` on the default branch at startup; `branding/geospoof-prefs.js` (`browser.safebrowsing.id`, `urlclassifier.phishTable`, `provider.google4/google5.lists`, `reportPhishURL`, `report*MistakeURL`) | With a key: a top-level load of a listed page shows the blocked-page error, as in stock. Without: it loads where stock blocks it. Scripts and iframes load in both (ESR classifies only top-level loads, `browser.safebrowsing.only_top_level`, read). Matrix: `safe-browsing-google-lists`, `safe-browsing-test-entries` | Measured 2026-12-28: Google answered 200 to `v4/threatLists` and `v5/hashLists` with the key: malware, public phishing and unwanted software for macOS; `goog-badbinurl-proto` (`mwb-4b`) is not offered (v5 404), so download checks stay off; the download-reputation endpoint (`sb-ssl.google.com/safebrowsing/clientreport/download`) isn't in Google's public API reference (read), so remote checks stay off. Mozilla's report URLs redirect to Google with `tpl=mozilla` or to stopbadware.org (no answer); Google's `report_phish` and `report_error` forms answer 200. Leak-suite results: `docs/decisions.md`, "Safe Browsing is on exactly when the build has a key" |
 | Enhanced Tracking Protection lists | On | Firefox's defaults (`browser.safebrowsing.provider.mozilla.updateURL` = `moz-sbrs:://antitracking`, from Remote Settings) | Same blocking as stock | Measured: both network logs fetch `moz-sbrs:://antitracking` |
 | Remote Settings (blocklists, CRLite, certificates, search config) | On | Firefox's defaults | Same as stock | Read (legal research §3); Mozilla warns that turning it off loses security data |
@@ -167,6 +171,51 @@ against stock Firefox ESR 153.9.0, the oracle; the leak-matrix id is given where
 | Report Broken Site, new-tab stories, sponsored content | Off; Report Broken Site's menu items hidden | `geospoof-prefs.js` ("Strings" above); `product/0011-report-broken-site-hidden` | Nothing | Measured: `browser_geospoof_defaults.js` (FEAT-001; the menu items 2026-12-29, failing before B11) |
 | New tab weather (AccuWeather through Mozilla's Merino, for a chosen city or one Merino guesses from the IP address) | Off by default; the toggle stays in the new tab's customize panel | `geospoof-prefs.js` (`showWeather`, `widgets.weather.enabled`) | Nothing (about:newtab is privileged) | Measured: `browser_geospoof_defaults.js` (failing before, 2026-12-29). Read: `WeatherFeed.sys.mjs` (`MERINO_PROVIDER = ["accuweather"]`, the city from `GeolocationUtils.geolocation()`, Merino's IP lookup) |
 | Region lookup, location service | Firefox's defaults; macOS uses CoreLocation, never asked for by the leak suite | — | Spoofed position unaffected | Read (legal research §3) |
+### Sync
+Since 2026-12-31 Mozilla-account Sync is on, as in stock Firefox ESR (`docs/decisions.md`,
+"Mozilla-account Sync is on (B15)"). Signing in uses a Mozilla account on Mozilla's own page
+(`identity.fxaccounts.remote.root`, `https://accounts.firefox.com/`), and the data is stored,
+encrypted on the device first, on Mozilla's servers under Mozilla's Firefox Sync terms.
+
+What Sync says about the browser, measured in `browser_geospoof_sync.js` against a local server
+with Sync's own request classes (2026-12-31):
+- Requests to Sync's storage servers: `GeoSpoof/153.9.0 (Intel Mac OS X 10.15) FxSync/1.155.0.<build
+  id>.desktop` (`services/sync/modules/util.sys.mjs`: the app's name and version, the OS, Sync's
+  version, the build id, the device type).
+- Requests to the token server and the account server: the browser's own user agent, `Mozilla/5.0
+  (Macintosh; Intel Mac OS X 10.15; rv:153.0) Gecko/20100101 Firefox/153.0` (`product/0001`), as
+  for any page. These request classes set no user agent of their own, so every Firefox sends its
+  browser user agent there too (read).
+- The device's default name: "<user>’s GeoSpoof on <computer>" (`account-client-name`, with
+  `-brand-short-name` GeoSpoof). Sync's clients record names the application by
+  `brandShortName`, also GeoSpoof (`engines/clients.sys.mjs` 1006, read).
+
+What it doesn't sync: the GeoSpoof add-on keeps its settings, locations included, in
+`storage.local`, which Sync doesn't upload (read in the extension's `src/background/`). Built-in
+add-ons aren't synced. Of the prefs this build turns off where Firefox has them on, eight are in
+Firefox's synced list; each has `services.sync.prefs.sync.<name>` false, so this browser neither
+uploads it nor takes another device's value (measured: `geospoof_defaults_not_synced`). Without that,
+Sync would send the pref as "no value" and the user's Firefox would clear its own setting
+(`engines/prefs.sys.mjs`). A device that has set one of those control prefs to true as a user
+value (only through about:config) sends it, and Sync here takes it, so that pref then syncs (read,
+`_setAllPrefs`; not measured). Not covered either: the Safe Browsing malware and phishing checks still sync;
+they are off only in a build without the Safe Browsing key, where a user's Firefox could turn them
+on (there is nothing they can check without the key) or this build could clear a Firefox user's
+choice to turn them off.
+
+#### Sync: what a real sign-in still has to show
+None of this has run against Mozilla's servers; it needs a Mozilla account, the maintainer's:
+1. Sign in from the ☰ menu on a release build, with a throwaway profile, and check that Mozilla's
+   page accepts the browser and the first sync completes (Settings > Sync shows the account and a
+   last-synced time).
+2. Sync with a Firefox on another computer or a phone: bookmarks and an open tab reach the other
+   side, and Firefox View's "Tabs from other devices" lists them here.
+3. Mozilla's account page (Connected services) lists the device as "<user>’s GeoSpoof on
+   <computer>".
+4. In the other Firefox, turn studies or sponsored shortcuts off, sync both, and check they stay
+   off there and stay off here.
+5. Send Tab from here to the phone and back.
+
 ### Search partner codes
 B7 makes every engine built from Mozilla's search config, bundled or from Remote Settings, report an
 empty `partnerCode` and leave out each parameter whose `value` or `enterpriseValue` is

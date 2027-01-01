@@ -13,7 +13,7 @@ Why: a child process starts with its arguments and environment at the top of its
  had 854 bytes more stack and a page recursed 15 to 20 calls deeper than in stock ESR in the
  counts that don't move between launches (CreepJS's, TorZillaPrint's, recursion through
  resolvedOptions(); measured by recursion-depth on 0.1, 2026-12-31: stack top 6,184 bytes
- against stock's 7,141, with B15's 103 bytes). Without a crash reporter the parent now sets the
+ against stock's 7,141, with B16's 103 bytes). Without a crash reporter the parent now sets the
  same variables with the values the crash reporter would give them (nsExceptionHandler.cpp:
  SetRestartArgs, SetupExtraData, SetCrashEventsDir), without creating their directories; only
  the crash reporter reads them. Each child but the fork server gets one more variable,

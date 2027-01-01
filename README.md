@@ -30,7 +30,7 @@ Firefox with location control built in. Pick a city and websites get its locatio
 - **Match your VPN.** Turn on **Sync with VPN** and your location follows your IP address.
 - **Give a site its own place.** Keep one site in Tokyo, or leave another on your real location.
 - **Go further than an extension can.** The browser itself reports your location, so it also holds in background workers and in frames from other sites.
-- **Browse as you would in Firefox.** It's built on Firefox's long-term release, with tidier tabs and native macOS menus. Telemetry, Mozilla accounts and search partner codes are off ([details](docs/mozilla-services.md)).
+- **Browse as you would in Firefox.** It's built on Firefox's long-term release, with tidier tabs and native macOS menus. Telemetry and search partner codes are off, and Firefox Sync is there if you sign in with a Mozilla account ([details](docs/mozilla-services.md)).
 - **Get warned about dangerous sites.** Google Safe Browsing flags phishing and malware. Advisory provided by Google; it can't be guaranteed complete or accurate.
 
 ## What it can't do

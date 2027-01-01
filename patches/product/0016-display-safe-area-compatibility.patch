@@ -4,7 +4,7 @@ Date: Thu, 31 Dec 2026 15:46:34 -0500
 Subject: [PATCH] [product] The app takes macOS's camera-housing compatibility
  mode, as Firefox does
 
-GeoSpoof-Patch: product/0015-display-safe-area-compatibility
+GeoSpoof-Patch: product/0016-display-safe-area-compatibility
 Why: on a Mac with a camera housing, macOS puts Firefox (bundle id org.mozilla.firefox) in its
  safe-area compatibility mode, and with it sets APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE=YES and
  _NS_SAFE_APERTURE_COMPATIBILITY_MODES=2, which every child process inherits. A GeoSpoof Browser

@@ -364,7 +364,8 @@ Product patches (`patches/product/`), each small:
 | B12 | `product/0012-newtab-wallpapers-without-firefox-category.patch` | The new tab's wallpaper picker leaves out Mozilla's "firefox" category (Firefox's artwork, titled with the product name), in `WallpaperFeed.sys.mjs` (2026-12-31). |
 | B13 | `product/0013-data-collection-description.patch` | Settings > Privacy's data collection description says the build sends no telemetry, usage pings or crash reports, in place of Mozilla's "We strive to… collect only the minimal data" (en-US, 2026-12-31). |
 | B14 | `product/0014-app-vendor.patch`               | The app's vendor is GeoSpoof: `MOZ_APP_VENDOR` implied as `GeoSpoof` in `browser/moz.configure`, so `application.ini`'s `Vendor`, `--version` and the macOS update folder (`~/Library/Caches/GeoSpoof/updates`) no longer say Mozilla; `--version` prints the vendor only when it differs from the name, in `nsAppRunner.cpp` (2026-12-31). |
-| B15 | `product/0015-display-safe-area-compatibility.patch` | Info.plist sets `NSPrefersDisplaySafeAreaCompatibilityMode`, the camera-housing mode macOS gives Firefox ESR's bundle id, and a child gets `_NS_SAFE_APERTURE_COMPATIBILITY_MODES=2` when the parent has `APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE` without it, as Firefox's children do (`GeckoChildProcessHost.cpp`, 2026-12-31, gap rank 8). Dropped at the rebase onto an ESR that sets the key (Firefox 155 sets it to NO). |
+| B15 | `product/0015-sync-strings.patch`             | With Mozilla-account Sync on (2026-12-31), eight en-US account strings say what they mean: "Sign in to sync" and "Reconnect to your account…" (a Mozilla account), "Firefox" where they meant Mozilla's phone browser, "Your tabs on all your devices", "on all your devices" for "everywhere you use GeoSpoof". |
+| B16 | `product/0016-display-safe-area-compatibility.patch` | Info.plist sets `NSPrefersDisplaySafeAreaCompatibilityMode`, the camera-housing mode macOS gives Firefox ESR's bundle id, and a child gets `_NS_SAFE_APERTURE_COMPATIBILITY_MODES=2` when the parent has `APPLE_DISPLAY_SAFE_AREA_COMPATIBILITY_MODE` without it, as Firefox's children do (`GeckoChildProcessHost.cpp`, 2026-12-31, gap rank 8). Dropped at the rebase onto an ESR that sets the key (Firefox 155 sets it to NO). |
 
 Default prefs go in a new file, `additions/browser/app/profile/geospoof-prefs.js`, installed to
 the app's `defaults/pref/` (Firefox reads every `.js` file there as default prefs): no
@@ -886,7 +887,9 @@ not in the repo, adds detail):
    About and on the site, and anything left of Mozilla's names in the UI.
 3. Widevine (DRM video): whether a Firefox derivative may use Mozilla's Widevine download, or
    needs its own agreement with Google. Without it, Netflix-type sites won't play.
-4. Mozilla services a fork uses by default: Firefox Accounts and Sync, add-on updates from AMO,
+4. Mozilla services a fork uses by default: Firefox Accounts and Sync (on since 2026-12-31 under
+   Mozilla's terms for third-party Sync clients, `docs/decisions.md` "Mozilla-account Sync is on
+   (B15)"), add-on updates from AMO,
    Remote Settings, Safe Browsing (Mozilla's Google API key is Mozilla's; since 2026-12-28 the build
    uses GeoSpoof LLC's own key, under Google's non-commercial terms, which want a lawyer's reading),
    the search engines and their partner codes.
