@@ -21,7 +21,7 @@ import { startServer } from "./server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const TESTS = ["runtime-switch", "timing", "nav-accept-language", "popup-about-blank", "geo-first-call-cross-site", "geo-prompt", "native-surfaces", "stock-parity", "language-parity", "regional-language-parity", "look-size"];
+const TESTS = ["runtime-switch", "timing", "nav-accept-language", "popup-about-blank", "geo-first-call-cross-site", "geo-prompt", "native-surfaces", "stock-parity", "language-parity", "regional-language-parity", "look-size", "recursion-depth"];
 const available = TESTS.filter(t => fs.existsSync(path.join(here, "tests", `${t}.mjs`)));
 
 const args = process.argv.slice(2);

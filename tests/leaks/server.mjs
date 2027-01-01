@@ -298,6 +298,33 @@ window.native = () => {
   ].filter(u => /moz-extension:|chrome-extension:|resource:|chrome:/.test(u || ""));
   return JSON.stringify({ toString, stackDepth, callNs, extensionUrls });
 };
+// recursion-depth: how deep the page's script can recurse, each count read in its own timer
+// task as a page's script would run: CreepJS's getMaxCallStackSize (src/status/index.ts),
+// TorZillaPrint's get_isRecursion (js/globals.js, its second run), recursion through
+// Intl.DateTimeFormat().resolvedOptions(), and both of the first two in a dedicated worker. Plain
+// recursion and getTimezoneOffset are read too; they move by thousands between launches.
+window.recursion = () => new Promise(done => {
+  const out = {};
+  const depthOf = call => { let d = 0; const f = () => { d++; call(); f(); }; try { f(); } catch {} return d; };
+  const creep = () => { const fn = () => { try { return 1 + fn(); } catch (e) { return 1; } }; [...Array(10)].forEach(() => fn()); return fn(); };
+  const tzp = () => { let level = 0; function recurse() { level++; recurse(); } try { recurse(); } catch (e) {} level = 0; try { recurse(); } catch (e) {} return level; };
+  const steps = [
+    ["plain", () => depthOf(() => {})],
+    ["getTimezoneOffset", () => depthOf(() => new Date(0).getTimezoneOffset())],
+    ["resolvedOptions", () => depthOf(() => Intl.DateTimeFormat().resolvedOptions())],
+    ["creep", creep],
+    ["tzp", tzp],
+  ];
+  const worker = () => {
+    const src = "let level=0;function recurse(){level++;recurse()}try{recurse()}catch(e){}level=0;try{recurse()}catch(e){}" +
+      "const fn=()=>{try{return 1+fn()}catch(e){return 1}};[...Array(10)].forEach(()=>fn());postMessage([fn(),level])";
+    const w = new Worker(URL.createObjectURL(new Blob([src])));
+    w.onmessage = e => { [out.workerCreep, out.workerTzp] = e.data; w.terminate(); done(JSON.stringify(out)); };
+    w.onerror = e => { out.workerError = String(e.message); done(JSON.stringify(out)); };
+  };
+  const next = i => (i === steps.length ? worker() : setTimeout(() => { out[steps[i][0]] = steps[i][1](); next(i + 1); }, 50));
+  next(0);
+});
 // stock-parity: a broad page-visible fingerprint, compared field by field with stock ESR.
 window.parity = async () => {
   const props = o => Object.getOwnPropertyNames(o).sort();
