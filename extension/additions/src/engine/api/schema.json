@@ -12,9 +12,7 @@
           {
             "name": "policy",
             "type": "object",
-            "additionalProperties": {
-              "type": "any"
-            }
+            "additionalProperties": { "type": "any" }
           }
         ]
       },
@@ -38,9 +36,7 @@
           {
             "name": "result",
             "type": "object",
-            "additionalProperties": {
-              "type": "any"
-            }
+            "additionalProperties": { "type": "any" }
           }
         ]
       }
@@ -54,9 +50,7 @@
           {
             "name": "command",
             "type": "object",
-            "additionalProperties": {
-              "type": "any"
-            }
+            "additionalProperties": { "type": "any" }
           }
         ]
       }

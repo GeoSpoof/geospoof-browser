@@ -13,13 +13,16 @@
  */
 /* global ExtensionAPI, ExtensionCommon, ExtensionUtils, ChromeUtils */
 "use strict";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   GeoSpoofCommands: "resource:///modules/geospoof/GeoSpoofCommands.sys.mjs",
   GeoSpoofEngine: "resource:///modules/geospoof/GeoSpoofEngine.sys.mjs",
 });
+
 this.geospoofEngine = class extends ExtensionAPI {
   onStartup() {}
+
   getAPI(context) {
     const callerId = context.extension.id;
     // A plain Error reaches the add-on as "An unexpected error occurred"; an ExtensionError
