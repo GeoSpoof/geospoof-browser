@@ -458,6 +458,46 @@
       "evidence": "measured by private-containers on GeoSpoof Browser 153.9.0esr, a development build of main a34bd50 with this change's engine fix (restartChangedServiceWorkers), 2027-01-02 06:05-06:08Z, three runs, 510/510 cases each: in the normal, private and container tab alike, stock ESR read prompt in the page and the dedicated, shared and service worker before asking, and after a one-time Allow granted in the page and the dedicated worker and prompt in the shared and service worker (the Allow is the tab's, and a shared or service worker has no tab; a private window offers no 'Remember this decision'). GeoSpoof Browser read the same with prompts on, before asking and after Allow, and with prompts off read granted, granted, prompt, prompt, stock's state after a one-time Allow. Stock ESR after an Allow with 'Remember this decision' (normal tab, c.test) read granted in all four. Before: new entry; a review (2027-01-02) inferred from PermissionStatusSink that prompts off would differ from stock, and the runs show it matches stock's one-time Allow (docs/decisions.md, 2027-01-02)",
       "test": "private-containers",
       "fixedBy": null
+    },
+    {
+      "id": "restricted-mozilla-domains",
+      "surface": "What a page on addons.mozilla.org, accounts.firefox.com, testpilot.firefox.com, chrome.google.com, chromewebstore.google.com or support.mozilla.org reads (the hosts where Firefox and Chrome forbid extension scripts, the extension's RESTRICTED_DOMAINS): Intl time zone and locale, getTimezoneOffset in January and July, navigator.languages, getCurrentPosition and a fetch()'s Accept-Language, at Tokyo with the language 'match'",
+      "expected": "spoofed",
+      "evidence": "measured by restricted-pages on the development build with X6 and E19-E20 (branded, from this branch), 2027-01-02 15:03Z, 15/15 cases: all six hosts read Asia/Tokyo, offsets -540/-540, ja,en-US,en, Intl ja-JP, the Tokyo point and fetch() Accept-Language ja,en-US;q=0.9,en;q=0.8, as a.test does. Before, on the approved 0.1 beta build 20270102045731 (copied from its DMG), 2027-01-02 14:08Z, 3/15 cases: all six read the real values (America/New_York 300/240, en-US,en, en-US, the real position, en-US,en;q=0.9): the resolver counted them as restricted, a content-script limit the engine doesn't have",
+      "test": "restricted-pages",
+      "fixedBy": "extension patch X6"
+    },
+    {
+      "id": "restricted-local-documents",
+      "surface": "The same reads on a file: page, a data:text/html page opened from the address bar, and a blob: page a site sends its own tab to",
+      "expected": "spoofed",
+      "evidence": "measured by restricted-pages on the development build with X6 and E19-E20 (branded, from this branch), 2027-01-02 15:03Z, 15/15 cases: file:, data: and a site's blob: page read Tokyo in every field (the data: page's getCurrentPosition times out, as a data: document's does in stock). Before, on the approved 0.1 beta build 20270102045731 (copied from its DMG), 2027-01-02 14:08Z, 3/15 cases: file: and data: read the real values, the blob: page read Tokyo (partial)",
+      "test": "restricted-pages",
+      "fixedBy": "extension patch X6"
+    },
+    {
+      "id": "restricted-view-source",
+      "surface": "The Accept-Language of the request a view-source: tab sends the site (its page runs no script)",
+      "expected": "spoofed",
+      "evidence": "measured by restricted-pages on the development build with X6 and E19-E20 (branded, from this branch), 2027-01-02 15:03Z, 15/15 cases: the view-source: request sent ja,en-US;q=0.9,en;q=0.8 (the real value is en-US,en;q=0.9). Before, on the approved 0.1 beta build 20270102045731 (copied from its DMG), 2027-01-02 14:08Z, 3/15 cases: the same; spoofed before this change (the engine applies the site's identity to the navigation request)",
+      "test": "restricted-pages",
+      "fixedBy": null
+    },
+    {
+      "id": "restricted-reader-view",
+      "surface": "The Accept-Language of the requests reader view sends the site: the article when it is opened at about:reader?url=, and the article's image, opened that way and toggled from the loaded page",
+      "expected": "spoofed",
+      "evidence": "measured by restricted-pages on the development build with X6 and E19-E20 (branded, from this branch), 2027-01-02 15:03Z, 15/15 cases: the article and image requests of reader view opened at about:reader?url=, and the image request after toggling it, sent ja,en-US;q=0.9,en;q=0.8, 3/3. Before, on the approved 0.1 beta build 20270102045731 (copied from its DMG), 2027-01-02 14:08Z, 3/15 cases: all three sent en-US,en;q=0.9 (real): about:reader was restricted, so the tab lost its identity, and the article download, an XMLHttpRequest with no tab, never had one. Reader view's own interface stays in the app's language (lang en-US), as in stock",
+      "test": "restricted-pages",
+      "fixedBy": "extension patch X6 (about:reader judged by its page) and engine patch E20 (the article download)"
+    },
+    {
+      "id": "restricted-pdf-script",
+      "surface": "What a PDF's own script reads in Firefox's PDF viewer (pdf.js's scripting sandbox): the Intl time zone, getTimezoneOffset in January and July and the Intl locale, for a PDF on a site at Tokyo",
+      "expected": "spoofed",
+      "evidence": "measured by restricted-pages on the development build with X6 and E19-E20 (branded, from this branch), 2027-01-02 15:03Z, 15/15 cases: a PDF's OpenAction script on a.test read Asia/Tokyo -540 -540 ja-JP, as the viewer's page does. Before, on the approved 0.1 beta build 20270102045731 (copied from its DMG), 2027-01-02 14:08Z, 3/15 cases: America/New_York 300 240 en-US (real): pdf.js's scripting sandbox has a null principal and didn't take the tab's overrides",
+      "test": "restricted-pages",
+      "fixedBy": "engine patch E19"
     }
   ]
 }
