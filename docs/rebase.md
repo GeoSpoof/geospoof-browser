@@ -50,7 +50,15 @@ the steps below are done by hand with `prepare-tree.sh` and `export-patches.sh`.
 - [ ] Each patch's own test with `./mach test <path>`; the engine module's xpcshell tests.
 - [ ] Full leak suite, `node tests/leaks/run.mjs`, against the new stock ESR as the oracle. Any
       change in `tests/leak-matrix.json` carries the run as evidence.
-- [ ] Patch budgets still hold (engine patches under 1,950 changed code lines, none over 400), or a
+- [ ] Recursion depth (E18, B16): read the crash reporter's environment variables and child
+      arguments in the new tree (`SetRestartArgs`, `SetupExtraData` and `SetCrashEventsDir` in
+      `toolkit/crashreporter/nsExceptionHandler.cpp`, `RegisterChildIPCChannel`'s arguments
+      after `MapChildLogging()` in `ipc/glue/GeckoChildProcessHost.cpp`) and change E18 if a
+      name, value or argument changed. If the new ESR's `browser/app/macbuild/Contents/Info.plist.in`
+      sets `NSPrefersDisplaySafeAreaCompatibilityMode` (Firefox 155 sets it to NO, bug 1737953), drop
+      B16. Then `node tests/leaks/run.mjs recursion-depth` on a release build (`scripts/build.sh
+      --release`; a development build only checks the stack top), against the new stock ESR.
+- [ ] Patch budgets still hold (engine patches under 2,050 changed code lines, none over 400), or a
       decision is written.
 - [ ] A separate reviewer reads the range-diff, the leak report and the matrix diff.
 - [ ] The maintainer's go-ahead before anything is released.
