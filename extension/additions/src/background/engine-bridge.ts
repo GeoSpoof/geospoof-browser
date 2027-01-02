@@ -138,6 +138,9 @@ export async function buildEnginePolicy(settings: Settings): Promise<EnginePolic
     siteGroups,
     identities: { main: await buildIdentity(settings), sites },
     display: buildEngineDisplay(settings),
+    // WebRTC Protection is the engine's too (X8): it sets Firefox's proxy_only_if_behind_proxy.
+    // Like the extension's switch, it doesn't follow the master switch.
+    webrtcProtection: settings.webrtcProtection === true,
   };
 }
 const isRecord = (v: unknown): v is Record<string, unknown> =>

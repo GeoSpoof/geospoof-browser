@@ -59,6 +59,11 @@ export interface EnginePolicy {
     sites: Record<string, EngineIdentity>;
   };
   display: EngineDisplay;
+  /**
+   * The WebRTC Protection switch. The engine turns on Firefox's
+   * media.peerconnection.ice.proxy_only_if_behind_proxy with it (X8), and nothing else.
+   */
+  webrtcProtection: boolean;
 }
 
 export interface EngineState {

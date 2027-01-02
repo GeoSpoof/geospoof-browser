@@ -101,6 +101,12 @@ describe("buildEnginePolicy", () => {
     expect(off.identities.main?.languages).toBeNull();
   });
 
+  it("webrtcProtection follows the WebRTC Protection switch, whatever the master switch", async () => {
+    expect((await buildEnginePolicy(settingsWith({ webrtcProtection: true }))).webrtcProtection).toBe(true);
+    expect((await buildEnginePolicy(settingsWith({ webrtcProtection: false }))).webrtcProtection).toBe(false);
+    const off = await buildEnginePolicy(settingsWith({ enabled: false, webrtcProtection: true }));
+    expect(off.webrtcProtection).toBe(true);
+  });
   it("no location and no zone is no identity; disabled is carried in settings", async () => {
     const p = await buildEnginePolicy(settingsWith({ enabled: false, location: null, timezone: null }));
     expect(p.settings.enabled).toBe(false);

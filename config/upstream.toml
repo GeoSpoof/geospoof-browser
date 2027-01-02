@@ -23,4 +23,4 @@ gpg_fingerprint = "14F26682D0916CDD81E37B6D61B7B526D98F0353"
 # The GeoSpoof extension (GeoSpoof/geospoof) commit the built-in add-on is made from
 # (blueprint section 4.5). Bumped on purpose, never "latest".
 repository = "https://github.com/GeoSpoof/geospoof"
-commit = "e6279265f8a450a08e85ecb3f9943ca1629a0327"
+commit = "dc637cf057e706f7f2a340fc734ccda337042380"

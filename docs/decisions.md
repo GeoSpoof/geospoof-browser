@@ -2752,3 +2752,45 @@ prompt and preonboarding stay off.
   Mozilla's style; written shorter, it would read worse for about 15 lines.
 - **Evidence:** counted 2027-01-02 from the exported `patches/engine/` (blueprint 4.4): 2,080 lines
   of code, 2,014 before, E19 12 (104 of test) and E20 54 (70 of test); the largest patch is still E7, 352.
+## 2027-01-02: WebRTC Protection sends WebRTC through the proxy a page was loaded through, and is on by default (X8)
+- **Decision:** in GeoSpoof Browser the WebRTC Protection switch turns on one Firefox pref,
+  `media.peerconnection.ice.proxy_only_if_behind_proxy`: a page loaded through a proxy gets WebRTC
+  only through that proxy (`PeerConnectionImpl::ShouldForceProxy` checks the document's channel).
+  It no longer sets Firefox's `webRTCIPHandlingPolicy` `disable_non_proxied_udp`, which also sets
+  `no_host` and `default_address_only`, and it never sets `proxy_only`. The engine module sets the
+  pref on the default branch from the policy's new `webrtcProtection` field (a value the user sets
+  in `about:config` wins, nothing is written to `prefs.js`, and the pref goes back to Firefox's
+  default when the add-on is off); extension patch X8 stops the add-on calling
+  `webRTCIPHandlingPolicy.set` (it clears a policy an earlier build set) and makes the switch on by
+  default. The switch still doesn't follow the master switch, as in the extension. The popup's ⓘ
+  (`webrtc_tooltipGeoSpoofBrowser`, GeoSpoof/geospoof) says what it now does. Chrome, Safari and
+  Firefox builds of the extension don't change: X8 is under `__GEOSPOOF_BROWSER__`.
+- **Reason:** the goal is a browser that, set to a place, behaves like stock Firefox ESR there
+  (the maintainer, 2027-01-02: "whatever the best principles are for matching parity with firefox while
+  spoofing a location somewhere else"). `no_host` hides host candidates from the SDP but not from
+  `getStats()`, where they then show the raw LAN IPv4 and IPv6 addresses stock Firefox hides behind
+  `.local` names (measured on stock ESR 153.9.0, 2027-01-02): a difference from stock and a
+  local-network fingerprint, and it hid no public address without a proxy. No
+  `webRTCIPHandlingPolicy` value sets `proxy_only_if_behind_proxy` alone, so the engine sets it.
+  That pref changes nothing a page sees without a proxy, and through one it stops WebRTC showing
+  the address the proxy hides, which would contradict the chosen place; Firefox users who want
+  that set the same pref. On by default follows from both: the measurement below shows no effect
+  without a proxy. `proxy_only` would break WebRTC on every page for everyone and differ from stock.
+  A VPN app is not a proxy here: with one, WebRTC shows the VPN's address, switch or not.
+  Existing profiles keep the value they stored (`webrtcProtection: false` unless the user turned it
+  on); only new profiles start with it on.
+- **Evidence:** measured by the new leak test `webrtc-parity` (new leak-matrix entries
+  `webrtc-parity` and `webrtc-proxied`). On the development build from main (68d755ae), 2027-01-02
+  16:32Z, with an earlier revision of the test, 7/11: the switch was off in a new profile, on it set
+  `no_host`, `default_address_only` and `proxy_only_if_behind_proxy` as user values, and the SDP
+  then had only the server-reflexive candidates. On this branch's development build (extension
+  dc637cf0 with X1-X8), 16:50Z and 16:51Z, 11/11 each: without a proxy the SDP and `getStats()`
+  equal stock ESR's with default prefs with the switch on and off, a new profile has it on, and only
+  `proxy_only_if_behind_proxy` changes, on the default branch; stock ESR with that pref equals stock
+  without it; a page sent through a local HTTP proxy by a PAC file gathers nothing with the switch
+  on, as in stock ESR with the pref, while stock ESR with default prefs shows it the public IPv4
+  and IPv6 addresses. The test turns media plugin downloads off in both builds: OpenH264 landed in
+  a new profile within 90 s and added H.264 to the offer (measured). Mozilla's harness:
+  `test_geospoof_engine.js` and `test_geospoof_addon_off.js` failed before the engine change and
+  pass after (the xpcshell directory 6/6). Not measured: a system VPN app, a SOCKS proxy, and
+  calls through a TURN server behind the proxy.

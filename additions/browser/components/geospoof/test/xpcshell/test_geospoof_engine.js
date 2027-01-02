@@ -135,6 +135,7 @@ const ROWS = [
   ],
   ["identities.sites.zzz", p => (p.identities.sites.zzz = identity("Asia/Tokyo"))],
   ["identities.sites.1.timezone", p => (p.identities.sites[1].timezone = "Nowhere")],
+  ["webrtcProtection", p => (p.webrtcProtection = "yes")],
 ];
 
 add_task(async function test_validation_rows() {
@@ -200,6 +201,60 @@ add_task(async function test_persist_then_reload() {
   Assert.ok(Engine.loadPolicyFromDisk());
   Assert.equal(Engine.getState().policyRevision, 10);
   Assert.equal(Engine.resolve("https://a.test/").timezone, "Australia/Sydney");
+});
+
+// WebRTC Protection (docs/decisions.md, 2027-01-02, "WebRTC Protection sends WebRTC through the
+// proxy a page was loaded through, and is on by default"): only proxy_only_if_behind_proxy, on the
+// default branch, following the policy; the rest of disable_non_proxied_udp stays Firefox's.
+const ICE = "media.peerconnection.ice.";
+function icePrefs() {
+  const defaults = Services.prefs.getDefaultBranch("");
+  return Object.fromEntries(
+    ["no_host", "default_address_only", "proxy_only", "proxy_only_if_behind_proxy"].map(n => [
+      n,
+      { value: defaults.getBoolPref(ICE + n), user: Services.prefs.prefHasUserValue(ICE + n) },
+    ])
+  );
+}
+function assertIcePrefs(proxyOnlyIfBehindProxy, label) {
+  const p = icePrefs();
+  Assert.deepEqual(
+    p,
+    {
+      no_host: { value: false, user: false },
+      default_address_only: { value: false, user: false },
+      proxy_only: { value: false, user: false },
+      proxy_only_if_behind_proxy: { value: proxyOnlyIfBehindProxy, user: false },
+    },
+    label
+  );
+}
+
+add_task(async function test_webrtc_protection_pref() {
+  Assert.equal(Engine.WEBRTC_PROXY_PREF, ICE + "proxy_only_if_behind_proxy");
+  const on = goodPolicy(20);
+  on.webrtcProtection = true;
+  await Engine.setPolicy(on, ADDON);
+  assertIcePrefs(true, "on: only proxy_only_if_behind_proxy, as a default");
+  const off = goodPolicy(21);
+  off.webrtcProtection = false;
+  await Engine.setPolicy(off, ADDON);
+  assertIcePrefs(false, "off: Firefox's defaults");
+  await Engine.setPolicy(on, ADDON);
+  await Engine.setPolicy(goodPolicy(22), ADDON);
+  assertIcePrefs(false, "a policy without the field: off");
+  // The saved policy brings it back at startup, before the add-on runs.
+  await Engine.setPolicy(on, ADDON);
+  Engine._resetForTesting();
+  assertIcePrefs(false, "no policy: off");
+  Assert.ok(Engine.loadPolicyFromDisk());
+  assertIcePrefs(true, "the saved policy: on");
+  // A user's own value wins over the default.
+  Services.prefs.setBoolPref(ICE + "proxy_only_if_behind_proxy", false);
+  Assert.ok(!Services.prefs.getBoolPref(ICE + "proxy_only_if_behind_proxy"), "the user's value wins");
+  Services.prefs.clearUserPref(ICE + "proxy_only_if_behind_proxy");
+  Engine._resetForTesting();
+  assertIcePrefs(false, "reset: off");
 });
 
 add_task(async function test_missing_file() {
