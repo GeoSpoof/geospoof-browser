@@ -44,13 +44,17 @@ cleanup() {
   stop_all
   [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true
   if [ -d "$test_dir/mnt" ] && mount | grep -qF " on $test_dir/mnt "; then hdiutil detach -quiet "$test_dir/mnt" || true; fi
-    # Firefox keeps a staged update under ~/Library/Caches/<vendor>/updates/<the app's path>; this
-  # test's is keyed by its /private/tmp/gsb-update-* path, so it is ours alone.
-    case "$update_dir" in
-    "$HOME"/Library/Caches/*/updates/private/tmp/gsb-update-*/app/*|"$HOME"/Library/Caches/*/updates/tmp/gsb-update-*/app/*)
-      rm -rf "${update_dir%/app/*}" ;;
+  # Firefox keeps a staged update under ~/Library/Caches/<vendor>/updates/<the app's path>; this
+  # test's is keyed by its /private/tmp/gsb-update-* path, so it is ours alone. The older build
+  # and the updated one can name different vendors (0.1's first builds said Mozilla, B14 says
+  # GeoSpoof), so the folder is removed under every vendor.
+  case "$test_dir" in
+    /private/tmp/gsb-update-*)
+      for d in "$HOME"/Library/Caches/*/updates/private/tmp/"${test_dir##*/}" "$HOME"/Library/Caches/*/updates/tmp/"${test_dir##*/}"; do
+        [ ! -d "$d" ] || rm -rf "$d"
+      done
+      rm -rf "$test_dir" ;;
   esac
-  case "$test_dir" in /private/tmp/gsb-update-*) rm -rf "$test_dir" ;; esac
 }
 # Every process whose executable is inside the test folder: the app we launched and the one the
 # updater relaunched, and their child processes.
