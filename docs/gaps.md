@@ -115,12 +115,14 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **What we changed:** on the 0.1 release the counts were 15 to 20 calls off. Most of that came from
   the settings Mozilla's crash reporter gives Firefox when it starts, which take room at the top of
   the page's stack; GeoSpoof Browser now sets the same ones, without running a crash reporter. What is
-  left is most likely from how the code is compiled (worked out, not measured).
+  left is about 200 bytes of the page's stack, more or less in each build, most likely from how the code
+  is compiled (the bytes measured, the cause worked out).
 - **How we know:** measured on our Mac, 12 launches of each browser in a row (2027-01-01). CreepJS's
   and TorZillaPrint's counts read one call more than Mozilla's build in every launch, and one fewer in
   a worker; the count inside `Intl.DateTimeFormat().resolvedOptions()` overlaps Mozilla's, and read
-  two calls more when the browser was opened from the Finder. On 0.1 they were 15, 20 and 12 to 21
-  calls more.
+  two calls more when the browser was opened from the Finder. A later build of the same code read
+  CreepJS's and TorZillaPrint's counts three calls fewer than Mozilla's (2027-01-02). On 0.1 they were
+  15, 20 and 12 to 21 calls more.
 
 <a id="the-default-speech-voice-stays-your-macs"></a>
 ### Speech voice names stay in English
