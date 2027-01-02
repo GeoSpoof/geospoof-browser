@@ -1,0 +1,290 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Thu, 31 Dec 2026 15:47:26 -0500
+Subject: [PATCH] [engine] Child processes start with the crash reporter's
+ environment
+
+GeoSpoof-Patch: engine/0018-crash-reporter-environment
+Why: a child process starts with its arguments and environment at the top of its main thread's
+ stack, and a content process's script stack limit is measured from there. Mozilla's builds run a
+ crash reporter, which sets environment variables in the parent that every child inherits (one
+ per command-line argument, an empty one ending them, and three directories) and gives each child
+ four more arguments; GeoSpoof Browser has none (--disable-crashreporter), so a content process
+ had 854 bytes more stack and a page recursed 15 to 20 calls deeper than in stock ESR in the
+ counts that don't move between launches (CreepJS's, TorZillaPrint's, recursion through
+ resolvedOptions(); measured by recursion-depth on 0.1, 2026-12-31: stack top 6,184 bytes
+ against stock's 7,141, with B16's 103 bytes). Without a crash reporter the parent now sets the
+ same variables with the values the crash reporter would give them (nsExceptionHandler.cpp:
+ SetRestartArgs, SetupExtraData, SetCrashEventsDir), without creating their directories; only
+ the crash reporter reads them. Each child but the fork server gets one more variable,
+ GEOSPOOF_CRASH_REPORTER_ARGS, as long as the child arguments. macOS only: Windows keeps the
+ environment off the stack, and Linux is not measured.
+Upstream: none
+Tests: toolkit/xre/test/browser_geospoof_crash_reporter_environment.js
+Leak-matrix: recursion-depth
+---
+ ipc/glue/GeckoChildProcessHost.cpp            |  25 ++++
+ toolkit/xre/nsAppRunner.cpp                   |  65 ++++++++++
+ toolkit/xre/test/browser.toml                 |   3 +
+ ...ser_geospoof_crash_reporter_environment.js | 115 ++++++++++++++++++
+ 4 files changed, 208 insertions(+)
+ create mode 100644 toolkit/xre/test/browser_geospoof_crash_reporter_environment.js
+
+diff --git a/ipc/glue/GeckoChildProcessHost.cpp b/ipc/glue/GeckoChildProcessHost.cpp
+index 6f719c2..83a4eb9 100644
+--- a/ipc/glue/GeckoChildProcessHost.cpp
++++ b/ipc/glue/GeckoChildProcessHost.cpp
+@@ -1148,6 +1148,31 @@ Result<Ok, LaunchError> BaseProcessLauncher::DoSetup() {
+       NS_WARNING("Could not create an IPC channel to the crash helper");
+     }
+   }
++#if defined(XP_MACOSX) && !defined(MOZ_CRASHREPORTER)
++  // GeoSpoof Browser: the crash reporter's arguments above, "-crashHelperPid
++  // <pid> -crashHelperSend <n> -crashHelperRecv <n> -crashReporter
++  // gecko-crash-server-pipe.<pid>", can't be passed without a crash helper,
++  // so the child gets a variable that takes their bytes at the top of its
++  // stack instead: each with its NUL and an 8-byte pointer (nsAppRunner.cpp
++  // has the other half). The crash helper's pid has this process's digits.
++  if (mProcessType != GeckoProcessType_ForkServer) {
++    const std::string pid = std::to_string(base::GetCurrentProcId());
++    size_t bytes = 0;
++    for (const std::string& arg :
++         {std::string("-crashHelperPid"), pid, std::string("-crashHelperSend"),
++          std::string("3"), std::string("-crashHelperRecv"), std::string("0"),
++          std::string("-crashReporter"),
++          "gecko-crash-server-pipe." + pid}) {
++      bytes += arg.size() + 1 + sizeof(char*);
++    }
++    static const char kName[] = "GEOSPOOF_CRASH_REPORTER_ARGS";
++    // "<name>=<value>", its NUL and its pointer.
++    const size_t own = sizeof(kName) + 1 + sizeof(char*);
++    mLaunchOptions->env_map[ENVIRONMENT_LITERAL(
++        "GEOSPOOF_CRASH_REPORTER_ARGS")] =
++        std::string(bytes > own ? bytes - own : 0, '-');
++  }
++#endif
+ 
+   return Ok();
+ }
+diff --git a/toolkit/xre/nsAppRunner.cpp b/toolkit/xre/nsAppRunner.cpp
+index 8945fc2..482938a 100644
+--- a/toolkit/xre/nsAppRunner.cpp
++++ b/toolkit/xre/nsAppRunner.cpp
+@@ -4285,6 +4285,63 @@ static void SetupConsoleForBackgroundTask(
+ }
+ #endif
+ 
++#if defined(XP_MACOSX) && !defined(MOZ_CRASHREPORTER)
++// GeoSpoof Browser: a child process starts with its environment and arguments
++// at the top of its main thread's stack, and its script stack limit is
++// measured from there. Mozilla's builds run a crash reporter, which sets
++// environment variables here that every child inherits and gives each child
++// four more arguments (GeckoChildProcessHost.cpp has the other half); without
++// them a page in a content process recursed 15 to 20 calls deeper than in
++// Mozilla's build. So a build without the crash reporter sets the same
++// variables, with the values the crash reporter would give them
++// (nsExceptionHandler.cpp: SetRestartArgs, SetupExtraData,
++// SetCrashEventsDir). Only the crash reporter reads them.
++static void SetCrashReporterEnvironment(nsIFile* aUserAppDataDir, int aArgc,
++                                        char** aArgv) {
++  int i = 1;
++  for (; i < aArgc; i++) {
++    SaveToEnv(
++        nsPrintfCString("MOZ_CRASHREPORTER_RESTART_ARG_%d=%s", i, aArgv[i])
++            .get());
++  }
++  SaveToEnv(nsPrintfCString("MOZ_CRASHREPORTER_RESTART_ARG_%d=", i).get());
++  const char* appFile = PR_GetEnv("XUL_APP_FILE");
++  if (appFile && *appFile) {
++    SaveToEnv(
++        nsPrintfCString("MOZ_CRASHREPORTER_RESTART_XUL_APP_FILE=%s", appFile)
++            .get());
++  }
++  static const char* const kDirectories[][2] = {
++      {"MOZ_CRASHREPORTER_DATA_DIRECTORY", "Crash Reports"},
++      {"MOZ_CRASHREPORTER_PING_DIRECTORY", "Pending Pings"}};
++  for (const auto& [name, leaf] : kDirectories) {
++    nsCOMPtr<nsIFile> dir;
++    nsAutoCString path;
++    if (aUserAppDataDir &&
++        NS_SUCCEEDED(aUserAppDataDir->Clone(getter_AddRefs(dir))) &&
++        NS_SUCCEEDED(dir->AppendNative(nsDependentCString(leaf))) &&
++        NS_SUCCEEDED(dir->GetNativePath(path))) {
++      SaveToEnv(nsPrintfCString("%s=%s", name, path.get()).get());
++    }
++  }
++}
++static void SetCrashEventsEnvironment(nsIFile* aProfileDir) {
++  nsAutoCString events(PR_GetEnv("CRASHES_EVENTS_DIR"));
++  nsCOMPtr<nsIFile> dir;
++  if (events.IsEmpty() &&
++      NS_SUCCEEDED(aProfileDir->Clone(getter_AddRefs(dir))) &&
++      NS_SUCCEEDED(dir->AppendNative("crashes"_ns)) &&
++      NS_SUCCEEDED(dir->AppendNative("events"_ns))) {
++    dir->GetNativePath(events);
++  }
++  if (!events.IsEmpty()) {
++    SaveToEnv(nsPrintfCString("MOZ_CRASHREPORTER_EVENTS_DIRECTORY=%s",
++                              events.get())
++                  .get());
++  }
++}
++#endif
++
+ /*
+  * XRE_mainInit - Initial setup and command line parameter processing.
+  * Main() will exit early if either return value != 0 or if aExitFlag is
+@@ -4640,6 +4697,11 @@ int XREMain::XRE_mainInit(bool* aExitFlag,
+     // startup to catch early crashes. This is before we have access to ini file
+     // data, so unregister here if it turns out the crash reporter is disabled.
+     CrashReporter::UnregisterRuntimeExceptionModule();
++#if defined(XP_MACOSX) && !defined(MOZ_CRASHREPORTER)
++    nsCOMPtr<nsIFile> userAppDataDir;
++    mDirProvider.GetUserAppDataDirectory(getter_AddRefs(userAppDataDir));
++    SetCrashReporterEnvironment(userAppDataDir, gArgc, gArgv);
++#endif
+   }
+ 
+ #if defined(MOZ_SANDBOX) && defined(XP_WIN)
+@@ -5686,6 +5748,9 @@ int XREMain::XRE_mainStartup(bool* aExitFlag,
+   }
+ 
+   CrashReporter::SetProfileDirectory(mProfD);
++#if defined(XP_MACOSX) && !defined(MOZ_CRASHREPORTER)
++  SetCrashEventsEnvironment(mProfD);
++#endif
+ 
+ #ifdef MOZ_ASAN_REPORTER
+   // In ASan reporter builds, we need to set ASan's log_path as early as
+diff --git a/toolkit/xre/test/browser.toml b/toolkit/xre/test/browser.toml
+index a83a822..d493781 100644
+--- a/toolkit/xre/test/browser.toml
++++ b/toolkit/xre/test/browser.toml
+@@ -13,3 +13,6 @@ skip-if = [
+ run-if = [
+   "os == 'linux'",
+ ]
++
++["browser_geospoof_crash_reporter_environment.js"]
++run-if = ["os == 'mac' && !crashreporter"]
+diff --git a/toolkit/xre/test/browser_geospoof_crash_reporter_environment.js b/toolkit/xre/test/browser_geospoof_crash_reporter_environment.js
+new file mode 100644
+index 0000000..eb0b82b
+--- /dev/null
++++ b/toolkit/xre/test/browser_geospoof_crash_reporter_environment.js
+@@ -0,0 +1,115 @@
++/* Any copyright is dedicated to the Public Domain.
++   http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// A build without the crash reporter sets the environment variables Mozilla's
++// crash reporter sets in the parent, with the values it would give them, and
++// gives each child one more variable as long as the four arguments the crash
++// reporter gives a child, so a child's main-thread stack starts as far down
++// as in Mozilla's build.
++
++const PADDING = "GEOSPOOF_CRASH_REPORTER_ARGS";
++
++function expected() {
++  const under = (key, ...leaves) => {
++    const f = Services.dirsvc.get(key, Ci.nsIFile);
++    for (const leaf of leaves) {
++      f.append(leaf);
++    }
++    return f.path;
++  };
++  return {
++    MOZ_CRASHREPORTER_DATA_DIRECTORY: under("UAppData", "Crash Reports"),
++    MOZ_CRASHREPORTER_PING_DIRECTORY: under("UAppData", "Pending Pings"),
++    MOZ_CRASHREPORTER_EVENTS_DIRECTORY:
++      Services.env.get("CRASHES_EVENTS_DIR") ||
++      under("ProfD", "crashes", "events"),
++  };
++}
++
++// MOZ_CRASHREPORTER_RESTART_ARG_1 to _n-1 hold the arguments, then an empty
++// _n ends the list. Services.env reads an empty variable as absent, so the
++// end is found with getenv.
++function restartArgs() {
++  const { ctypes } = ChromeUtils.importESModule(
++    "resource://gre/modules/ctypes.sys.mjs"
++  );
++  const libc = ctypes.open(ctypes.libraryName("c"));
++  try {
++    const getenv = libc.declare(
++      "getenv",
++      ctypes.default_abi,
++      ctypes.char.ptr,
++      ctypes.char.ptr
++    );
++    const read = name => {
++      const value = getenv(name);
++      return value.isNull() ? null : value.readString();
++    };
++    const args = [];
++    for (let i = 1; i < 1000; i++) {
++      const value = read(`MOZ_CRASHREPORTER_RESTART_ARG_${i}`);
++      if (value === null) {
++        return { args, ended: false };
++      }
++      if (value === "") {
++        return {
++          args,
++          ended: read(`MOZ_CRASHREPORTER_RESTART_ARG_${i + 1}`) === null,
++        };
++      }
++      args.push(value);
++    }
++    return { args, ended: false };
++  } finally {
++    libc.close();
++  }
++}
++
++add_task(async function parent_environment() {
++  for (const [name, value] of Object.entries(expected())) {
++    is(Services.env.get(name), value, name);
++  }
++  const { args, ended } = restartArgs();
++  ok(ended, "the restart arguments end with an empty one");
++  Assert.greater(args.length, 0, "the harness's arguments are listed");
++  ok(!Services.env.exists(PADDING), `the parent has no ${PADDING}`);
++});
++
++add_task(async function content_environment() {
++  const pid = String(Services.appinfo.processID);
++  const childArgs = [
++    "-crashHelperPid",
++    pid,
++    "-crashHelperSend",
++    "3",
++    "-crashHelperRecv",
++    "0",
++    "-crashReporter",
++    `gecko-crash-server-pipe.${pid}`,
++  ];
++  // Each argument takes its characters, a NUL and an 8-byte pointer.
++  const bytes = childArgs.reduce((n, a) => n + a.length + 1 + 8, 0);
++  const names = Object.keys(expected());
++  const parent = names.map(n => Services.env.get(n));
++  await BrowserTestUtils.withNewTab("https://example.com/", async browser => {
++    const content = await SpecialPowers.spawn(
++      browser,
++      [names, PADDING],
++      (list, padding) => ({
++        values: list.map(n => Services.env.get(n)),
++        padding: Services.env.exists(padding)
++          ? Services.env.get(padding)
++          : null,
++      })
++    );
++    Assert.deepEqual(content.values, parent, "the content process inherits them");
++    Assert.notStrictEqual(content.padding, null, `the content process has ${PADDING}`);
++    is(
++      `${PADDING}=${content.padding}`.length + 1 + 8,
++      bytes,
++      "it takes the bytes of the crash reporter's child arguments"
++    );
++  });
++});

@@ -418,6 +418,14 @@
       "evidence": "measured by look-size in the full suite run on GeoSpoof Browser 153.9.0esr with the look built in, 2026-12-29 09:01:52Z, 11/11 cases: first launch, normal window, inner 1280x956 and outer 1280x1040, equal to stock ESR's first launch; the same size with the look on and off live in normal, bookmarks toolbar (1280x928), compact (1280x969) and touch (1280x947) density, native title bar (1280x924), maximized (2506x1489), the full-screen CSS state set by hand, a 600x400 popup (outer 600x472), and on first, second and real first launches. Native full screen not entered (the Mac's screen was locked), so not measured. Before: new entry",
       "test": "look-size",
       "fixedBy": null
+    },
+    {
+      "id": "recursion-depth",
+      "surface": "How deep a page's script can recurse in a content process's main thread and in a dedicated worker (CreepJS's getMaxCallStackSize, TorZillaPrint's get_isRecursion, recursion through Intl.DateTimeFormat().resolvedOptions()), compared with stock Firefox ESR with both apps at paths of the same length. The test always reports 'known-gap': with E18 and B16 a release build still reads 1-2 calls off stock ESR in every launch (docs/decisions.md, 2027-01-01). Its cases fail unless a content process's arguments and environment take as many bytes at the top of its stack as stock ESR's (within 32) and, on a release build only, each count lies within its measured residual of stock ESR's range over 3 launches (CreepJS, TorZillaPrint and workers 2 calls, resolvedOptions 5).",
+      "expected": "known-gap",
+      "evidence": "measured by recursion-depth on the 0.1 beta release (build 20261229133626, copied from its DMG), 2026-12-31 20:29:37Z, 0/2 cases: stack-top bytes 6,184 against stock ESR's 7,141 in each of 3 launches; CreepJS 29,473 against 29,458, TorZillaPrint 39,336 against 39,316-39,317, resolvedOptions 27,372-27,381 against 27,364; workers 21,671/21,710 against 21,672/21,711. With E18 and B16 (release build, full suite 2027-01-01 08:07:06Z, 2/2 cases, known-gap): stack top 7,163 against 7,161; CreepJS 29,459 against 29,458, TorZillaPrint 39,316 against 39,316, resolvedOptions 27,363-27,366 against 27,363-27,364, workers 21,671/21,710 against 21,672/21,711. Before: new entry",
+      "test": "recursion-depth",
+      "fixedBy": null
     }
   ]
 }
