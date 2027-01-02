@@ -430,24 +430,24 @@
     {
       "id": "private-window-identity",
       "surface": "A private window's tab: zone, languages, Intl locale, Accept-Language and position in the page, its first script, a cross-origin iframe and its worker, dedicated, shared and service workers, at load, after a runtime change with no reload, and after navigating into a site location, with a normal and a container tab open on the same site",
-      "expected": "unmeasured",
-      "evidence": "new entry",
+      "expected": "spoofed",
+      "evidence": "measured by private-containers on GeoSpoof Browser 153.9.0esr, a development build of main a34bd50 with this change's engine fix (restartChangedServiceWorkers), 2027-01-02 05:47-05:49Z, three runs, 197/197 cases each: the private window's tab read Tokyo (Asia/Tokyo, ja, Accept-Language ja,en-US;q=0.9,en;q=0.8) in the page, its first script, the iframe and its worker, dedicated, shared and service workers and the position; after the change to Paris with no reload, Europe/Paris and fr,fr-FR;q=0.9,en-US;q=0.8,en;q=0.7 everywhere, the service worker included; after navigating to the a.test site location, Australia/Sydney. Stock ESR's private tab has a service worker and reads the real America/New_York, en-US. No value a page read was the real one. Before: partial (the same build with main's engine, 2027-01-02 05:43Z; a build from 2027-01-01 13:49 at 04:59Z read the same with the container and normal tabs instead): after the change to Paris the private tab's service worker kept Tokyo's zone, languages, Intl locale and Accept-Language, because only the first of the origin's three registrations (normal, private, container) was restarted",
       "test": "private-containers",
-      "fixedBy": null
+      "fixedBy": "engine module (restartChangedServiceWorkers)"
     },
     {
       "id": "container-tab-identity",
       "surface": "A container tab (Firefox's default Personal container): zone, languages, Intl locale, Accept-Language and position in the page, its first script, a cross-origin iframe and its worker, dedicated, shared and service workers, at load, after a runtime change with no reload, and after navigating into a site location, with a normal and a private tab open on the same site",
-      "expected": "unmeasured",
-      "evidence": "new entry",
+      "expected": "spoofed",
+      "evidence": "measured by private-containers on GeoSpoof Browser 153.9.0esr, a development build of main a34bd50 with this change's engine fix (restartChangedServiceWorkers), 2027-01-02 05:47-05:49Z, three runs, 197/197 cases each: the Personal container's tab read Tokyo in the page, its first script, the iframe and its worker, dedicated, shared and service workers and the position; after the change to Paris with no reload, Paris everywhere, the service worker included; after navigating to the a.test site location, Australia/Sydney. Stock ESR's container tab has a service worker and reads the real America/New_York, en-US. No value a page read was the real one. Before: partial (the same build with main's engine, 2027-01-02 05:43Z): after the change to Paris the container tab's service worker kept Tokyo's zone, languages, Intl locale and Accept-Language",
       "test": "private-containers",
-      "fixedBy": null
+      "fixedBy": "engine module (restartChangedServiceWorkers)"
     },
     {
       "id": "private-container-geo-permission",
       "surface": "Location permission in a private window's tab and a container tab with the real default: prompts on, permissions.query and the prompt as in stock ESR's same kind of tab and the spoofed point after Allow; prompts off, query granted and the spoofed point with no prompt",
-      "expected": "unmeasured",
-      "evidence": "new entry",
+      "expected": "spoofed",
+      "evidence": "measured by private-containers on GeoSpoof Browser 153.9.0esr, a development build of main a34bd50 with this change's engine fix (restartChangedServiceWorkers), 2027-01-02 05:47-05:49Z, three runs, 197/197 cases each: prompts on, the private and container tabs were asked and read query prompt, as stock ESR's private and container tabs (prompt, prompt), and got the spoofed Paris point after Allow; prompts off, the spoofed point with no prompt and query granted. Before: new entry",
       "test": "private-containers",
       "fixedBy": null
     }

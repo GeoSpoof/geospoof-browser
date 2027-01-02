@@ -724,7 +724,10 @@ GeoSpoofEmulationPolicy.prototype.QueryInterface = ChromeUtils.generateQI(["nsIE
 
 /**
  * E5b: a running service worker whose identity changed is stopped; Firefox starts it again on
- * its next event, and the policy gives it the new overrides then.
+ * its next event, and the policy gives it the new overrides then. One key can cover several
+ * registrations: other scopes on the same origin, and the same origin in a private window or a
+ * container (workerKey has no origin attributes). Every one of them is stopped, and the key is
+ * forgotten only after the loop, or the registrations after the first keep the old identity.
  */
 function restartChangedServiceWorkers() {
   let swm;
@@ -734,6 +737,7 @@ function restartChangedServiceWorkers() {
     return 0;
   }
   let stopped = 0;
+  const changed = new Map();
   const regs = swm.getAllRegistrations();
   for (let i = 0; i < regs.length; i++) {
     const reg = regs.queryElementAt(i, Ci.nsIServiceWorkerRegistrationInfo);
@@ -741,10 +745,12 @@ function restartChangedServiceWorkers() {
     if (!workerKeys.has(key) || !reg.activeWorker) {
       continue;
     }
-    const spec = workerSpec(reg.principal);
-    const r = spec ? safeResolve(Services.io.newURI(spec)) : null;
-    if (r && keyOf(r.identity) !== workerKeys.get(key)) {
-      workerKeys.delete(key);
+    if (!changed.has(key)) {
+      const spec = workerSpec(reg.principal);
+      const r = spec ? safeResolve(Services.io.newURI(spec)) : null;
+      changed.set(key, !!r && keyOf(r.identity) !== workerKeys.get(key));
+    }
+    if (changed.get(key)) {
       try {
         // Returns null when the worker isn't running; then its next start gets the new identity.
         reg.activeWorker.terminateWorker()?.catch(e => logWarning(`couldn't restart a service worker: ${e}`));
@@ -752,6 +758,11 @@ function restartChangedServiceWorkers() {
       } catch (e) {
         logWarning(`couldn't restart a service worker: ${e}`);
       }
+    }
+  }
+  for (const [key, isChanged] of changed) {
+    if (isChanged) {
+      workerKeys.delete(key);
     }
   }
   return stopped;
