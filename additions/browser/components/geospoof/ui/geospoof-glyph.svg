@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>GeoSpoof glyph</title>
+  <!-- Traces the shared outline (source/glyph.svg, axis x = 512, as geospoof-gps-glyph); compared with geospoof/icons/icon-1024.png (axis 513.23), full frame; drawn from source/glyph.svg by tools/build.mjs. -->
+  <path fill="#4CAF50" fill-rule="evenodd" d="M512 0.49C722.26 0.49 891.39 171.32 891.39 367.67C891.39 490.98 842.71 585.79 671.73 800.87C529.44 979.86 521.74 1021.03 512 1023C502.26 1021.03 494.56 979.86 352.27 800.87C181.29 585.79 132.61 490.98 132.61 367.67C132.61 171.32 301.74 0.49 512 0.49ZM512 175.8C526.29 183.33 561.72 230.37 691.33 250.33Q704.58 252.37 704.58 263.88L704.58 355.19C704.58 421.62 704.58 542.51 512 651.65C319.42 542.51 319.42 421.62 319.42 355.19L319.42 263.88Q319.42 252.37 332.67 250.33C462.28 230.37 497.71 183.33 512 175.8Z"/>
+</svg>

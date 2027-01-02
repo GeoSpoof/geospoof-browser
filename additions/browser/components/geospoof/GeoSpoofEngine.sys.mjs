@@ -160,6 +160,63 @@ function validateIdentity(raw, field) {
   return out;
 }
 
+/** The longest place name the display carries; a longer one is a bug, not a place. */
+const MAX_DISPLAY_CHARS = 200;
+const DISPLAY_CHANGED_TOPIC = "geospoof-display-changed";
+
+function validPlace(raw) {
+  return (
+    isObject(raw) &&
+    ["short", "full"].every(
+      k => typeof raw[k] === "string" && raw[k].length > 0 && raw[k].length <= MAX_DISPLAY_CHARS
+    )
+  );
+}
+
+/**
+ * The place names the browser's own screens show (docs/decisions.md, "The new tab shows where
+ * websites see you"). Lenient, unlike the rest of the policy: display can't change what a page
+ * sees, so a bad one becomes null (or loses only a bad site entry) with one warning, and never
+ * stops the policy. A policy from an add-on older than display has none: null, no warning.
+ */
+function validateDisplay(raw, settings) {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  const problems = [];
+  let display = null;
+  if (!isObject(raw)) {
+    problems.push("not an object");
+  } else if (raw.main !== null && !validPlace(raw.main)) {
+    problems.push("main is not null or { short, full }");
+  } else if (typeof raw.vpnSync !== "boolean") {
+    problems.push("vpnSync is not a boolean");
+  } else if (!isObject(raw.sites)) {
+    problems.push("sites is not an object");
+  } else {
+    const ids = new Set(settings.siteLocations.map(e => e.id));
+    const sites = {};
+    for (const [id, place] of Object.entries(raw.sites)) {
+      if (!ids.has(id)) {
+        problems.push(`sites.${id} is not a site location in settings`);
+      } else if (!validPlace(place)) {
+        problems.push(`sites.${id} is not { short, full }`);
+      } else {
+        sites[id] = { short: place.short, full: place.full };
+      }
+    }
+    display = {
+      main: raw.main === null ? null : { short: raw.main.short, full: raw.main.full },
+      vpnSync: raw.vpnSync,
+      sites,
+    };
+  }
+  if (problems.length) {
+    logWarning(`display: ${problems.join("; ")}; ${display ? "dropped those entries" : "not shown"}`);
+  }
+  return display;
+}
+
 function countFramed(s) {
   return s.split("\n").filter(Boolean).length;
 }
@@ -235,7 +292,14 @@ export function validatePolicy(raw) {
     }
     sites[id] = validateIdentity(identity, `identities.sites.${id}`);
   }
-  return { version: 1, revision: p.revision, settings, siteGroups, identities: { main, sites } };
+  return {
+    version: 1,
+    revision: p.revision,
+    settings,
+    siteGroups,
+    identities: { main, sites },
+    display: validateDisplay(p.display, settings),
+  };
 }
 
 // ─── State ───
@@ -334,6 +398,47 @@ export function resolve(spec) {
   }
   const site = r.siteLocation ? policy.identities.sites[r.siteLocation.id] : undefined;
   return site ?? policy.identities.main ?? null;
+}
+
+/**
+ * What the browser's own screens show for a top-level document at `spec` (the toolbar, the
+ * selected tab's URL) or for no document (null: the new tab). Reads only the policy: never Core
+ * Location, the network or anything else that could hold the user's real place.
+ *   null: no policy, or a policy without display (an older add-on);
+ *   "first": no main place (also while off);
+ *   "off": GeoSpoof off, or this http(s) site out of scope (`site` is its host);
+ *   "site": a site location with a display entry covers the site;
+ *   "vpn" / "on": the main place, synced with the VPN or not.
+ * `timezone` is the identity's (the site's, else the main one's) and may be null.
+ */
+export function displayFor(spec) {
+  if (!policy?.display) {
+    return null;
+  }
+  const { display, settings, identities } = policy;
+  const result = (state, place = null, timezone = null, site = null) => ({ state, place, timezone, site });
+  if (!settings.enabled) {
+    return result(display.main ? "off" : "first");
+  }
+  if (typeof spec === "string" && /^https?:/i.test(spec)) {
+    let host = null;
+    try {
+      host = Services.io.newURI(spec).host || null;
+    } catch {}
+    const r = lazy.Resolver.resolveSiteSettings(settings, spec, lazy.Resolver.isRestrictedUrl, lookup);
+    if (!r.enabled) {
+      return result("off", null, null, host);
+    }
+    const id = r.siteLocation?.id;
+    if (id !== undefined && Object.hasOwn(display.sites, id)) {
+      const identity = identities.sites[id] ?? identities.main;
+      return result("site", display.sites[id], identity?.timezone ?? null, host);
+    }
+  }
+  if (!display.main) {
+    return result("first");
+  }
+  return result(display.vpnSync ? "vpn" : "on", display.main, identities.main?.timezone ?? null);
 }
 
 function safeResolve(uri) {
@@ -867,6 +972,7 @@ function install(next) {
   }
   policy = next;
   lookup = next ? lazy.Resolver.createSiteGroupLookup(next.siteGroups) : null;
+  Services.obs.notifyObservers(null, DISPLAY_CHANGED_TOPIC);
 }
 
 /**
@@ -1149,7 +1255,12 @@ export function _resetForTesting() {
   pendingSpec.clear();
 }
 
-export const GeoSpoofEngine = { setPolicy, getState, resolve, startup, validatePolicy };
+/** Tests only: a copy of the policy in force (after install's changes), or null. */
+export function _policyForTesting() {
+  return policy ? JSON.parse(JSON.stringify(policy)) : null;
+}
+
+export const GeoSpoofEngine = { setPolicy, getState, resolve, displayFor, startup, validatePolicy };
 
 /** XPCOM entry point: components.conf registers this for profile-after-change. */
 export class GeoSpoofEngineStartup {

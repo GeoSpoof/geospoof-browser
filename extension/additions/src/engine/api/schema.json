@@ -22,6 +22,37 @@
         "description": "The engine's status: policy revision, when it was applied, open tabs, the last error, and the engine patches this build has.",
         "async": true,
         "parameters": []
+      },
+      {
+        "name": "reply",
+        "type": "function",
+        "description": "Answer a command from onCommand: { ok: true, value } or { ok: false, error }.",
+        "async": true,
+        "parameters": [
+          {
+            "name": "id",
+            "type": "integer"
+          },
+          {
+            "name": "result",
+            "type": "object",
+            "additionalProperties": { "type": "any" }
+          }
+        ]
+      }
+    ],
+    "events": [
+      {
+        "name": "onCommand",
+        "type": "function",
+        "description": "A button in the browser asks the add-on to change a setting. Answer with reply(command.id, result).",
+        "parameters": [
+          {
+            "name": "command",
+            "type": "object",
+            "additionalProperties": { "type": "any" }
+          }
+        ]
       }
     ]
   }

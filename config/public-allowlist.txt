@@ -6,3 +6,4 @@
 .gitignore:^[.]agents/$ # the ignore rule that keeps agents' run notes out of the repo
 AGENTS.md:a progress file under `[.]agents/tasks/<name>/` \(gitignored\) # rule 8: where an agent keeps its own notes, not a pointer to anyone's
 docs/blueprint.md:`[.]agents/tasks/<name>/` \(gitignored\) # the same rule 8, in blueprint section 12
+additions/browser/components/geospoof/ui/geospoof-glyph.svg:as geospoof-[g]ps-glyph\) # a byte copy of the brand master geospoof-glyph.svg, whose provenance comment names its sibling master file; the copy must stay byte-identical for the brand drift check

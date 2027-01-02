@@ -2242,6 +2242,56 @@ Browsing: the options").
   before (vendor "Mozilla", update folder under `~/Library/Caches/Mozilla/updates`) and passes after;
   `version_names_geospoof_once` failed with the vendor alone ("GeoSpoof GeoSpoof 153.9.0esr") and
   passes with the `DumpVersion` change.
+## 2026-12-31: The new tab shows where websites see you
+- **Decision:** about:newtab and about:home show a card in place of Firefox's logo and wordmark
+  row: the GeoSpoof pin (44 px), the place websites see ("Paris, France") with its local time,
+  and one button. Its states, from `GeoSpoofEngine.displayFor()`: `on` and `vpn` (the place,
+  "Change"), `off` ("Location Protection is off", a grey pin, "Turn On"), `first` (no place yet,
+  "Choose a Place"). "Change" and "Choose a Place" open the GeoSpoof panel; "Turn On" turns
+  protection on through the add-on (next entry). The add-on adds `display` to its policy (the
+  place's names, whether it follows the VPN, each site location's names); the engine validates
+  it leniently, so a bad one only hides the card and never stops spoofing. A policy without
+  `display` (an older add-on) shows Firefox's row unchanged. The card is drawn by a
+  JSWindowActor (`GeoSpoofNewTab`, `GeoSpoofUI.sys.mjs`) from a finished view model the parent
+  publishes in `sharedData` (`GeoSpoof:newtab`, `GeoSpoofDisplay.sys.mjs`), with the pin as
+  inline SVG and the sheet from a new package, `chrome://geospoof-ui/`, registered without
+  `contentaccessible`. English strings are in `browser/geospoof.ftl`.
+- **Reason:** the maintainer picked it in the branding pass (2026-12-31). An actor rather than a
+  patch to Activity Stream keeps `patches/` unchanged and leaves the new tab's own features
+  alone. The card shows only what the policy says, never anything from Core Location or the
+  network, so it can't show the user's real location. No page can reach it: the actor matches
+  only the two privileged pages, and a page can't load the package's files (the stock-parity
+  leak test checks fetch, image and stylesheet loads of both files against stock ESR).
+- **Evidence:** measured 2026-12-31 on a build of this change: `browser_geospoof_newtab.js`
+  passed 25 of 25 on about:newtab and about:home (the card directly before the hidden logo row,
+  the exact text of each state, the 44 px pin grey only when off, no card and the logo row
+  without display, live updates, Change opening the panel); on the build before it, the first
+  task timed out waiting for the card. `test_geospoof_display.js` (validation, `displayFor`'s
+  states, `formatTime`, `newTabModel`) passes. The stock-parity leak test passed 10 of 10: both
+  `chrome://geospoof-ui/` files fail fetch, image and stylesheet loads exactly as in stock ESR
+  153.9.0, and the 167 probe fields equal stock's.
+## 2026-12-31: The browser's buttons change settings through the add-on's own messages
+- **Decision:** a button in the browser's own screens asks the built-in add-on to change a
+  setting through `GeoSpoofCommands.send(type, payload)` (parent process). Four types exist:
+  `setProtection`, `geocode`, `setLocation`, `syncVpn`. The `geospoofEngine` experiment API
+  gains an `onCommand` event and `reply(id, result)`; the add-on's bridge runs each command
+  through the extension's own `handleMessage` (`SET_PROTECTION_STATUS`, `GEOCODE_QUERY`,
+  `SET_LOCATION`, `SYNC_VPN`), validating the payload first, and replies `{ ok, value }` or
+  `{ ok: false, error }`. Only `browser@geospoof.com` may reply. With no listener, `send` wakes
+  the add-on's background (`extension.wakeupBackground()`) and waits up to 10 s; each command
+  times out after 30 s.
+- **Reason:** the settings live in the add-on, which already sends the engine its policy after
+  each change. Going through its message handler changes them exactly as the panel does, with
+  the panel's network requests and no others, and no second copy of the settings logic. An
+  explicit reply, rather than a listener's return value, doesn't depend on return values
+  crossing processes. The add-on's background is an event page and may be asleep.
+- **Evidence:** measured 2026-12-31: `browser_geospoof_commands.js` turned protection on and off
+  through the real built-in add-on, and again after `terminateBackground()` left its background
+  stopped; on the build before this change, importing the missing `GeoSpoofCommands.sys.mjs`
+  crashed the test browser (a segfault in `CheckForBrokenChromeURL`). `test_geospoof_display.js`
+  covers the unknown type, the caller check, `{ ok: false }`, the timeout and no add-on. The
+  bridge tests in `bridge.test.ts` (the display, each command's message, bad payloads, the reply)
+  failed 11 of 11 against the previous bridge and pass in the extension suite (6,589 tests).
 ## 2026-12-31: Recursion depth: the crash reporter's environment, not the compiler (E18, B16)
 - **Decision:** gap rank 8 is narrowed in the source (not closed: "E18 and B16 ship as a partial
   fix", 2027-01-01), reopening "Recursion depth stays a known difference" (2026-12-30) on new

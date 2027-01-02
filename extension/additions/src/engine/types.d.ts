@@ -23,6 +23,23 @@ export interface EngineSiteGroup {
   n: number;
 }
 
+/** A place's names for the browser's own screens: the city, and "City, Country". */
+export interface EnginePlace {
+  short: string;
+  full: string;
+}
+/**
+ * What the browser's new tab and toolbar show (GeoSpoof/geospoof-browser docs/decisions.md, "The
+ * new tab shows where websites see you"). Display only: the engine drops a bad one with a warning
+ * and keeps spoofing.
+ */
+export interface EngineDisplay {
+  /** null exactly when the settings have no main location. */
+  main: EnginePlace | null;
+  vpnSync: boolean;
+  /** By site location id. */
+  sites: Record<string, EnginePlace>;
+}
 export interface EnginePolicy {
   version: 1;
   revision: number;
@@ -41,6 +58,7 @@ export interface EnginePolicy {
     main: EngineIdentity | null;
     sites: Record<string, EngineIdentity>;
   };
+  display: EngineDisplay;
 }
 
 export interface EngineState {
@@ -52,7 +70,20 @@ export interface EngineState {
   capabilities: string[];
 }
 
+/**
+ * A button in the browser asking the add-on to change a setting (GeoSpoofCommands.sys.mjs). The
+ * add-on answers with `reply(id, result)`.
+ */
+export interface EngineCommand {
+  id: number;
+  type: string;
+  payload: unknown;
+}
+export type EngineCommandResult = { ok: true; value: unknown } | { ok: false; error: string };
 export interface GeoSpoofEngineApi {
   setPolicy(policy: EnginePolicy): Promise<EngineState>;
   getState(): Promise<EngineState>;
+  /** Absent in an engine older than the command channel. */
+  onCommand?: { addListener(listener: (command: EngineCommand) => void): void };
+  reply?(id: number, result: EngineCommandResult): Promise<void>;
 }

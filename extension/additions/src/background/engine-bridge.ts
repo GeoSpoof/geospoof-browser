@@ -8,10 +8,18 @@
  *
  * Each identity comes from the page payload builder (`page-payload.ts`, and `content/index.ts`
  * for the accuracy), so a site sees in GeoSpoof Browser what it would see with the extension.
+ *
+ * The policy also carries the place names the browser's own screens show (`display`), and the
+ * bridge answers the browser's buttons (`onCommand`) by running each through this extension's
+ * own message handler, so the browser changes a setting exactly as the popup does.
  */
-import type { Settings } from "@/shared/types/settings";
+import type { Location, LocationName, Settings } from "@/shared/types/settings";
 import type {
+  EngineCommand,
+  EngineCommandResult,
+  EngineDisplay,
   EngineIdentity,
+  EnginePlace,
   EnginePolicy,
   EngineSiteGroup,
   EngineState,
@@ -21,6 +29,9 @@ import { createLogger } from "@/shared/utils/debug-logger";
 import { resolveAccuracy } from "@/shared/accuracy/resolver";
 import { detectDeviceClass } from "@/shared/accuracy/device-class";
 import { readRevision } from "@/shared/settings-revision";
+import { siteLocationDisplayName } from "@/shared/utils/site-locations";
+import type { Message } from "@/shared/types/messages";
+import { handleMessage } from "./messages";
 import { loadSettings } from "./settings";
 import { buildPagePayload } from "./page-payload";
 import { PRECISION_ROLLOVER_ALARM } from "./precision-cadence";
@@ -70,6 +81,31 @@ async function buildIdentity(s: Settings): Promise<EngineIdentity | null> {
   };
 }
 
+/** "lat, lon" to five places, as SYNC_VPN names a place it has no name for. */
+function coordinates(location: Location): string {
+  return `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`;
+}
+function placeOf(location: Location, name: LocationName | null): EnginePlace {
+  const short = name?.city || name?.displayName || coordinates(location);
+  const full = name?.city && name.country ? `${name.city}, ${name.country}` : short;
+  return { short, full };
+}
+/**
+ * The names the browser's new tab and toolbar show. A site location's full name is the one the
+ * toolbar title already uses (`siteLocationDisplayName`); its short name is the label or city.
+ */
+export function buildEngineDisplay(settings: Settings): EngineDisplay {
+  const sites: Record<string, EnginePlace> = {};
+  for (const entry of settings.siteLocations) {
+    const full = siteLocationDisplayName(entry);
+    sites[entry.id] = { short: entry.label || entry.locationName?.city || full, full };
+  }
+  return {
+    main: settings.location ? placeOf(settings.location, settings.locationName) : null,
+    vpnSync: settings.vpnSyncEnabled === true,
+    sites,
+  };
+}
 /** The policy for `settings`, with the site group data currently cached. */
 export async function buildEnginePolicy(settings: Settings): Promise<EnginePolicy> {
   const data = currentSiteGroupData();
@@ -101,7 +137,51 @@ export async function buildEnginePolicy(settings: Settings): Promise<EnginePolic
     },
     siteGroups,
     identities: { main: await buildIdentity(settings), sites },
+    display: buildEngineDisplay(settings),
   };
+}
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+const inRange = (v: unknown, limit: number): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= -limit && v <= limit;
+/** The popup's message for a browser command, or a reason to refuse it. */
+function messageFor(type: string, payload: unknown): Message | string {
+  const p = isRecord(payload) ? payload : null;
+  switch (type) {
+    case "setProtection":
+      return typeof p?.enabled === "boolean"
+        ? { type: "SET_PROTECTION_STATUS", payload: { enabled: p.enabled } }
+        : "setProtection: enabled is not a boolean";
+    case "geocode":
+      return typeof p?.query === "string" && p.query.trim().length > 0 && p.query.length <= 200
+        ? { type: "GEOCODE_QUERY", payload: { query: p.query } }
+        : "geocode: query is not a string of 1 to 200 characters";
+    case "setLocation":
+      return inRange(p?.latitude, 90) && inRange(p?.longitude, 180)
+        ? { type: "SET_LOCATION", payload: { latitude: p.latitude, longitude: p.longitude } }
+        : "setLocation: latitude or longitude out of range";
+    case "syncVpn":
+      return p && (p.forceRefresh === undefined || typeof p.forceRefresh === "boolean")
+        ? { type: "SYNC_VPN", payload: { forceRefresh: p.forceRefresh === true } }
+        : "syncVpn: forceRefresh is not a boolean";
+    default:
+      return `${type}: not a command`;
+  }
+}
+/**
+ * Run one browser command through the extension's own message handler (as the popup sends it),
+ * answering `{ ok: false, error }` for a bad payload, a throw, or the handler's `{ error }`.
+ */
+export async function runEngineCommand(command: EngineCommand): Promise<EngineCommandResult> {
+  const message = messageFor(String(command?.type), command?.payload);
+  if (typeof message === "string") return { ok: false, error: message };
+  try {
+    const value = await handleMessage(message, {} as browser.runtime.MessageSender);
+    if (isRecord(value) && typeof value.error === "string") return { ok: false, error: value.error };
+    return { ok: true, value };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 function engineApi(): GeoSpoofEngineApi | null {
@@ -167,6 +247,15 @@ let installed = false;
 export function installEngineBridge(): void {
   if (installed) return;
   installed = true;
+  const api = engineApi();
+  if (api?.onCommand && typeof api.reply === "function") {
+    const reply = api.reply.bind(api);
+    api.onCommand.addListener((command: EngineCommand) => {
+      void runEngineCommand(command)
+        .then((result) => reply(command.id, result))
+        .catch((error: unknown) => logger.error("[engine] command reply failed:", error));
+    });
+  }
   browser.storage.onChanged.addListener((changes: Record<string, unknown>, area: string) => {
     if (area === "local" && ("settings" in changes || SITE_GROUP_DATA_KEY in changes)) {
       void pushEnginePolicy();
