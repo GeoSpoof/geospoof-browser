@@ -2621,3 +2621,47 @@ prompt and preonboarding stay off.
   capture of the Finder window (a DMG from `make-dmg.sh` on the integration build) shows both labels
   dark on A's light grey, the app and the `Applications` link at their two positions, and the arrow
   between them (seen in the capture, not measured as a contrast ratio).
+## 2027-01-02: New leak-matrix entries for private windows and container tabs
+- **Decision:** the `private-containers` test measures four new entries: `private-window-identity`
+  and `container-tab-identity` (the identity a private window's tab and a Personal container tab
+  get at load, after a runtime change and in a site location, in the page, its first script, an
+  iframe and every kind of worker, including the workers' requests), `private-container-geo-permission`
+  (the prompt and `permissions.query` in those tabs, prompts on and off) and
+  `geo-permission-query-workers` (`permissions.query` for geolocation in the page and in a
+  dedicated, a shared and a service worker of a normal, a private and a container tab). All four
+  are spoofed. The test found that after a location change only the first service worker
+  registration of an origin was restarted; the engine module now restarts every registration of a
+  changed origin (`restartChangedServiceWorkers`), in the same change.
+- **Reason:** private windows and containers had never been tested, and they are in scope
+  (blueprint 4.8): a page there must see the same identity as in a normal tab.
+- **Evidence:** measured: the entries' evidence in `tests/leak-matrix.json` (three runs,
+  2027-01-02 06:05-06:08Z, 510/510 cases each).
+## 2027-01-02: With prompts off, a shared or service worker's permissions.query says "prompt", as after a one-time Allow
+- **Decision:** kept as it is. With "Preserve location prompts" off, E14 answers a tab's
+  `permissions.query` for geolocation with `granted` in the page and its dedicated workers, which
+  have the tab, while a shared or service worker, which has none, reads the permission store and
+  gets `prompt`. That is what stock Firefox ESR reads after a one-time Allow, the prompt's default
+  (the "Remember this decision" box is unticked) and its only kind in a private window (no box):
+  the Allow is a permission for that tab (`PermissionDelegateHandler::GetPermission` asks
+  `TestForBrowser`), and `PermissionStatusSink::ComputeStateOnMainThread` gives a worker with no
+  ancestor window the store's answer. Answering `granted` there would need a decision that isn't
+  per tab, which is the stored permission E14's review rejected ("The browser asks for location by
+  default; turned off, Geolocation answers spoofed tabs (E14)").
+- **Reason:** the review of the private-containers change (2027-01-02, HIGH, "likely") read the
+  code and expected page `granted` with worker `prompt` to contradict stock ESR, which reads
+  `granted` everywhere with a remembered Allow. Measured, stock reaches the same pair after a
+  one-time Allow, so it is not a state stock never shows.
+- **Still different (read, not measured):** with prompts off, a page can read `granted` in a tab
+  where nobody was asked. In stock ESR that pair (page `granted`, shared or service worker
+  `prompt`) follows an Allow in the same tab within the hour the temporary permission lasts
+  (`privacy.temporary_permission_expire_time_ms`), so a site that marks every load it sees (for
+  example in `sessionStorage`) could notice a grant on its first load in a tab. This comes from
+  answering without a prompt at all, in every kind of tab; "Preserve location prompts" is on by
+  default, and then the browser asks as stock does.
+- **Evidence:** measured: `geo-permission-query-workers`, private-containers 2027-01-02 06:05Z,
+  06:07Z and 06:07:47Z: stock ESR, in each kind of tab, before asking prompt in all four, after a
+  one-time Allow page and dedicated worker `granted`, shared and service worker `prompt`; after a
+  remembered Allow `granted` in all four. GeoSpoof Browser prompts on: the same before and after
+  Allow; prompts off: page and dedicated worker `granted`, shared and service worker `prompt`.
+  Read: `PermissionStatusSink.cpp`, `PermissionDelegateHandler.cpp`, `PermissionUI.sys.mjs`
+  (`GeolocationPermissionPrompt.popupOptions`).

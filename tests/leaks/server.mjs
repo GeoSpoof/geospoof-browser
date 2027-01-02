@@ -787,6 +787,48 @@ function gpAsk(ms) {
 function gpQuery() {
   return navigator.permissions.query({ name: "geolocation" }).then(function (s) { return s.state; });
 }
+// permissions.query({ name: "geolocation" }) in the page and in a dedicated, a shared and a
+// service worker (/gpq.js; the service worker's scope controls no page). Each answers its state,
+// "error: <name>" or "error: timeout".
+function gpQueryAll() {
+  var r = Math.random();
+  var wait = function (p) { return Promise.race([p, new Promise(function (res) { setTimeout(function () { res("error: timeout"); }, 8000); })]); };
+  var fail = function (e) { return "error: " + (e && e.name || e); };
+  var out = {};
+  return wait(gpQuery().catch(fail)).then(function (v) {
+    out.page = v;
+    return wait(new Promise(function (res) {
+      var w = new Worker("/gpq.js?kind=dedicated&r=" + r);
+      w.onmessage = function (e) { w.terminate(); res(e.data); };
+      w.onerror = function () { res("error: worker"); };
+    }));
+  }).then(function (v) {
+    out.dedicated = v;
+    return wait(new Promise(function (res) {
+      var w = new SharedWorker("/gpq.js?kind=shared&r=" + r, "gpq-" + r);
+      w.port.onmessage = function (e) { res(e.data); };
+      w.onerror = function () { res("error: shared worker"); };
+    }));
+  }).then(function (v) {
+    out.shared = v;
+    if (!navigator.serviceWorker) return "error: no service workers";
+    return wait(navigator.serviceWorker.register("/gpq.js?kind=sw", { scope: "/gpq-scope/" }).then(function (reg) {
+      return new Promise(function (res) {
+        var w = reg.installing || reg.waiting || reg.active;
+        if (w.state === "activated") return res(w);
+        w.addEventListener("statechange", function () { if (w.state === "activated") res(w); });
+      });
+    }).then(function (w) {
+      return new Promise(function (res) {
+        navigator.serviceWorker.onmessage = function (e) { res(e.data); };
+        w.postMessage("query");
+      });
+    })).catch(fail);
+  }).then(function (v) {
+    out.serviceWorker = v;
+    return JSON.stringify(out);
+  });
+}
 function gpWatch() {
   navigator.geolocation.watchPosition(function (p) { gpWatched.push(gpPosition(p)); },
     function (e) { gpWatched.push("error " + e.code); });
@@ -890,6 +932,14 @@ export function startServer(port = 0) {
           const hops = server.swUpdates.get(key) ?? [];
           server.swUpdates.set(key, []);
           return send("application/json", JSON.stringify(hops));
+        }
+        // gpQueryAll(): a worker of each kind that answers permissions.query for geolocation.
+        case "/gpq.js": {
+          const q = `function q() { return navigator.permissions.query({ name: "geolocation" }).then(s => s.state, e => "error: " + e.name); }\n`;
+          const kind = u.searchParams.get("kind");
+          return send("text/javascript", q + (kind === "shared" ? "onconnect = async e => e.ports[0].postMessage(await q());"
+            : kind === "sw" ? `self.addEventListener("install", () => self.skipWaiting());\nself.addEventListener("message", async e => e.source.postMessage(await q()));`
+            : "q().then(s => postMessage(s));"));
         }
         case "/nest.js":
           return send("text/javascript", `const w = new Worker("/al-script.js?kind=worker&r=" + Math.random()); w.onmessage = e => postMessage(e.data);`);

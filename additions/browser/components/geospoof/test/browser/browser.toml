@@ -23,6 +23,11 @@ support-files = [
   "file_geospoof_geo.html",
   "!/dom/tests/browser/file_empty.html",
 ]
+["browser_geospoof_service_workers.js"]
+support-files = [
+  "file_geospoof_geo.html",
+  "file_geospoof_sw.js",
+]
 ["browser_geospoof_sync.js"]
 
 ["browser_geospoof_toolbar.js"]
