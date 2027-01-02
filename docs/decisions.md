@@ -2794,3 +2794,10 @@ prompt and preonboarding stay off.
   `test_geospoof_engine.js` and `test_geospoof_addon_off.js` failed before the engine change and
   pass after (the xpcshell directory 6/6). Not measured: a system VPN app, a SOCKS proxy, and
   calls through a TURN server behind the proxy.
+- **Known gap, through a proxy:** with the switch on, a proxied page's `getStats()` lists a
+  `data-channel` report that stock ESR with the pref doesn't list (leak-matrix `webrtc-proxied`,
+  `known-gap`). Three runs at 16:59Z, 17:00Z and 17:01Z logged the count: GeoSpoof Browser 3 of 3,
+  stock ESR 0 of 3. The 16:50Z and 16:51Z runs had left that report out of the comparison on the
+  belief that stock ESR varied; these reads disproved it, so the test compares it again (17:05Z,
+  10/11, the one failure this). The build from main shows the same difference (16:32Z), so X8 didn't
+  cause it. No IP address is exposed either way; the cause isn't found yet.

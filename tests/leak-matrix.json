@@ -510,8 +510,8 @@
     {
       "id": "webrtc-proxied",
       "surface": "What a page loaded through a proxy reads from WebRTC (the same gather): with WebRTC Protection on, no IP address, as stock Firefox ESR with media.peerconnection.ice.proxy_only_if_behind_proxy; off, as stock ESR with default prefs",
-      "expected": "spoofed",
-      "evidence": "measured by webrtc-parity on the development build with X8 (branded, from this branch), 2027-01-02 16:50Z and 16:51Z, 11/11 cases each: a page on c.test sent to a local HTTP proxy by a PAC file (the proxy forwarded its requests), with the switch on, gathers nothing (gathering state new, no candidate in the description or getStats(), no IP address), as stock ESR with proxy_only_if_behind_proxy; switch off, it equals stock ESR with default prefs, which shows such a page the public IPv4 and IPv6 addresses. Before, on the build from main (16:32Z), the switch on hid them too (disable_non_proxied_udp includes the pref)",
+      "expected": "known-gap",
+      "evidence": "measured by webrtc-parity on the development build with X8 (branded, from this branch), 2027-01-02 17:05Z, 10/11 cases: a page on c.test sent to a local HTTP proxy by a PAC file (the proxy forwarded its requests), with the switch on, gathers nothing and sees no IP address (gathering state new, no candidate in the description or getStats()), as stock ESR with proxy_only_if_behind_proxy, but its getStats() lists a data-channel report that stock ESR's doesn't (dataChannels 1 vs 0). Repeated at 16:59Z, 17:00Z and 17:01Z with the count logged and not compared: GeoSpoof Browser listed it in 3 of 3 reads and stock ESR with the pref in 0 of 3, so it is a steady difference, not noise; it was there before X8 too (16:32Z, the build from main). Switch off, the page equals stock ESR with default prefs, which shows it the public IPv4 and IPv6 addresses. The 16:50Z and 16:51Z runs (11/11) left the data-channel report out of the comparison on the belief that stock ESR varied, which these reads disproved",
       "test": "webrtc-parity"
     }
   ]

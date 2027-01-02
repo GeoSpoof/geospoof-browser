@@ -46,16 +46,19 @@ export const GATHER = `(async () => {
   const sdp = pc.localDescription ? pc.localDescription.sdp : "";
   const stats = [];
   const types = {};
+  let dataChannels = 0;
   (await pc.getStats()).forEach(r => {
-    // Not the data channel's report: whether a gather that never starts (proxy only) lists it
-    // varies from one read to the next in stock ESR itself (1 of 3 reads, 2027-01-02).
-    if (r.type !== "data-channel") types[r.type] = (types[r.type] || 0) + 1;
+    // The data channel's report is counted apart so the log shows it, and compared like the rest:
+    // through a proxy with the switch on, GeoSpoof Browser lists it and stock ESR with the pref
+    // doesn't, in 3 of 3 runs each (2027-01-02, the webrtc-proxied evidence in the leak matrix).
+    if (r.type === "data-channel") dataChannels++;
+    else types[r.type] = (types[r.type] || 0) + 1;
     if (r.type === "local-candidate") {
       stats.push({ candidateType: r.candidateType, protocol: r.protocol, address: r.address ?? r.ip ?? null, relayProtocol: r.relayProtocol ?? null });
     }
   });
   pc.close();
-  return JSON.stringify({ state, sdp, stats, types });
+  return JSON.stringify({ state, sdp, stats, types, dataChannels });
 })()`;
 
 /** An address's class; never the address itself. */
@@ -119,6 +122,7 @@ export function shape(raw) {
     sdpCandidates: candidates.sort(),
     stats: raw.stats.map(s => `${s.candidateType} ${s.protocol} ${addressClass(s.address)}${s.relayProtocol ? ` relay ${s.relayProtocol}` : ""}`).sort(),
     statsTypes: raw.types,
+    dataChannels: raw.dataChannels,
   };
 }
 
@@ -145,11 +149,11 @@ function counted(list) {
   return [...n].map(([e, k]) => (k > 1 ? `${e} ×${k}` : e)).join(", ");
 }
 /** A compact description of a shape for the log and the case details (classes only). */
-const brief = s => `state ${s.state}; SDP [${counted(s.sdpCandidates)}]; stats [${counted(s.stats)}]`;
+const brief = s => `state ${s.state}; SDP [${counted(s.sdpCandidates)}]; stats [${counted(s.stats)}]; data-channel reports ${s.dataChannels}`;
 
 /** The first difference between two shapes, or null. */
 function diff(a, b) {
-  for (const key of ["state", "sdpCandidates", "stats", "statsTypes"]) {
+  for (const key of ["state", "sdpCandidates", "stats", "statsTypes", "dataChannels"]) {
     if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) {
       return `${key}: ${JSON.stringify(a[key])} vs ${JSON.stringify(b[key])}`;
     }
