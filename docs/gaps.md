@@ -103,8 +103,9 @@ shown it yet. **Inferred** means we worked it out from other results.
 
 ### How deep JavaScript can recurse
 
-- **What differs:** the number of nested function calls a page can make before an error is one or
-  two calls different from Mozilla's build of the same Firefox. Fingerprinting scripts such as
+- **What differs:** the number of nested function calls a page can make before an error is a few
+  calls different from Mozilla's build of the same Firefox, from one more to four fewer depending on
+  the build. Fingerprinting scripts such as
   [CreepJS](https://abrahamjuliot.github.io/creepjs/) and
   [TorZillaPrint](https://arkenfox.github.io/TZP/) read it to tell builds apart. It says nothing about
   your location.
@@ -222,8 +223,8 @@ A difference could hide in any of these. We list them so you know where our test
   built-in PDF viewer's language.
 - **Text the browser writes into pages that no test reads yet.** The tests read form messages and
   widths, image titles, XML and XSLT errors and deprecation reports.
-- **How deep JavaScript can recurse, on other Macs.** On our Mac it is one or two calls off Mozilla's
-  Firefox ([above](#how-deep-javascript-can-recurse)). It depends on how long the browser's program path, your user name and your settings folder are, as
+- **How deep JavaScript can recurse, on other Macs.** On our Mac it is a few calls off Mozilla's
+  Firefox, from one more to four fewer depending on the build ([above](#how-deep-javascript-can-recurse)). It depends on how long the browser's program path, your user name and your settings folder are, as
   in Firefox, so a copy of GeoSpoof Browser renamed or moved reads a little differently, as Firefox
   would. In the Applications folder, "GeoSpoof Browser" is nine letters longer than "Firefox", which
   we work out takes about one call off the count; a user name eight letters longer moves Firefox's

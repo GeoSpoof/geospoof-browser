@@ -2668,7 +2668,10 @@ prompt and preonboarding stay off.
 ## 2027-01-02: Recursion depth's residual moves with the build; CreepJS's and TorZillaPrint's bound is 5 calls
 - **Decision:** `recursion-depth`'s `DEPTH_SLACK` for CreepJS's and TorZillaPrint's counts is 5 calls
   outside stock ESR's range over 3 launches, up from 2 ("E18 and B16 ship as a partial fix",
-  2027-01-01). resolvedOptions stays 5 and both worker counts 2. The surface stays `known-gap`.
+  2027-01-01). resolvedOptions stays 5 and both worker counts 2. The same offset
+  lowers resolvedOptions by about 3 calls too (medians 27,362 against 27,365), which leaves it less
+  margin than before, but its 12-launch range still overlaps stock's (27,362-27,364 against
+  27,363-27,366), so 5 holds; the release build's full suite is its check. The surface stays `known-gap`.
 - **Reason:** the 0.1 beta release build 20270102021727 (full PGO, 2c52d05) failed the 2-call bound on
   a quiet Mac: CreepJS and TorZillaPrint read 3-4 calls fewer than stock in every launch, where the
   2027-01-01 build read 1 more. The patches didn't change between them: no engine or product patch
@@ -2676,8 +2679,11 @@ prompt and preonboarding stay off.
   the content process's arguments and environment take the same bytes (7,123 against stock's 7,121 on
   both days), and stock ESR read the same counts on both days. Padding stock ESR's environment until
   its counts equal ours took one length for all three page counts at once, a stack top 165-215 bytes
-  above ours, and moved neither worker count, so the difference is a fixed number of bytes of the
-  content process's main-thread stack, not larger script frames. Those bytes are most likely the
+  above ours. That fits a fixed number of missing bytes of the content process's main-thread stack,
+  but on its own it would fit uniformly larger script frames too, since both lower every count in
+  proportion. What rules larger frames out is our own worker counts, which didn't move between the
+  two builds (21,671/21,711 against 21,671/21,710): a worker runs the same script frames on its own
+  stack, with no environment on it. So the difference is bytes of the main thread's stack. Those bytes are most likely the
   native frames below the script (the event loop and the path into it), whose size the compiler
   decides, and this build's PGO profile was newly generated (`release.json`: `pgo` full). That is
   inferred, not measured: which profile the 2027-01-01 build used wasn't recorded. So a count 1-4
