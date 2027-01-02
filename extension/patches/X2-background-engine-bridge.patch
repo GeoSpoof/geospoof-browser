@@ -1,14 +1,14 @@
 GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
 GeoSpoof Browser's built-in add-on.
-X2: under __GEOSPOOF_BROWSER__ the background installs no early seeds, worker request filter
-or Accept-Language rewriter, pushes nothing to tabs (there are no content scripts) and
-schedules no injection checks; it calls installEngineBridge() (engine-bridge.ts, an addition)
+X2: under __GEOSPOOF_BROWSER__ the background installs no early seeds, worker request filter,
+XSLT stylesheet filter or Accept-Language rewriter, pushes nothing to tabs (there are no
+content scripts) and schedules no injection checks; it calls installEngineBridge() (engine-bridge.ts, an addition)
 at the top level instead. WebRTC protection, VPN sync, site groups, badges and the popup are
 unchanged.
 Applied by scripts/build-extension.sh (blueprint 4.5).
 
 diff --git a/src/background/index.ts b/src/background/index.ts
-index e2c96233..149668d5 100644
+index 673f9e62..aa433d79 100644
 --- a/src/background/index.ts
 +++ b/src/background/index.ts
 @@ -32,6 +32,8 @@ import { installActivityWatcher } from "./activity-watcher";
@@ -20,7 +20,7 @@ index e2c96233..149668d5 100644
  import {
    PRECISION_ROLLOVER_ALARM,
    advanceHeldBucketToClock,
-@@ -276,21 +278,29 @@ async function initialize(): Promise<void> {
+@@ -277,22 +279,30 @@ async function initialize(): Promise<void> {
    // navigation, even when nothing has changed this session (registrations may
    // not survive a browser restart, and an extension update clears them). Seeds
    // that already match are left in place.
@@ -38,10 +38,12 @@ index e2c96233..149668d5 100644
    // itself is unconditional on Firefox.
 -  updateWorkerFilterSettings(settings);
 -  await installWorkerRequestFilter();
+-  installXsltRequestFilter();
 -  logger.debug(`[init] worker-request-filter support: ${isWorkerFilterSupported() ? "yes" : "no"}`);
 +  if (!__GEOSPOOF_BROWSER__) {
 +    updateWorkerFilterSettings(settings);
 +    await installWorkerRequestFilter();
++    installXsltRequestFilter();
 +    logger.debug(
 +      `[init] worker-request-filter support: ${isWorkerFilterSupported() ? "yes" : "no"}`
 +    );
@@ -55,7 +57,7 @@ index e2c96233..149668d5 100644
  
    if (settings.webrtcProtection) {
      try {
-@@ -301,7 +311,11 @@ async function initialize(): Promise<void> {
+@@ -303,7 +313,11 @@ async function initialize(): Promise<void> {
    }
  
    // A site location is something to deliver even when no main location is set.
@@ -68,13 +70,18 @@ index e2c96233..149668d5 100644
      await broadcastSettingsToTabs(settings);
    }
  
-@@ -399,13 +413,20 @@ installDebuggerWatchers();
+@@ -401,16 +415,24 @@ installDebuggerWatchers();
  // `[worker-filter] attach filter` ever logs). The function is idempotent, so
  // the initialize() call is a harmless no-op after this. Fire-and-forget — the
  // listeners register synchronously inside before any await.
 -void installWorkerRequestFilter();
 +// GeoSpoof Browser change (X2): not in GeoSpoof Browser, whose engine covers workers.
 +if (!__GEOSPOOF_BROWSER__) void installWorkerRequestFilter();
+ // Stylesheets the browser fetches itself (xslt-request-filter.ts), for the
+ // same reason.
+-installXsltRequestFilter();
++// GeoSpoof Browser change (X2): not in GeoSpoof Browser, whose engine gives XSLT the spoofed time.
++if (!__GEOSPOOF_BROWSER__) installXsltRequestFilter();
  
  // Same reasoning as the worker filter above: register the blocking
  // Accept-Language listener at top level so it survives an idle respawn of the
@@ -91,7 +98,7 @@ index e2c96233..149668d5 100644
  
  // Safari 18+ injects the page engine only through the static manifest. Remove
  // the persisted dynamic registration left by the previous compatibility path
-@@ -630,7 +651,8 @@ browser.alarms.onAlarm.addListener((alarm: Alarms.Alarm) => {
+@@ -635,7 +657,8 @@ browser.alarms.onAlarm.addListener((alarm: Alarms.Alarm) => {
    void onAlarm(alarm);
  });
  
@@ -101,7 +108,7 @@ index e2c96233..149668d5 100644
    browser.tabs.onCreated.addListener((tab: Tabs.Tab) => {
      // Session restore fires onCreated for EVERY restored tab, including the
      // discarded (unloaded) ones that populate tab groups. Those have no document
-@@ -701,7 +723,8 @@ if (browser.tabs && browser.tabs.onUpdated) {
+@@ -706,7 +729,8 @@ if (browser.tabs && browser.tabs.onUpdated) {
          const reconcileEngineLevel = __CHROMIUM__ ? claimTab(tabId) : null;
          void (async () => {
            const settings = await loadSettings();
@@ -111,7 +118,7 @@ index e2c96233..149668d5 100644
  
            // Badge + title (names a site location when the new route has one).
            applyTabIndicator(tabId, settings, tab.url || (await tabPageUrl(tab)));
-@@ -740,7 +763,8 @@ if (browser.tabs && browser.tabs.onUpdated) {
+@@ -745,7 +769,8 @@ if (browser.tabs && browser.tabs.onUpdated) {
            // tab (master off, restricted, or out of scope), so skip scheduling
            // injection checks — this also avoids the alarm path overwriting the
            // out-of-scope/master-off badge with the active state.
