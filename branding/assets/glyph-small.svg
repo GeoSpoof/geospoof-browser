@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>GeoSpoof Browser glyph, 16 px grid</title>
+  <!-- Traces source/glyph-small.svg, for Firefox's default16 and default32 window icons; compared with branding/assets/icon-1024.png scaled to 16 px (sips), the source of default16.png today, full, 16 px grid frame; drawn from source/glyph-small.svg by tools/build.mjs. -->
+  <path fill="#81C784" fill-rule="evenodd" d="M8 0C11.28 0 14 2.68 14 5.69C14 7.56 13.22 9 10.49 12.41C8.27 15.3 8.15 15.97 8 16C7.89 15.98 7.79 15.58 6.75 14.09L6.75 0.13C7.15 0.05 7.57 0 8 0ZM8 2.75C8.22 2.86 8.77 3.6 10.79 3.91Q11 3.94 11 4.12L11 5.5C11 6.51 11 8.34 8 10C7.51 9.73 7.09 9.45 6.75 9.17L6.75 3.51C7.55 3.19 7.85 2.82 8 2.75Z"/>
+  <path fill="#4CAF50" fill-rule="evenodd" d="M8 0C4.72 0 2 2.68 2 5.69C2 7.56 2.78 9 5.51 12.41C7.73 15.3 7.85 15.97 8 16L8 0ZM8 2.75C7.78 2.86 7.23 3.6 5.21 3.91Q5 3.94 5 4.12L5 5.5C5 6.51 5 8.34 8 10L8 2.75Z"/>
+</svg>
