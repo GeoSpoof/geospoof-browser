@@ -2752,3 +2752,23 @@ prompt and preonboarding stay off.
   Mozilla's style; written shorter, it would read worse for about 15 lines.
 - **Evidence:** counted 2027-01-02 from the exported `patches/engine/` (blueprint 4.4): 2,080 lines
   of code, 2,014 before, E19 12 (104 of test) and E20 54 (70 of test); the largest patch is still E7, 352.
+## 2027-01-02: The browser's own pages show the bare pin as their tab icon
+- **Decision:** `default16.png` and `default32.png` (`chrome://branding/content/icon16.png` and
+  `icon32.png`) are the bare two-tone pin, rasterized by `sips` from `branding/assets/glyph-small.svg`,
+  the brand's pin drawn on a 16 px grid, instead of the app icon on its dark tile scaled down. The
+  other images `branding/generate.sh` writes, the app icon (`Assets.car`, `firefox.icns`) and the
+  Dock, window, DMG and document icons don't change. Amends "The icon is a two-tone green pin on
+  dark" above for those two images only.
+- **Reason:** the maintainer, 2027-01-02: the scaled-down tile in the new tab's tab showed thin light
+  slices along its top and bottom (the icon's glass edge) in the dark tab strip. Firefox's own
+  `icon16.png` and `icon32.png` are its bare logo, and the brand guide assigns the small glyph to
+  16-32 px uses. On macOS the two files are used only inside the browser: the tab icon of
+  `about:newtab`, `about:home`, `about:welcome` and the `about:` pages that link `icon32.png`, the
+  address bar's icon on the browser's own pages, a few menu and dialog icons. A change that left
+  them alone would have needed a product patch to point the tab at a new image.
+- **Evidence:** measured 2027-01-02 on a copy of the 2027-01-02 development build with the two
+  generated images in place: the new tab and welcome tabs show the pin with no tile in dark and
+  light; `stock-parity` passed with 161 fields equal to stock ESR, the two images still 16x16 and
+  32x32. Inferred: a page can load both images but not read their pixels, since they are
+  cross-origin to it and taint a canvas, so only their sizes are page-visible, and those are
+  official Firefox's (the pixels already differed from stock ESR's before this change).

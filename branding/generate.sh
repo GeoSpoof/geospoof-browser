@@ -3,9 +3,10 @@
 # branding/assets/. scripts/prepare-tree.sh runs it and commits the output.
 # AppIcon.icon is the source (Apple's Icon Composer). icon-1024.png is its iOS Default rendition
 # (the green pin on Apple's dark fill, which the icon uses in light and dark mode), for the places
-# that need a flat picture. Both are copies from GeoSpoof's brand masters (not published), which
-# hold the icons of all GeoSpoof products; change the icon there and copy both again, never edit
-# them here (docs/decisions.md).
+# that need a flat picture. glyph-small.svg is the bare pin drawn on a 16 px grid, for the 16 and
+# 32 px images (the tab icon of the browser's own pages). All three are copies from GeoSpoof's brand
+# masters (not published), which hold the icons of all GeoSpoof products; change the icon there and
+# copy them again, never edit them here (docs/decisions.md).
 #   branding/generate.sh <tree>
 #
 # Starts from Mozilla's browser/branding/unofficial and replaces every displayed name, every macOS
@@ -24,6 +25,8 @@ official="$tree/browser/branding/official"
 product="$GSB_REPO/config/product.toml"
 icon="$GSB_REPO/branding/assets/icon-1024.png"
 [ -f "$icon" ] || die "branding: $icon missing"
+glyph_small="$GSB_REPO/branding/assets/glyph-small.svg"
+[ -f "$glyph_small" ] || die "branding: $glyph_small missing"
 layered="$GSB_REPO/branding/assets/AppIcon.icon"
 [ -f "$layered/icon.json" ] || die "branding: $layered missing"
 
@@ -108,23 +111,31 @@ for svg in about-wordmark.svg firefox-wordmark.svg; do
 </svg>
 EOF
 done
-# PNG icons from the 1024 px source, each at official's width and height: the icon scaled to the
-# shorter side and centred on a transparent canvas where official's image isn't square.
-png() { # png <official png> <dest>
+# PNG icons, each at official's width and height: the source scaled to the shorter side and centred
+# on a transparent canvas where official's image isn't square. The source is the 1024 px icon, or
+# the small glyph SVG, which sips rasterizes at the size asked for.
+png() { # png <official png> <dest> [source]
   [ -f "$1" ] || die "branding: $1 missing"
   read -r w h <<<"$(sips -g pixelWidth -g pixelHeight "$1" | awk '/pixelWidth/ {w=$2} /pixelHeight/ {h=$2} END {print w, h}')"
   side=$((w < h ? w : h))
-  logged sips -z "$side" "$side" "$icon" --out "$2" || die "branding: sips failed for $2"
+  logged sips -s format png -z "$side" "$side" "${3:-$icon}" --out "$2" || die "branding: sips failed for $2"
   if [ "$w" != "$h" ]; then
     logged sips --padToHeightWidth "$h" "$w" "$2" --out "$2" || die "branding: sips couldn't pad $2"
   fi
+  read -r ow oh <<<"$(sips -g pixelWidth -g pixelHeight "$2" | awk '/pixelWidth/ {w=$2} /pixelHeight/ {h=$2} END {print w, h}')"
+  [ "$ow" = "$w" ] && [ "$oh" = "$h" ] || die "branding: $2 is ${ow}x$oh, not official's ${w}x$h"
 }
 # Official has no default22/24/256.png (unofficial does, for Linux and Windows); those take
-# unofficial's sizes.
+# unofficial's sizes. default16 and default32 are chrome://branding/content/icon16.png and
+# icon32.png on macOS, the tab icon of the new tab, welcome and about: pages and the address bar's
+# icon on them: those get the bare pin, not the whole app icon on its tile.
 for size in 16 22 24 32 48 64 128 256; do
   src="$official/default$size.png"
   [ -f "$src" ] || src="$tree/browser/branding/unofficial/default$size.png"
-  png "$src" "$out/default$size.png"
+  case $size in
+    16|32) png "$src" "$out/default$size.png" "$glyph_small" ;;
+    *) png "$src" "$out/default$size.png" ;;
+  esac
 done
 for f in about.png about-logo.png about-logo@2x.png about-logo-private.png about-logo-private@2x.png; do
   png "$official/content/$f" "$out/content/$f"
