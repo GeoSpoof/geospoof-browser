@@ -6,8 +6,9 @@
 /**
  * GeoSpoof Browser's own screens (docs/decisions.md, "The new tab shows where websites see
  * you"). Parent process only. At profile-after-change: starts GeoSpoofDisplay.sys.mjs, which
- * publishes what the screens show, and registers the GeoSpoofNewTab actor, which draws the new
- * tab's place card on about:home and about:newtab. They don't depend on the look
+ * publishes what the screens show, registers the GeoSpoofNewTab actor, which draws the new
+ * tab's place card on about:home and about:newtab, and starts GeoSpoofToolbar.sys.mjs, which
+ * labels the GeoSpoof toolbar button with the city and its local time. They don't depend on the look
  * (geospoof.look.enabled): their files are in their own package, chrome://geospoof-ui/, which
  * jar.mn registers without contentaccessible, so a web page can't load them.
  */
@@ -15,6 +16,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   GeoSpoofDisplay: "resource:///modules/geospoof/GeoSpoofDisplay.sys.mjs",
+  GeoSpoofToolbar: "resource:///modules/geospoof/GeoSpoofToolbar.sys.mjs",
 });
 
 export const NEWTAB_ACTOR = "GeoSpoofNewTab";
@@ -35,6 +37,7 @@ export function startup() {
     messageManagerGroups: ["browsers"],
   });
   lazy.GeoSpoofDisplay.startup();
+  lazy.GeoSpoofToolbar.startup();
 }
 
 /** XPCOM entry point: components.conf registers this for profile-after-change. */

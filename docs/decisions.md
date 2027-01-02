@@ -2505,3 +2505,30 @@ prompt and preonboarding stay off.
   VoiceOver speaks), the real macOS Increase Contrast setting, Windows High Contrast, and the
   GeoSpoof popup's own content. Multiselected tabs keep WaveFox's 1px accent line in every mode;
   Firefox outlines them in the focus colour.
+## 2026-12-31: The toolbar button shows the city and its local time
+- **Decision:** while the GeoSpoof add-on's button (`browser_geospoof_com-browser-action`) is in a
+  toolbar (the nav bar, tab strip, bookmarks toolbar or menu bar), it keeps its pin and shows the
+  city websites see and its local time, "Paris 9:42 PM" (13 px, the city in medium weight capped at
+  12em with an ellipsis, the time in tabular figures). It follows the selected tab through
+  `GeoSpoofEngine.displayFor()`: a site location shows that site's place ("Tokyo"), protection off
+  shows a grey pin and "Off", and a site out of scope shows "Off" too. Before a place is chosen, or
+  with a policy without `display`, the button is unchanged. While the label shows, the badge is
+  hidden (the words carry the state) and the tooltip is ours ("GeoSpoof: Paris, France", "…, synced
+  with your VPN", "GeoSpoof: Tokyo, Japan on example.com", "GeoSpoof: Off on example.com"); a
+  MutationObserver puts it back when the add-on writes its title and restores the add-on's latest
+  title when the label goes away. In the extensions panel or the overflow menu the button is
+  unchanged. `GeoSpoofToolbar.sys.mjs` draws it; `chrome://geospoof-ui/content/toolbar.css` styles
+  it; the strings are in `browser/geospoof.ftl`.
+- **Reason:** the maintainer picked it in the branding pass (2026-12-31), having asked for the
+  current location and time zone in the toolbar. The label is a span inside the button's badge
+  stack, after the icon, so Firefox's own hover, pressed and focus shapes cover pin and words as
+  one button, and no patch is needed. The stack keeps its padding and the label is no taller than
+  the 16 px icon, so the toolbar keeps its height and the address bar gives up the width. Like the
+  new tab, it shows only what the policy says, never Core Location or the network.
+- **Evidence:** measured 2026-12-31 on a build of this change: `browser_geospoof_toolbar.js` passed
+  29 of 29 headless (each state's label and tooltip, following the selected tab, the grey pin, the
+  badge hidden only beside the label, no label in the extensions panel, the time ticking, and the
+  nav bar 40 px and the page 1366x683 with no label, "Paris" and a 40-character city); on the
+  build before it, all 8 of its tasks timed out waiting for the label. The look-size leak test
+  passed 12 of 12: on a first launch the page got inner 1280x956, outer 1280x1040 with and
+  without the label ("Paris7:15 AM" as text), equal to stock ESR 153.9.0.
