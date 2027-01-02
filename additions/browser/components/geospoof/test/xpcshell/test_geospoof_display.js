@@ -230,6 +230,35 @@ add_task(function test_new_tab_model() {
   });
 });
 
+// A search result's two lines on the welcome page: the city, then the rest of the name.
+add_task(function test_result_parts() {
+  Assert.deepEqual(Display.resultParts({ name: "Lisbon, Lisboa, Portugal" }), {
+    city: "Lisbon",
+    detail: "Lisboa, Portugal",
+  });
+  Assert.deepEqual(
+    Display.resultParts({ name: "Lisboa, Portugal", city: "Lisbon", country: "Portugal" }),
+    { city: "Lisbon", detail: "Lisboa, Portugal" },
+    "the city comes from result.city when it is set"
+  );
+  Assert.deepEqual(
+    Display.resultParts({ name: "Lisbon, Portugal", city: "Lisbon", country: "Portugal" }),
+    { city: "Lisbon", detail: "Portugal" },
+    "the city isn't repeated in the detail"
+  );
+  Assert.deepEqual(
+    Display.resultParts({ name: "Monaco", city: "Monaco", country: "Monaco" }),
+    { city: "Monaco", detail: "" },
+    "a city-state has no detail"
+  );
+  Assert.deepEqual(
+    Display.resultParts({ name: "Lisbon", city: "", country: "Portugal" }),
+    { city: "Lisbon", detail: "Portugal" },
+    "the country fills an empty detail"
+  );
+  Assert.deepEqual(Display.resultParts(null), { city: "", detail: "" }, "nothing: empty");
+});
+
 // ─── GeoSpoofCommands ───
 
 add_task(async function test_commands_unknown_type_rejects() {

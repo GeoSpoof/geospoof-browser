@@ -6,6 +6,7 @@
 # The GeoSpoof engine module (docs/blueprint.md 4.2). GeoSpoofResolver.sys.mjs is a build
 # output of scripts/build-extension.sh, copied here before the build; it is never committed.
 EXTRA_JS_MODULES.geospoof += [
+    "AboutGeoSpoofWelcome.sys.mjs",
     "FirefoxLocales.sys.mjs",
     "GeolocationTiming.sys.mjs",
     "GeoSpoofCommands.sys.mjs",
@@ -26,8 +27,8 @@ EXTRA_JS_MODULES.geospoof.actors += [
 
 XPCOM_MANIFESTS += ["components.conf"]
 # The look's stylesheets and icons, chrome://geospoof-look/content/ (GeoSpoofLook.sys.mjs), and
-# the new tab card's and the toolbar label's stylesheets and the pin, chrome://geospoof-ui/content/
-# (GeoSpoofUI.sys.mjs).
+# the new tab card's and the toolbar label's stylesheets, the pin and the welcome page,
+# chrome://geospoof-ui/content/ (GeoSpoofUI.sys.mjs, AboutGeoSpoofWelcome.sys.mjs).
 JAR_MANIFESTS += ["jar.mn"]
 
 XPCSHELL_TESTS_MANIFESTS += ["test/xpcshell/xpcshell.toml"]

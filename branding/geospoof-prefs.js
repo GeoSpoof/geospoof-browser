@@ -134,3 +134,10 @@ pref("app.update.url.details", "https://geospoof.com/browser");
 // both go to GeoSpoof's help (docs/mozilla-services.md, "Help links"). Neither is page-visible.
 pref("app.support.baseURL", "https://geospoof.com/support/browser/");
 pref("app.feedback.baseURL", "https://geospoof.com/support/browser/");
+// The first page of a new profile: about:geospoof-welcome, GeoSpoof Browser's own page for picking
+// where websites see you (docs/decisions.md, "A welcome page on first launch"). Firefox opens
+// startup.homepage_welcome_url once, for a new profile only, and alone, because
+// browser.startup.firstrunSkipsHomepage is true (BrowserContentHandler.sys.mjs). Unofficial
+// branding leaves it empty; official Firefox uses about:welcome, which is off here
+// (browser.aboutwelcome.enabled above). Not page-visible: a page can't load the welcome page.
+pref("startup.homepage_welcome_url", "about:geospoof-welcome");

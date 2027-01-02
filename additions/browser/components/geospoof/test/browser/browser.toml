@@ -26,3 +26,5 @@ support-files = [
 ["browser_geospoof_sync.js"]
 
 ["browser_geospoof_toolbar.js"]
+
+["browser_geospoof_welcome.js"]

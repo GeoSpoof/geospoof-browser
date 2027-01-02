@@ -255,11 +255,16 @@ export async function run(ctx) {
   const lookKeys = keys.filter(k => k.startsWith("parity.pageStrings.chrome/geospoof-look/"));
   check("A page can't load the look's stylesheet (chrome://geospoof-look/): fetch(), an image and a stylesheet fail as in stock ESR", lookKeys.length === 3 && lookKeys.every(k => stock[k] === ours[k] && !/loaded|status/.test(ours[k])),
     lookKeys.map(k => `${k.split(".").pop()}: stock ${stock[k]}, ours ${ours[k]}`).join("; ") || "not read");
-  // The new tab's pin and stylesheet (GeoSpoofUI.sys.mjs): the same, for chrome://geospoof-ui/,
-  // which stock ESR doesn't have either. Two files, three loads each.
+  // The new tab's pin and stylesheet (GeoSpoofUI.sys.mjs) and the welcome page's file: the same,
+  // for chrome://geospoof-ui/, which stock ESR doesn't have either. Three files, three loads each.
   const uiKeys = keys.filter(k => k.startsWith("parity.pageStrings.chrome/geospoof-ui/"));
-  check("A page can't load the new tab's files (chrome://geospoof-ui/): fetch(), an image and a stylesheet fail as in stock ESR", uiKeys.length === 6 && uiKeys.every(k => stock[k] === ours[k] && !/loaded|status/.test(ours[k])),
+  check("A page can't load the new tab's or the welcome page's files (chrome://geospoof-ui/): fetch(), an image and a stylesheet fail as in stock ESR", uiKeys.length === 9 && uiKeys.every(k => stock[k] === ours[k] && !/loaded|status/.test(ours[k])),
     uiKeys.map(k => `${k.replace("parity.pageStrings.chrome/geospoof-ui/content/", "")}: stock ${stock[k]}, ours ${ours[k]}`).join("; ") || "not read");
+  // The welcome page, about:geospoof-welcome (AboutGeoSpoofWelcome.sys.mjs): a page can't load
+  // it, exactly as in stock ESR, which has no such page.
+  const welcomeKeys = keys.filter(k => k.startsWith("parity.pageStrings.about:geospoof-welcome."));
+  check("A page can't load the welcome page (about:geospoof-welcome): fetch(), an image and a stylesheet fail as in stock ESR", welcomeKeys.length === 3 && welcomeKeys.every(k => stock[k] === ours[k] && !/loaded|status/.test(ours[k])),
+    welcomeKeys.map(k => `${k.split(".").pop()}: stock ${stock[k]}, ours ${ours[k]}`).join("; ") || "not read");
   check("GeoSpoof off: probe output equals stock ESR 153.9.0", diffs.length === 0, diffs.length ? `${diffs.length} of ${keys.length} fields differ: ${diffs.slice(0, 6).map(describe).join("; ")}` : `${keys.length} fields equal`);
     const webauthnEqual = JSON.stringify(webauthnStock) === JSON.stringify(webauthnOurs);
   surfaces["webauthn-platform-authenticator"] = {

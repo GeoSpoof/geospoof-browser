@@ -7,12 +7,16 @@
 // (docs/decisions.md, "The browser's buttons change settings through the add-on's own
 // messages"): GeoSpoofCommands.send() reaches the real add-on's background, which runs the
 // popup's message and sends the engine its new policy. With the background asleep, send() wakes
-// it first.
+// it first. completeOnboarding, which the welcome page sends, is read back from the add-on's
+// storage.
 const Engine = ChromeUtils.importESModule("resource:///modules/geospoof/GeoSpoofEngine.sys.mjs");
 const { GeoSpoofCommands } = ChromeUtils.importESModule(
   "resource:///modules/geospoof/GeoSpoofCommands.sys.mjs"
 );
 const ADDON = "browser@geospoof.com";
+const { ExtensionStorageIDB } = ChromeUtils.importESModule(
+  "resource://gre/modules/ExtensionStorageIDB.sys.mjs"
+);
 
 async function setProtection(enabled) {
   await GeoSpoofCommands.send("setProtection", { enabled });
@@ -34,4 +38,26 @@ add_task(async function set_protection_wakes_the_background() {
   info(`background state after terminating: ${extension.backgroundState}`);
   await setProtection(true);
   await setProtection(false);
+});
+
+/** The add-on's stored settings (browser.storage.local's "settings"). */
+async function storedSettings() {
+  const extension = WebExtensionPolicy.getByID(ADDON).extension;
+  const db = await ExtensionStorageIDB.open(ExtensionStorageIDB.getStoragePrincipal(extension));
+  const { settings } = await db.get(["settings"]);
+  return settings;
+}
+
+add_task(async function complete_onboarding_through_the_addon() {
+  isnot(
+    (await storedSettings())?.onboardingCompleted,
+    true,
+    "onboarding isn't completed before the command"
+  );
+  Assert.deepEqual(
+    await GeoSpoofCommands.send("completeOnboarding", {}),
+    { success: true },
+    "the add-on answers COMPLETE_ONBOARDING's value"
+  );
+  is((await storedSettings())?.onboardingCompleted, true, "the add-on stored onboardingCompleted");
 });
