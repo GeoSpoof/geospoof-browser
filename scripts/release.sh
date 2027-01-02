@@ -226,22 +226,11 @@ logged "$signmar" -d "sql:$mar_dir/primary" -n "$mar_nick" -s "$work/unsigned.ma
 logged "$signmar" -D "$GSB_TREE/toolkit/mozapps/update/updater/release_primary.der" -v "$out/$mar_name" ||
   die "release: the signed MAR doesn't verify against the certificate built into the updater"
 logged "$mar_tool" -T "$out/$mar_name" || die "release: mar -T can't read the MAR"
-# --- The DMG, signed and notarized. Mozilla's layout (python/mozbuild/mozpack/dmg.py: the app, a
-# " " link to /Applications, the branding's .DS_Store, background and volume icon, the custom-icon
-# flag, Mozilla's permissions), but made with `hdiutil create -srcfolder`: dmg.py's macOS path
-# (`hdiutil makehybrid`) gives every file a Finder-info record, which `codesign --verify --strict`
-# rejects as detritus in the app in the DMG and in any copy of it (measured 2026-12-29).
+# --- The DMG, signed and notarized. scripts/make-dmg.sh makes it in Mozilla's layout with our
+# window (the app, an Applications link, the branding's .DS_Store, background and volume icon).
 dmg_name="$file_label-macOS-arm64.dmg"
 say "release: packaging, signing and notarizing the DMG"
-stage="$work/dmg"
-brand="$GSB_TREE/browser/branding/geospoof"
-mkdir -p "$stage/.background"
-logged ditto "$app" "$stage/$display_name.app" || die "release: couldn't stage the app for the DMG"
-cp "$brand/dsstore" "$stage/.DS_Store" && cp "$brand/background.png" "$stage/.background/background.png" &&
-  cp "$brand/disk.icns" "$stage/.VolumeIcon.icns" && ln -s /Applications "$stage/ " || die "release: couldn't stage the DMG's layout"
-logged chmod -R a+rX,a-st,u+w,go-w "$stage" || die "release: chmod of the DMG's contents failed"
-logged SetFile -a C "$stage" || die "release: SetFile couldn't set the volume's custom-icon flag"
-logged hdiutil create -volname "$display_name" -srcfolder "$stage" -fs HFS+ -format UDBZ -ov "$out/$dmg_name" || die "release: hdiutil create failed"
+logged "$GSB_REPO/scripts/make-dmg.sh" "$app" "$out/$dmg_name" || die "release: scripts/make-dmg.sh failed (log $GSB_LOG)"
 logged codesign --force --timestamp --sign "$identity" "$out/$dmg_name" || die "release: signing the DMG failed"
 dmg_notarization=$(notarize "$out/$dmg_name") || exit 1
 logged xcrun stapler staple "$out/$dmg_name" || die "release: stapling the DMG failed"

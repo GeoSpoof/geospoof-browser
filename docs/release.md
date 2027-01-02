@@ -23,11 +23,18 @@ From a clean commit, in the background (log in `$GSB_WORK/logs/release-<time>.lo
    `codesign --verify --deep --strict`; notarized with `asc notarization submit --wait` and stapled.
 4. The complete update: `tools/update-packaging/make_full_update.sh` on the stapled app, signed with
    the primary MAR key (`signmar`), verified against the certificate built into the updater (B4).
-5. The DMG in Mozilla's layout (the app, a link to /Applications, the branding's `.DS_Store`,
-   background and volume icon), made with `hdiutil create -srcfolder -fs HFS+` because Mozilla's
+5. The DMG, made by `scripts/make-dmg.sh` in Mozilla's layout (the app, an `Applications` link to
+   /Applications, the branding's `.DS_Store`, background and volume icon, from `branding/assets/`),
+   with `hdiutil create -srcfolder -fs HFS+` because Mozilla's
    macOS path (`hdiutil makehybrid`) gives every file Finder info that `codesign --verify --strict`
    rejects in any copy of the app; signed, notarized and stapled; Gatekeeper (`spctl`) must accept the app, the DMG and the app inside the DMG as
    "Notarized Developer ID"; `stapler validate` on both; `syspolicy_check distribution`.
+   `make-dmg.sh` then attaches the image read-write (`-nobrowse`) to set the volume's custom-icon
+   flag, and converts it to UDBZ. On 2027-01-01 that path kept a signed app valid: the app from the
+   build's DMG, signed ad hoc with `mach macos-sign -e developer -c release`, passed
+   `codesign --verify --deep --strict` before `make-dmg.sh` and inside its DMG, with no Finder info
+   on any file. The Developer ID signature, notarization and Gatekeeper on that DMG are first
+   proven by the next `release.sh` run, whose checks above fail closed.
 6. `release.json` (versions, build id, commit, hashes, notarization ids), `SHA256SUMS`, the update
    feed (`scripts/update-feed.sh`, earlier builds from `config/releases.json`), the source archive
    (`scripts/source-tarball.sh`), `publish-steps.md` (`scripts/publish-steps.sh`), and
