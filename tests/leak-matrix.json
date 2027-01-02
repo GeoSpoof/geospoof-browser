@@ -498,6 +498,21 @@
       "evidence": "measured by restricted-pages on the development build with X6 and E19-E20 (branded, from this branch), 2027-01-02 15:03Z, 15/15 cases: a PDF's OpenAction script on a.test read Asia/Tokyo -540 -540 ja-JP, as the viewer's page does. Before, on the approved 0.1 beta build 20270102045731 (copied from its DMG), 2027-01-02 14:08Z, 3/15 cases: America/New_York 300 240 en-US (real): pdf.js's scripting sandbox has a null principal and didn't take the tab's overrides",
       "test": "restricted-pages",
       "fixedBy": "engine patch E19"
+    },
+    {
+      "id": "webrtc-parity",
+      "surface": "What a page reads from WebRTC without a proxy (an RTCPeerConnection gathering with a public STUN server: the local description's candidates and lines, getStats()'s local-candidate reports), with WebRTC Protection on and off, against stock Firefox ESR with default prefs",
+      "expected": "spoofed",
+      "evidence": "measured by webrtc-parity on the development build with X8 (branded, from this branch, extension dc637cf0), 2027-01-02 16:50Z and 16:51Z, 11/11 cases each: without a proxy, the local description (30 candidates: .local host candidates over UDP and TCP, public IPv4 and IPv6 server-reflexive ones) and getStats()'s 30 local candidates equal stock ESR 153.9.0's with default prefs, with the switch on and off; a new profile has the switch on, and it changes only proxy_only_if_behind_proxy, on the default branch. Stock ESR with that pref equals stock without it. Before, on the development build from main (68d755ae, the switch calling disable_non_proxied_udp), 16:32Z, with an earlier revision of this test, 7/11: the switch was off in a new profile, set no_host, default_address_only and proxy_only_if_behind_proxy as user values, and on, the description had only the 10 server-reflexive candidates and no .local host lines (with no_host, getStats() lists the raw LAN addresses instead of .local names: measured on stock ESR with the same prefs, 2027-01-02)",
+      "test": "webrtc-parity",
+      "fixedBy": "extension patch X8 and the engine module's webrtcProtection"
+    },
+    {
+      "id": "webrtc-proxied",
+      "surface": "What a page loaded through a proxy reads from WebRTC (the same gather): with WebRTC Protection on, no IP address, as stock Firefox ESR with media.peerconnection.ice.proxy_only_if_behind_proxy; off, as stock ESR with default prefs",
+      "expected": "known-gap",
+      "evidence": "measured by webrtc-parity on the development build with X8 (branded, from this branch), 2027-01-02 17:05Z, 10/11 cases: a page on c.test sent to a local HTTP proxy by a PAC file (the proxy forwarded its requests), with the switch on, gathers nothing and sees no IP address (gathering state new, no candidate in the description or getStats()), as stock ESR with proxy_only_if_behind_proxy, but its getStats() lists a data-channel report that stock ESR's doesn't (dataChannels 1 vs 0). Repeated at 16:59Z, 17:00Z and 17:01Z with the count logged and not compared: GeoSpoof Browser listed it in 3 of 3 reads and stock ESR with the pref in 0 of 3, so it is a steady difference, not noise; it was there before X8 too (16:32Z, the build from main). Switch off, the page equals stock ESR with default prefs, which shows it the public IPv4 and IPv6 addresses. The 16:50Z and 16:51Z runs (11/11) left the data-channel report out of the comparison on the belief that stock ESR varied, which these reads disproved",
+      "test": "webrtc-parity"
     }
   ]
 }

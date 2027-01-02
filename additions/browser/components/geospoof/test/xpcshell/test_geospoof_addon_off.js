@@ -43,7 +43,11 @@ function policy(revision) {
       },
       sites: {},
     },
+    webrtcProtection: true,
   };
+}
+function webrtcProxyPref() {
+  return Services.prefs.getDefaultBranch("").getBoolPref(Engine.WEBRTC_PROXY_PREF);
 }
 function loadAddon() {
   return ExtensionTestUtils.loadExtension({
@@ -58,6 +62,7 @@ async function assertCleared(label) {
   );
   Assert.equal(Engine.getState().policyRevision, null, `${label}: no policy in memory`);
   Assert.equal(Engine.resolve("https://b.test/"), null, `${label}: no identity`);
+  Assert.equal(webrtcProxyPref(), false, `${label}: WebRTC Protection's pref back to Firefox's default`);
 }
 add_setup(async function () {
   await AddonTestUtils.promiseStartupManager();
@@ -70,6 +75,7 @@ add_task(async function test_disable_clears_and_enable_accepts() {
   await Engine.setPolicy(policy(1), ADDON);
   Assert.ok(await IOUtils.exists(policyPath()), "policy saved");
   Assert.equal(Engine.resolve("https://b.test/").timezone, "Asia/Tokyo");
+  Assert.equal(webrtcProxyPref(), true, "WebRTC Protection's pref on");
   await ext.addon.disable();
   await assertCleared("disabled");
   await Assert.rejects(

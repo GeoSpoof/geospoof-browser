@@ -408,6 +408,7 @@ Patches (to existing extension files; kept to these, each with a header saying w
 | X5  | `src/shared/types/settings.ts` | Under `__GEOSPOOF_BROWSER__`: "Preserve location prompts" is on by default |
 | X6  | `src/background/restricted-url.ts`, `src/shared/utils/scope.ts`, `src/popup/settings.ts`, `src/popup/active-tab.ts` | Under `__GEOSPOOF_BROWSER__`: only the browser's own pages are restricted (`about:`, extension pages, `chrome:`, `resource:`, `view-source:`); the hosts extensions can't script, `file:`, `data:` and `blob:` pages are covered; reader view is judged by its page; the popup never shows "Extensions cannot run on this page". `docs/decisions.md`, 2027-01-02, "Every page a website's content runs in follows GeoSpoof (X6)" |
 | X7  | `src/popup/ui.ts`, `src/popup/site-locations.ts`, `src/popup/this-site-card.ts` | Under `__GEOSPOOF_BROWSER__`: no "Overridden APIs" list in Details, and no "Reload affected pages" announcement |
+| X8  | `src/background/webrtc.ts`, `src/shared/types/settings.ts` | Under `__GEOSPOOF_BROWSER__`: WebRTC Protection is on by default, and the switch sets no `webRTCIPHandlingPolicy` (it clears one an earlier build set); the engine module turns on `media.peerconnection.ice.proxy_only_if_behind_proxy` alone from the policy's `webrtcProtection`. `docs/decisions.md`, 2027-01-02, "WebRTC Protection sends WebRTC through the proxy a page was loaded through, and is on by default (X8)" |
 
 The implementer checks whether the Pro activation responder in `src/content/` is used on Firefox
 builds. If it is, X1 keeps `content/content.js` with `matches` limited to the activation pages
@@ -743,7 +744,7 @@ Starting statuses (from the spike and the timing test; ESR-specific rows are con
 | Prompt-free geolocation                                         | Firefox's prompt (interim)                     | E14 (spoofed, measured by `geo-prompt`) |
 | `validationMessage` and other browser strings                   | English (measured)                             | E8                             |
 | `toString`, stack depth, call timing                            | native (measured with the spike's add-on)      | —                              |
-| IP address, WebRTC                                              | the extension's WebRTC setting; IP needs a VPN | not this product's engine work |
+| IP address, WebRTC                                              | WebRTC Protection: `proxy_only_if_behind_proxy` only (X8, measured by `webrtc-parity`); IP needs a VPN | not this product's engine work |
 
 ## 9. Release process
 

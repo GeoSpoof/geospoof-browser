@@ -1,0 +1,49 @@
+GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
+GeoSpoof Browser's built-in add-on.
+X8: under __GEOSPOOF_BROWSER__ WebRTC Protection is on by default, and the switch no longer sets
+Firefox's webRTCIPHandlingPolicy (disable_non_proxied_udp, which also sets no_host and
+default_address_only). The engine module turns on media.peerconnection.ice.proxy_only_if_behind_proxy
+alone from the policy (engine-bridge.ts sends webrtcProtection); setWebRTCProtection clears any
+policy an earlier build set. docs/decisions.md, 2027-01-02, "WebRTC Protection sends WebRTC
+through the proxy a page was loaded through, and is on by default".
+Applied by scripts/build-extension.sh (blueprint 4.5).
+diff --git a/src/background/webrtc.ts b/src/background/webrtc.ts
+index e2d1e22..1adf95f 100644
+--- a/src/background/webrtc.ts
++++ b/src/background/webrtc.ts
+@@ -30,6 +30,20 @@ const logger = createLogger("BG");
+ 
+ export async function setWebRTCProtection(enabled: boolean): Promise<void> {
+   const api = browser.privacy?.network?.webRTCIPHandlingPolicy;
++  // GeoSpoof Browser change (X8): the browser's engine module applies the switch from the policy
++  // (engine-bridge.ts): Firefox's media.peerconnection.ice.proxy_only_if_behind_proxy alone.
++  // disable_non_proxied_udp also sets no_host, which shows the raw LAN address in getStats()
++  // where stock Firefox shows a .local name, and no webRTCIPHandlingPolicy value sets that pref
++  // alone. Clear the policy an earlier build may have set, so Firefox's defaults come back.
++  if (__GEOSPOOF_BROWSER__) {
++    try {
++      await api?.clear({});
++    } catch (error) {
++      logger.warn("Couldn't clear the browser-level WebRTC policy:", error);
++    }
++    logger.info(`WebRTC protection ${enabled ? "on" : "off"}: applied by the browser's engine`);
++    return;
++  }
+   if (!api) {
+     // Safari (and any other engine without this WebExtensions API).
+     // The content-script `RTCPeerConnection` wrapper handles the
+diff --git a/src/shared/types/settings.ts b/src/shared/types/settings.ts
+index 17cac3c..50cb6a1 100644
+--- a/src/shared/types/settings.ts
++++ b/src/shared/types/settings.ts
+@@ -387,7 +387,9 @@ export const DEFAULT_SETTINGS: Settings = {
+   location: null,
+   timezone: null,
+   locationName: null,
+-  webrtcProtection: false,
++  // GeoSpoof Browser change (X8): on by default there. It only sends WebRTC through the proxy a
++  // page was loaded through, which changes nothing a page sees without one. `typeof` as in X5.
++  webrtcProtection: typeof __GEOSPOOF_BROWSER__ !== "undefined" && __GEOSPOOF_BROWSER__,
+   // GeoSpoof Browser change (X5): the browser asks by default, as Firefox does; turning this off
+   // stops the prompts. `typeof` because the engine's resolver bundle builds without the define.
+   preserveGeolocationPrompt: typeof __GEOSPOOF_BROWSER__ !== "undefined" && __GEOSPOOF_BROWSER__,

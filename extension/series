@@ -12,3 +12,4 @@ patches/X4-popup-no-promotions.patch
 patches/X5-browser-preserves-location-prompt.patch
 patches/X6-browser-pages-only-restricted.patch
 patches/X7-popup-no-content-script-text.patch
+patches/X8-browser-webrtc-proxy-only.patch

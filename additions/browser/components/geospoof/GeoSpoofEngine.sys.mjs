@@ -292,6 +292,10 @@ export function validatePolicy(raw) {
     }
     sites[id] = validateIdentity(identity, `identities.sites.${id}`);
   }
+  // Missing in a policy saved before the field existed: off until the add-on sends its own.
+  if (p.webrtcProtection !== undefined && typeof p.webrtcProtection !== "boolean") {
+    fail("webrtcProtection", "not a boolean");
+  }
   return {
     version: 1,
     revision: p.revision,
@@ -299,6 +303,7 @@ export function validatePolicy(raw) {
     siteGroups,
     identities: { main, sites },
     display: validateDisplay(p.display, settings),
+    webrtcProtection: p.webrtcProtection === true,
   };
 }
 
@@ -977,6 +982,25 @@ function withNaturalPositions(p) {
   }
   return { ...p, identities };
 }
+/**
+ * The pref WebRTC Protection turns on (docs/decisions.md, 2027-01-02, "WebRTC Protection sends
+ * WebRTC through the proxy a page was loaded through, and is on by default"): a page loaded
+ * through a proxy gets WebRTC only through that proxy (PeerConnectionImpl::ShouldForceProxy), so
+ * WebRTC can't show it the address the proxy hides. Without a proxy it changes nothing a page
+ * sees. The other prefs of Firefox's own `disable_non_proxied_udp` (no_host,
+ * default_address_only) are left alone: no_host puts the raw LAN address in getStats() where
+ * stock Firefox shows a .local name (measured on ESR 153.9.0).
+ */
+export const WEBRTC_PROXY_PREF = "media.peerconnection.ice.proxy_only_if_behind_proxy";
+
+/**
+ * Set WEBRTC_PROXY_PREF on the default branch, as the Safe Browsing defaults are: nothing is
+ * written to the profile, and a value the user set in about:config wins. Off is Firefox's default.
+ */
+function applyWebrtcProtection(on) {
+  Services.prefs.getDefaultBranch("").setBoolPref(WEBRTC_PROXY_PREF, on);
+}
+
 function install(next) {
   // A copy: the caller's object, which setPolicy saves, keeps the raw values.
   if (next) {
@@ -986,6 +1010,7 @@ function install(next) {
   }
   policy = next;
   lookup = next ? lazy.Resolver.createSiteGroupLookup(next.siteGroups) : null;
+  applyWebrtcProtection(next?.webrtcProtection === true);
   Services.obs.notifyObservers(null, DISPLAY_CHANGED_TOPIC);
 }
 
