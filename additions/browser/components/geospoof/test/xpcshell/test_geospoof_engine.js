@@ -71,6 +71,38 @@ add_task(async function test_valid_policy_applies() {
   Assert.equal(Engine.resolve("about:blank"), null, "restricted URL: no identity");
 });
 
+// Only the browser's own pages are left alone (extension patch X6, docs/decisions.md "Every page a
+// website's content runs in follows GeoSpoof"): the hosts extensions can't script in Firefox and
+// Chrome, file:, data: and reader view are covered like any site.
+add_task(async function test_browser_pages_only() {
+  await Engine.setPolicy(goodPolicy(1), ADDON);
+  for (const url of [
+    "https://addons.mozilla.org/en-US/firefox/",
+    "https://support.mozilla.org/kb/x",
+    "https://accounts.firefox.com/",
+    "https://chromewebstore.google.com/",
+    "file:///tmp/page.html",
+    "data:text/html,page",
+    "blob:null/0b1c",
+  ]) {
+    Assert.equal(Engine.resolve(url)?.timezone, "Asia/Tokyo", `${url}: the main identity`);
+  }
+  const reader = "about:reader?url=" + encodeURIComponent("https://a.test/article");
+  Assert.equal(Engine.resolve(reader)?.timezone, "Australia/Sydney", "reader view: its page's identity");
+  for (const url of [
+    "about:preferences",
+    "about:newtab",
+    "about:reader?url=" + encodeURIComponent("about:config"),
+    "moz-extension://6e0a5f1c-3b7d-4c2e-9a8f-1d2c3b4a5e6f/popup/popup.html",
+    "chrome://browser/content/browser.xhtml",
+    "resource://gre/modules/AppConstants.sys.mjs",
+    "view-source:https://b.test/",
+    "blob:moz-extension://6e0a5f1c-3b7d-4c2e-9a8f-1d2c3b4a5e6f/0b1c",
+  ]) {
+    Assert.equal(Engine.resolve(url), null, `${url}: a browser page, no identity`);
+  }
+});
+
 // Each row breaks one field; the policy must be rejected naming it, and the old one kept.
 const ROWS = [
   ["version", p => (p.version = 2)],

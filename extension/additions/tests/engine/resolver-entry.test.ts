@@ -87,8 +87,10 @@ describe("GeoSpoofResolver.sys.mjs matches the source", () => {
     expect(viaBundle.enabled).toBe(viaSource.enabled);
   });
 
+  // Where the extension's content-script limits and the browser's pages agree; the hosts and
+  // schemes where they differ by design (X6) are in the last block.
   it("isRestrictedUrl agrees", () => {
-    for (const url of ["about:blank", "moz-extension://x/popup.html", "https://addons.mozilla.org/", "https://a.test/"]) {
+    for (const url of ["about:blank", "moz-extension://x/popup.html", "https://a.test/"]) {
       expect(bundle.isRestrictedUrl(url)).toBe(source.isRestrictedUrl(url));
     }
   });
@@ -109,5 +111,63 @@ describe("GeoSpoofResolver.sys.mjs matches the source", () => {
     expect(bundle.invalidSettingsField({ ...good, siteLocations: [{ id: 3 }] })).toBe(
       "settings.siteLocations"
     );
+  });
+});
+
+// X6: the bundle is built with __GEOSPOOF_BROWSER__, so only the browser's own pages are
+// restricted and reader view follows its page. The source, built without it (this suite's define
+// is false), keeps the extension's content-script list.
+describe("GeoSpoofResolver.sys.mjs restricts only browser pages (X6)", () => {
+  const reader = (page: string) => `about:reader?url=${encodeURIComponent(page)}`;
+  it.each([
+    "https://addons.mozilla.org/en-US/firefox/",
+    "https://support.mozilla.org/kb/x",
+    "https://accounts.firefox.com/",
+    "https://testpilot.firefox.com/",
+    "https://chrome.google.com/webstore",
+    "https://chromewebstore.google.com/",
+    "file:///tmp/page.html",
+    "data:text/html,page",
+    "blob:null/0b1c",
+    "blob:https://a.test/0b1c",
+    reader("https://a.test/x"),
+  ])("%s is covered", (url) => {
+    expect(bundle.isRestrictedUrl(url)).toBe(false);
+  });
+  it.each([
+    "",
+    "about:blank",
+    "about:preferences",
+    reader("about:config"),
+    "moz-extension://6e0a5f1c-3b7d-4c2e-9a8f-1d2c3b4a5e6f/popup/popup.html",
+    "chrome://browser/content/browser.xhtml",
+    "resource://gre/modules/AppConstants.sys.mjs",
+    "view-source:https://a.test/",
+    "blob:moz-extension://6e0a5f1c-3b7d-4c2e-9a8f-1d2c3b4a5e6f/0b1c",
+  ])("%s is a browser page", (url) => {
+    expect(bundle.isRestrictedUrl(url)).toBe(true);
+  });
+  it("the extension itself keeps its content-script list", () => {
+    expect(source.isRestrictedUrl("https://addons.mozilla.org/")).toBe(true);
+    expect(source.isRestrictedUrl("file:///tmp/page.html")).toBe(true);
+    expect(source.pageUrlForScope(reader("https://a.test/x"))).toBe(reader("https://a.test/x"));
+  });
+  it("a file: or data: page names no site: covered unless Filters lists the sites", () => {
+    const lookup = bundle.createSiteGroupLookup({});
+    for (const url of ["file:///tmp/page.html", "data:text/html,page"]) {
+      const at = (over: object) =>
+        bundle.resolveSiteSettings({ ...DEFAULT_SETTINGS, enabled: true, ...over }, url, bundle.isRestrictedUrl, lookup).enabled;
+      expect(at({ scopeMode: "all" })).toBe(true);
+      expect(at({ scopeMode: "denylist", denylist: ["a.test"] })).toBe(true);
+      expect(at({ scopeMode: "allowlist", allowlist: ["a.test"] })).toBe(false);
+    }
+  });
+  it("reader view is judged by its page", () => {
+    expect(bundle.pageUrlForScope(reader("https://a.test/x?y=1"))).toBe("https://a.test/x?y=1");
+    const [entry] = source.validateSiteLocations([makeSiteLocation({ id: "a", updatedAt: 1, patterns: ["a.test"] })]);
+    const settings = { ...DEFAULT_SETTINGS, enabled: true, siteLocations: [entry] };
+    const r = bundle.resolveSiteSettings(settings, reader("https://a.test/x"), bundle.isRestrictedUrl, bundle.createSiteGroupLookup({}));
+    expect(r.enabled).toBe(true);
+    expect(r.siteLocation?.id).toBe("a");
   });
 });

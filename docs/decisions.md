@@ -2714,3 +2714,41 @@ prompt and preonboarding stay off.
   and failed 0/2 on 0.1 (20261229133626, before E18, copied from its DMG, 09:41:10Z: stack top 6,119
   against 7,076, CreepJS 29,474 against 29,459, TorZillaPrint 39,338 against 39,317-39,318,
   resolvedOptions 27,381-27,382 against 27,364-27,365).
+## 2027-01-02: Every page a website's content runs in follows GeoSpoof (X6); the popup says nothing about content scripts (X7)
+- **Decision:** extension patch X6 makes the resolver the browser's engine and popup share restrict
+  only the browser's own pages: `about:`, extension pages, `chrome:`, `resource:` and `view-source:`
+  (`BROWSER_PAGE_PREFIXES`). The six hosts where Firefox and Chrome forbid extension scripts
+  (`addons.mozilla.org`, `accounts.firefox.com`, `testpilot.firefox.com`, `chrome.google.com`,
+  `chromewebstore.google.com`, `support.mozilla.org`), `file:`, `data:` and `blob:` pages are covered
+  like any site; a `file:` or `data:` page names no site, so Filters' allowlist mode leaves it out, as
+  it does an opaque `blob:` page. Reader view (`about:reader?url=<page>`) is judged by its page. The
+  popup never shows "Extensions cannot run on this page". X7 removes the Details tab's "Overridden
+  APIs" list (the engine replaces no page API, so the list of wrapped functions was false) and the
+  "Reload affected pages" announcement X3 left for screen readers. Engine patches E19 (a PDF's
+  scripts take the tab's zone and locale) and E20 (reader view's article download sends the tab's
+  Accept-Language) close the two leaks the same test found. Chrome, Safari and Firefox builds of the
+  extension don't change: every change is under `__GEOSPOOF_BROWSER__`, false for them.
+- **Reason:** the notice and the list are content-script limits of the other browsers, and the
+  resolver had copied them into the engine: a page on those hosts, a `file:` or `data:` page, and
+  reader view got no identity at all, so a site could read the real zone, languages, position and
+  Accept-Language there (measured below). Nothing in the engine stops it applying there. The
+  browser's own pages stay out because no website's content runs in them; the popup says nothing
+  there, since there is nothing web-visible to explain. A `view-source:` tab's request already got
+  the site's identity from the navigation hook, and its page runs no script. Reader view's own
+  interface is the browser's and stays in the app's language, as in stock.
+- **Evidence:** measured by the new leak test `restricted-pages` (leak-matrix entries
+  `restricted-*`). On the approved 0.1 beta build 20270102045731 (copied from its DMG), 2027-01-02
+  14:08Z, 3/15: the six hosts, `file:` and `data:` read America/New_York, en-US and the real position;
+  reader view sent en-US,en;q=0.9 for the article and its image; a PDF's script read America/New_York
+  300 240 en-US; a site's `blob:` page and `view-source:` were already right. On this branch's
+  development build, 15:03Z, 15/15. Mozilla's harness: `browser_geospoof_pdf_sandbox.js` 2/3 before
+  E19 and 3/3 after; `browser_geospoof_readerMode_accept_language.js` 2/3 before E20 and 3/3 after;
+  `browser_geospoof_popup.js` and the engine xpcshell tests pass with X6 and X7.
+## 2027-01-02: The engine patch budget is 2,100 lines
+- **Decision:** engine patches may total 2,100 changed lines of code, tests excluded (2,050 since
+  2026-12-31). No single patch over 400, as before.
+- **Reason:** E19 and E20 (the entry above) fix two leaks a site can read, in Mozilla's pdf.js and
+  reader view code, which an add-on can't reach. E20 is mostly two function signatures rewrapped in
+  Mozilla's style; written shorter, it would read worse for about 15 lines.
+- **Evidence:** counted 2027-01-02 from the exported `patches/engine/` (blueprint 4.4): 2,080 lines
+  of code, 2,014 before, E19 12 (104 of test) and E20 54 (70 of test); the largest patch is still E7, 352.

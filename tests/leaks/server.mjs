@@ -884,6 +884,59 @@ function extraRoute(req, res, u, port, server) {
   }, Number(q.get("delay") || 0));
   return true;
 }
+/**
+ * A one-page PDF with a text field and an OpenAction script that writes the script's time zone,
+ * January and July offsets and Intl locale into the field (restricted-pages reads it back).
+ */
+const RP_PDF = (() => {
+  const js = "var o = Intl.DateTimeFormat().resolvedOptions(); this.getField('out').value = [o.timeZone, new Date(2026, 0, 1).getTimezoneOffset(), new Date(2026, 6, 1).getTimezoneOffset(), o.locale].join(' ');";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 0 Tf 0 g) >> /OpenAction 5 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Annots [4 0 R] >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (out) /Rect [10 80 590 120] /F 4 /P 3 0 R /DA (/Helv 12 Tf 0 g) >>",
+    `<< /S /JavaScript /JS (${js}) >>`,
+  ];
+  let body = "%PDF-1.7\n";
+  const offsets = [];
+  objects.forEach((o, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(o => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "latin1");
+})();
+export { RP_PDF };
+/** A page Firefox's reader view accepts, with one image; both requests are logged by tag. */
+function rpArticle(tag) {
+  const p = "The quick brown fox jumps over the lazy dog while the reader view decides whether this page is an article worth showing in its own layout. ".repeat(4);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Reader article</title></head><body><article><h1>Reader article</h1>` +
+    `<p>${p}</p><p><img src="/rp.png?tag=${encodeURIComponent(tag)}-img" width="400" height="300" alt="grey"></p><p>${p}</p><p>${p}</p><p>${p}</p></article></body></html>`;
+}
+/** restricted-pages: /rp (CORS), /rp.png, /rp-article.html and /rp.pdf, each logged by ?tag=. */
+function restrictedRoute(req, res, u, server) {
+  const paths = ["/rp", "/rp.png", "/rp-article.html", "/rp.pdf", "/rp-page.html"];
+  if (!paths.includes(u.pathname)) {
+    return false;
+  }
+  const tag = u.searchParams.get("tag");
+  if (tag) {
+    server.rpRequests.push({ tag, path: u.pathname, acceptLanguage: req.headers["accept-language"] || null, at: Date.now() });
+  }
+  const headers = { "cache-control": "no-store", "access-control-allow-origin": "*" };
+  const send = (type, body) => {
+    res.writeHead(200, { ...headers, "content-type": type });
+    res.end(body);
+    return true;
+  };
+  if (u.pathname === "/rp") return send("application/json", JSON.stringify({ "accept-language": req.headers["accept-language"] || null }));
+  if (u.pathname === "/rp.png") return send("image/png", BIG_PNG);
+  if (u.pathname === "/rp.pdf") return send("application/pdf", RP_PDF);
+  if (u.pathname === "/rp-article.html") return send("text/html", rpArticle(tag || "none"));
+  return send("text/html", "<!doctype html><meta charset=utf-8><title>restricted-pages</title><p>restricted-pages</p>");
+}
 export function startServer(port = 0) {
   return new Promise(resolve => {
     const server = http.createServer((req, res) => {
@@ -893,7 +946,7 @@ export function startServer(port = 0) {
         res.writeHead(200, { "content-type": type, "cache-control": "no-store", ...extra });
         res.end(body);
       };
-      if (extraRoute(req, res, u, server.address().port, server)) {
+      if (extraRoute(req, res, u, server.address().port, server) || restrictedRoute(req, res, u, server)) {
         return;
       }
       switch (u.pathname) {
@@ -1007,6 +1060,8 @@ export function startServer(port = 0) {
     server.pageLoads = [];
     /** Requests tagged with ?al=: the Accept-Language each one carried (nav-accept-language). */
     server.requests = [];
+    /** restricted-pages' requests tagged with ?tag=: the Accept-Language each one carried. */
+    server.rpRequests = [];
     /** /preflight: the Accept-Language each OPTIONS request carried, by query string. */
     server.preflights = new Map();
     /** /sw-update*: the imported script's requests and the main script's version, by key. */

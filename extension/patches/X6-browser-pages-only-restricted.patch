@@ -1,0 +1,151 @@
+GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
+GeoSpoof Browser's built-in add-on.
+X6: under __GEOSPOOF_BROWSER__ only the browser's own pages are restricted: about:, extension
+pages, chrome:, resource: and view-source: (isRestrictedUrl, BROWSER_PAGE_PREFIXES). The hosts
+in RESTRICTED_DOMAINS, file:, data: and blob: pages are covered like any site, because the
+browser's engine, which uses this resolver, has no content-script limit (measured: the leak
+suite's restricted-pages, 2027-01-02). A file: or data: page names no site, so it is covered
+unless Filters is in allowlist mode, as an opaque blob: page is. Reader view (about:reader?url=<page>) is judged by its
+page (pageUrlForScope), so the article and image requests it sends the site follow the site's
+settings. The popup uses the same list and the same page for the active tab, and never shows
+"Extensions cannot run on this page".
+Applied by scripts/build-extension.sh (blueprint 4.5).
+diff --git a/src/background/restricted-url.ts b/src/background/restricted-url.ts
+index 3cda5e2..6a4bb35 100644
+--- a/src/background/restricted-url.ts
++++ b/src/background/restricted-url.ts
+@@ -38,12 +38,27 @@ export const RESTRICTED_DOMAINS = [
+   "support.mozilla.org",
+ ];
+ 
++/**
++ * GeoSpoof Browser change (X6): the pages the browser leaves alone. Its engine applies the
++ * settings itself, so the content-script limits above don't apply there, and the hosts in
++ * RESTRICTED_DOMAINS, file:, data: and blob: pages are covered like any site. Only the browser's
++ * own pages, where no website's content runs, stay out: about: (reader view follows its page,
++ * `pageUrlForScope`), extension pages, chrome: and resource:, and view-source:, whose page runs
++ * no script and whose request the engine gives the site's settings. A blob: URL is judged by
++ * the origin that made it.
++ */
++export const BROWSER_PAGE_PREFIXES = ["about:", "moz-extension:", "chrome:", "resource:", "view-source:"];
++
+ /**
+  * Check if a URL is a restricted page where extensions cannot run.
+  */
+ export function isRestrictedUrl(pageUrl: string): boolean {
+   if (!pageUrl) return true;
+   const url = pageUrlForScope(pageUrl);
++  if (typeof __GEOSPOOF_BROWSER__ !== "undefined" && __GEOSPOOF_BROWSER__) {
++    const page = url.startsWith("blob:") ? url.slice("blob:".length) : url;
++    return BROWSER_PAGE_PREFIXES.some((prefix) => page.startsWith(prefix));
++  }
+ 
+   for (const prefix of RESTRICTED_URL_PREFIXES) {
+     if (url.startsWith(prefix)) {
+diff --git a/src/popup/active-tab.ts b/src/popup/active-tab.ts
+index fbfa9d9..776fab2 100644
+--- a/src/popup/active-tab.ts
++++ b/src/popup/active-tab.ts
+@@ -3,11 +3,17 @@
+  * render and hands it to the Filters and Per-site locations renderers.
+  */
+ 
++// GeoSpoof Browser change (X6).
++import { pageUrlForScope } from "@/shared/utils/scope";
++
+ /** The active tab's top-level URL, or undefined when it can't be read. */
+ export async function readActiveTabUrl(): Promise<string | undefined> {
+   try {
+     const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+-    return tabs[0]?.url;
++    // GeoSpoof Browser change (X6): the page the browser's engine judges the tab by (reader view's
++    // page, a blob: page's site), so the popup describes the settings that tab gets.
++    const url = tabs[0]?.url;
++    return __GEOSPOOF_BROWSER__ && url !== undefined ? pageUrlForScope(url) : url;
+   } catch (error: unknown) {
+     console.error("Failed to read the current tab:", error);
+     return undefined;
+diff --git a/src/popup/settings.ts b/src/popup/settings.ts
+index 03a4867..a506fe2 100644
+--- a/src/popup/settings.ts
++++ b/src/popup/settings.ts
+@@ -15,6 +15,8 @@ import { renderScope, renderScopeLoadError } from "./scope";
+ import { renderSiteLocations } from "./site-locations";
+ import { renderThisSiteCard } from "./this-site-card";
+ import { readActiveTabUrl } from "./active-tab";
++// GeoSpoof Browser change (X6).
++import { isRestrictedUrl as isBrowserPage } from "@/background/restricted-url";
+ import { loadPopupSiteGroups } from "./site-groups";
+ import { reflectEarlyProtectionState } from "./early-protection";
+ import { clearPlaceAddress, reflectShowAddress } from "./place-lines";
+@@ -272,6 +274,10 @@ export async function loadSettings(preloaded?: Settings): Promise<void> {
+ 
+ /** Check if current page is restricted or has injection issues */
+ export async function checkPageStatus(): Promise<void> {
++  // GeoSpoof Browser change (X6): "Extensions cannot run on this page" is a content-script limit.
++  // The browser applies the settings on every page a website's content runs in, and its own
++  // pages have nothing to say about it, so the notice never shows.
++  if (__GEOSPOOF_BROWSER__) return;
+   try {
+     const tabs = await browser.tabs.query({
+       active: true,
+@@ -341,6 +347,8 @@ export async function checkInjectionStatus(): Promise<void> {
+  */
+ export function isRestrictedUrl(url: string | undefined): boolean {
+   if (!url) return true;
++  // GeoSpoof Browser change (X6): the background's list, which the browser's engine also uses.
++  if (__GEOSPOOF_BROWSER__) return isBrowserPage(url);
+ 
+   const restrictedPrefixes: string[] = [
+     "about:",
+diff --git a/src/shared/utils/scope.ts b/src/shared/utils/scope.ts
+index 2579a42..63ef870 100644
+--- a/src/shared/utils/scope.ts
++++ b/src/shared/utils/scope.ts
+@@ -611,6 +611,12 @@ function matchesFilterList(
+  * origin it follows that site's settings; otherwise it is left alone.
+  */
+ export function pageUrlForScope(url: string, origin?: string): string {
++  // GeoSpoof Browser change (X6): reader view shows a site's article at about:reader?url=<page>
++  // and loads the article and its images from that site, so it follows the site's settings.
++  if (typeof __GEOSPOOF_BROWSER__ !== "undefined" && __GEOSPOOF_BROWSER__) {
++    const page = readerViewPage(url);
++    if (page !== null) return page;
++  }
+   if (url.startsWith("about:")) {
+     return origin !== undefined && isSiteOrigin(origin) ? `${origin}/` : url;
+   }
+@@ -623,6 +629,17 @@ export function pageUrlForScope(url: string, origin?: string): string {
+   }
+ }
+ 
++/**
++ * GeoSpoof Browser change (X6): the http(s) page a reader view URL (about:reader?url=<page>)
++ * shows, or null.
++ */
++function readerViewPage(url: string): string | null {
++  const prefix = "about:reader?";
++  if (!url.startsWith(prefix)) return null;
++  const page = new URLSearchParams(url.slice(prefix.length)).get("url");
++  return page !== null && /^https?:\/\//i.test(page) ? page : null;
++}
++
+ /** An http(s) origin, written exactly as `URL.origin` writes it. */
+ function isSiteOrigin(origin: string): boolean {
+   if (!origin.startsWith("http:") && !origin.startsWith("https:")) return false;
+@@ -700,6 +717,15 @@ export function computeEffectiveEnabled(args: {
+   if (topLevelUrl.startsWith("blob:null/")) {
+     return effectiveMode !== "allowlist";
+   }
++  // GeoSpoof Browser change (X6): a file: or data: page names no site either, and the browser's
++  // engine covers it (the extension can't script it), so it follows the same rule.
++  if (
++    typeof __GEOSPOOF_BROWSER__ !== "undefined" &&
++    __GEOSPOOF_BROWSER__ &&
++    (topLevelUrl.startsWith("file:") || topLevelUrl.startsWith("data:"))
++  ) {
++    return effectiveMode !== "allowlist";
++  }
+ 
+   // Req 6.9: an unparseable URL or a URL with no derivable hostname means we
+   // cannot make a scoping decision ⇒ do not spoof. (Typed patterns match the

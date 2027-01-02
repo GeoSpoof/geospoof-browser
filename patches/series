@@ -37,3 +37,5 @@ engine/0015-webtransport-accept-language.patch
 engine/0016-default-speech-voice.patch
 engine/0017-geolocation-answer-delay.patch
 engine/0018-crash-reporter-environment.patch
+engine/0019-pdf-sandbox-overrides.patch
+engine/0020-reader-view-accept-language.patch

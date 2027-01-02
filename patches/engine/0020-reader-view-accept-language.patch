@@ -1,0 +1,219 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GeoSpoof Browser work tree <work-tree@geospoof.invalid>
+Date: Sat, 2 Jan 2027 10:03:25 -0500
+Subject: [PATCH] [engine] Reader view's article download sends the tab's
+ Accept-Language
+
+GeoSpoof-Patch: engine/0020-reader-view-accept-language
+Why: reader view opened at about:reader?url= downloads the article with an XMLHttpRequest of
+ its own (ReaderMode._downloadDocument), which has no browsing context, so it sent the app's
+ Accept-Language to the site while the article's images and every page of the tab send the tab's
+ language override (measured: the leak suite's restricted-pages, 2027-01-02, at Tokyo with the
+ language "match": article en-US,en;q=0.9, image ja,en-US;q=0.9,en;q=0.8). AboutReader now
+ passes its document, and when the tab has a language override the download sets the
+ Accept-Language a channel loaded for that document gets (HttpBaseChannel takes it from the top
+ context, as for a page's requests). With no override nothing changes; the download from the
+ parent (AboutReaderParent) passes no document and is unchanged.
+Upstream: none
+Tests: toolkit/components/reader/tests/browser/browser_geospoof_readerMode_accept_language.js
+Leak-matrix: restricted-reader-view
+---
+ toolkit/components/reader/AboutReader.sys.mjs |  3 +-
+ toolkit/components/reader/ReaderMode.sys.mjs  | 51 +++++++++++++++++--
+ .../reader/tests/browser/browser.toml         |  6 +++
+ ...ser_geospoof_readerMode_accept_language.js | 48 +++++++++++++++++
+ .../browser/file_geospoof_accept_language.sjs | 16 ++++++
+ 5 files changed, 120 insertions(+), 4 deletions(-)
+ create mode 100644 toolkit/components/reader/tests/browser/browser_geospoof_readerMode_accept_language.js
+ create mode 100644 toolkit/components/reader/tests/browser/file_geospoof_accept_language.sjs
+
+diff --git a/toolkit/components/reader/AboutReader.sys.mjs b/toolkit/components/reader/AboutReader.sys.mjs
+index c9067dd..f018bfe 100644
+--- a/toolkit/components/reader/AboutReader.sys.mjs
++++ b/toolkit/components/reader/AboutReader.sys.mjs
+@@ -1260,7 +1260,8 @@ AboutReader.prototype = {
+         article = await ReaderMode.downloadAndParseDocument(
+           url,
+           { ...this._doc.nodePrincipal?.originAttributes },
+-          docContentType
++          docContentType,
++          this._doc
+         );
+       } catch (e) {
+         if (e?.newURL && this._actor) {
+diff --git a/toolkit/components/reader/ReaderMode.sys.mjs b/toolkit/components/reader/ReaderMode.sys.mjs
+index 3e58acc..aca772c 100644
+--- a/toolkit/components/reader/ReaderMode.sys.mjs
++++ b/toolkit/components/reader/ReaderMode.sys.mjs
+@@ -34,6 +34,7 @@ const lazy = {};
+ ChromeUtils.defineESModuleGetters(lazy, {
+   LanguageDetector:
+     "resource://gre/modules/translations/LanguageDetector.sys.mjs",
++  NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
+   ReaderWorker: "moz-src:///toolkit/components/reader/ReaderWorker.sys.mjs",
+   Readerable: "resource://gre/modules/Readerable.sys.mjs",
+ });
+@@ -196,8 +197,18 @@ export var ReaderMode = {
+    *   Resolves to a JS object representing the article, or null if no article is
+    *   found.
+    */
+-  async downloadAndParseDocument(url, attrs = {}, docContentType = "document") {
+-    let result = await this._downloadDocument(url, attrs, docContentType);
++  async downloadAndParseDocument(
++    url,
++    attrs = {},
++    docContentType = "document",
++    loadingDocument = null
++  ) {
++    let result = await this._downloadDocument(
++      url,
++      attrs,
++      docContentType,
++      loadingDocument
++    );
+     if (!result?.doc) {
+       return null;
+     }
+@@ -221,7 +232,35 @@ export var ReaderMode = {
+     return article;
+   },
+ 
+-  _downloadDocument(url, attrs = {}, docContentType = "document") {
++  /**
++   * The Accept-Language a request from `doc`'s tab sends to `uri` when the tab
++   * has a language override, else null. It is read from a channel loaded for
++   * `doc`, which takes the override as every request of the tab's pages does.
++   */
++  _tabAcceptLanguage(doc, uri) {
++    if (!doc?.defaultView?.browsingContext?.top?.languageOverride) {
++      return null;
++    }
++    try {
++      let channel = lazy.NetUtil.newChannel({
++        uri,
++        loadingNode: doc,
++        securityFlags:
++          Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
++        contentPolicyType: Ci.nsIContentPolicy.TYPE_OTHER,
++      }).QueryInterface(Ci.nsIHttpChannel);
++      return channel.getRequestHeader("Accept-Language");
++    } catch (e) {
++      return null;
++    }
++  },
++
++  _downloadDocument(
++    url,
++    attrs = {},
++    docContentType = "document",
++    loadingDocument = null
++  ) {
+     let uri;
+     try {
+       uri = Services.io.newURI(url);
+@@ -243,6 +282,12 @@ export var ReaderMode = {
+       let xhr = new XMLHttpRequest({ mozAnon: false });
+       xhr.open("GET", url, true);
+       xhr.setOriginAttributes(attrs);
++      // The XHR has no tab, so it would send the app's Accept-Language while
++      // the article's own page and images send the tab's.
++      let acceptLanguage = this._tabAcceptLanguage(loadingDocument, uri);
++      if (acceptLanguage) {
++        xhr.setRequestHeader("Accept-Language", acceptLanguage);
++      }
+       xhr.onerror = evt => reject(evt.error);
+       xhr.responseType = docContentType === "text/plain" ? "text" : "document";
+       xhr.onload = () => {
+diff --git a/toolkit/components/reader/tests/browser/browser.toml b/toolkit/components/reader/tests/browser/browser.toml
+index e5d4134..4d81497 100644
+--- a/toolkit/components/reader/tests/browser/browser.toml
++++ b/toolkit/components/reader/tests/browser/browser.toml
+@@ -18,6 +18,12 @@ support-files = ["readerModeArticleContainsLink.html"]
+ ["browser_drag_url_readerMode.js"]
+ support-files = ["readerModeArticle.html"]
+ 
++["browser_geospoof_readerMode_accept_language.js"]
++support-files = [
++  "file_geospoof_accept_language.sjs",
++  "readerModeArticleShort.html",
++]
++
+ ["browser_localfile_readerMode.js"]
+ support-files = ["readerModeArticle.html"]
+ 
+diff --git a/toolkit/components/reader/tests/browser/browser_geospoof_readerMode_accept_language.js b/toolkit/components/reader/tests/browser/browser_geospoof_readerMode_accept_language.js
+new file mode 100644
+index 0000000..f761574
+--- /dev/null
++++ b/toolkit/components/reader/tests/browser/browser_geospoof_readerMode_accept_language.js
+@@ -0,0 +1,48 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Reader view downloads its article with an XMLHttpRequest of its own, which has no tab, so it
++// sent the app's Accept-Language while the article's page and images send the tab's language
++// override (BrowsingContext.languageOverride). It sends the tab's now, and the app's with none.
++
++const DIR = getRootDirectory(gTestPath).replace(
++  "chrome://mochitests/content",
++  "https://example.com"
++);
++const ARTICLE = DIR + "file_geospoof_accept_language.sjs";
++
++// Download the article as AboutReader does, from a document in a tab.
++function download(browser) {
++  return SpecialPowers.spawn(browser, [ARTICLE], async url => {
++    const { ReaderMode } = ChromeUtils.importESModule(
++      "moz-src:///toolkit/components/reader/ReaderMode.sys.mjs"
++    );
++    const article = await ReaderMode.downloadAndParseDocument(
++      url,
++      { ...content.document.nodePrincipal.originAttributes },
++      "document",
++      content.document
++    );
++    return /Accept-Language: \[([^\]]+)\]/.exec(article.textContent)?.[1] ?? null;
++  });
++}
++
++add_task(async function test_article_download_sends_the_tabs_language() {
++  await BrowserTestUtils.withNewTab(DIR + "readerModeArticleShort.html", async browser => {
++    const page = await SpecialPowers.spawn(browser, [ARTICLE], async url => {
++      const res = await content.fetch(url);
++      return /id="al">([^<]+)</.exec(await res.text())[1];
++    });
++    is(await download(browser), page, "no override: the app's Accept-Language");
++    browser.browsingContext.languageOverride = "ja-JP|ja,en-US,en";
++    const spoofed = await SpecialPowers.spawn(browser, [ARTICLE], async url => {
++      const res = await content.fetch(url, { cache: "no-store" });
++      return /id="al">([^<]+)</.exec(await res.text())[1];
++    });
++    is(spoofed, "ja,en-US;q=0.9,en;q=0.8", "the page's fetch sends the override");
++    is(await download(browser), spoofed, "the article download sends the tab's Accept-Language");
++    browser.browsingContext.languageOverride = "";
++  });
++});
+diff --git a/toolkit/components/reader/tests/browser/file_geospoof_accept_language.sjs b/toolkit/components/reader/tests/browser/file_geospoof_accept_language.sjs
+new file mode 100644
+index 0000000..c3f76c6
+--- /dev/null
++++ b/toolkit/components/reader/tests/browser/file_geospoof_accept_language.sjs
+@@ -0,0 +1,16 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++// An article whose text is the Accept-Language of the request for it.
++function handleRequest(request, response) {
++  const value = request.hasHeader("Accept-Language")
++    ? request.getHeader("Accept-Language")
++    : "none";
++  const para = "This article is long enough for reader view to parse it. ".repeat(12);
++  response.setHeader("Content-Type", "text/html; charset=utf-8", false);
++  response.setHeader("Cache-Control", "no-store", false);
++  response.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
++<title>Accept-Language</title></head><body><article><h1>Accept-Language</h1>
++<p>Accept-Language: [<span id="al">${value}</span>]</p><p>${para}</p><p>${para}</p>
++</article></body></html>`);
++}

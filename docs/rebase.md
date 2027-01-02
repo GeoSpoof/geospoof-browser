@@ -58,7 +58,7 @@ the steps below are done by hand with `prepare-tree.sh` and `export-patches.sh`.
       sets `NSPrefersDisplaySafeAreaCompatibilityMode` (Firefox 155 sets it to NO, bug 1737953), drop
       B16. Then `node tests/leaks/run.mjs recursion-depth` on a release build (`scripts/build.sh
       --release`; a development build only checks the stack top), against the new stock ESR.
-- [ ] Patch budgets still hold (engine patches under 2,050 changed code lines, none over 400), or a
+- [ ] Patch budgets still hold (engine patches under 2,100 changed code lines, none over 400), or a
       decision is written.
 - [ ] A separate reviewer reads the range-diff, the leak report and the matrix diff.
 - [ ] The maintainer's go-ahead before anything is released.

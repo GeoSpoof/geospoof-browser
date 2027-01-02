@@ -179,6 +179,19 @@ add_task(async function test_display_for_states() {
     site: "b.test",
   });
   Assert.equal(Engine.displayFor("https://c.test/").state, "on", "another site is still on");
+  // Reader view is its page; a file: page is a page the engine covers, with no host (X6).
+  const reader = "about:reader?url=" + encodeURIComponent("https://a.test/x");
+  Assert.equal(Engine.displayFor(reader).state, "site", "reader view shows its page's place");
+  Assert.equal(Engine.displayFor("about:preferences").state, "on", "a browser page: the main place");
+  const listed = goodPolicy();
+  Object.assign(listed.settings, { scopeMode: "allowlist", allowlist: ["a.test"] });
+  await Engine.setPolicy(listed, ADDON);
+  Assert.deepEqual(Engine.displayFor("file:///tmp/page.html"), {
+    state: "off",
+    place: null,
+    timezone: null,
+    site: null,
+  });
 });
 
 add_task(async function test_display_changed_is_notified() {
