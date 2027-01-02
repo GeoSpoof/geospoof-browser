@@ -2665,3 +2665,52 @@ prompt and preonboarding stay off.
   Allow; prompts off: page and dedicated worker `granted`, shared and service worker `prompt`.
   Read: `PermissionStatusSink.cpp`, `PermissionDelegateHandler.cpp`, `PermissionUI.sys.mjs`
   (`GeolocationPermissionPrompt.popupOptions`).
+## 2027-01-02: Recursion depth's residual moves with the build; CreepJS's and TorZillaPrint's bound is 5 calls
+- **Decision:** `recursion-depth`'s `DEPTH_SLACK` for CreepJS's and TorZillaPrint's counts is 5 calls
+  outside stock ESR's range over 3 launches, up from 2 ("E18 and B16 ship as a partial fix",
+  2027-01-01). resolvedOptions stays 5 and both worker counts 2. The same offset
+  lowers resolvedOptions by about 3 calls too (medians 27,362 against 27,365), which leaves it less
+  margin than before, but its 12-launch range still overlaps stock's (27,362-27,364 against
+  27,363-27,366), so 5 holds; the release build's full suite is its check. The surface stays `known-gap`.
+- **Reason:** the 0.1 beta release build 20270102021727 (full PGO, 2c52d05) failed the 2-call bound on
+  a quiet Mac: CreepJS and TorZillaPrint read 3-4 calls fewer than stock in every launch, where the
+  2027-01-01 build read 1 more. The patches didn't change between them: no engine or product patch
+  changed after E18 and B16 merged (046ed44; `git diff --stat 046ed44 2c52d05 -- patches/` is empty),
+  the content process's arguments and environment take the same bytes (7,123 against stock's 7,121 on
+  both days), and stock ESR read the same counts on both days. Padding stock ESR's environment until
+  its counts equal ours took one length for all three page counts at once, a stack top 165-215 bytes
+  above ours. That fits a fixed number of missing bytes of the content process's main-thread stack,
+  but on its own it would fit uniformly larger script frames too, since both lower every count in
+  proportion. What rules larger frames out is our own worker counts, which didn't move between the
+  two builds (21,671/21,711 against 21,671/21,710): a worker runs the same script frames on its own
+  stack, with no environment on it. So the difference is bytes of the main thread's stack. Those bytes are most likely the
+  native frames below the script (the event loop and the path into it), whose size the compiler
+  decides, and this build's PGO profile was newly generated (`release.json`: `pgo` full). That is
+  inferred, not measured: which profile the 2027-01-01 build used wasn't recorded. So a count 1-4
+  calls off stock is a property of each build, not of the patches, and a bound of 2 fails a build for
+  the compiler's choices. A bound of 5 still fails the gap E18 closed (CreepJS +15, TorZillaPrint +20
+  on 0.1), which is what the test is for. The offset is also smaller than what a user's own setup does
+  to stock: the same stock ESR read CreepJS 29,453 in the verify step's shell and 29,458 in this one,
+  because the environment it was launched from differed.
+- **Rejected for now:** making up the bytes per build (a shorter E18 variable or a larger
+  `javascript.options.main_thread_stack_quota_cap`). It would need a measurement after every PGO build
+  and then a repackage before signing, and the number would be right for that build only. Rebuilding
+  until a build lands nearer stock was rejected for the same reason.
+- **Evidence:** measured 2027-01-02 on this Mac (Mac16,13), the release app copied from its DMG
+  (Developer ID signed, so the clone isn't re-signed), 1-minute load 2-7. 12 alternating launches of
+  each (`recursion-depth`, 09:32:06Z): stack top 7,122-7,123 against 7,121; CreepJS 29,455 in all 12
+  against 29,458 (29,459 once); TorZillaPrint 39,313 against 39,316 (39,317 once); resolvedOptions
+  27,362-27,364 against 27,363-27,366 (medians 27,362 and 27,365); workers 21,671/21,711 against
+  21,672/21,711. The two samples don't overlap in CreepJS, TorZillaPrint or worker CreepJS (exact
+  Mann-Whitney p < 0.001). On 2027-01-01, same method: stock 7,121, 29,458, 39,316, 27,365,
+  21,672/21,711; ours 7,123, 29,459, 39,317, 27,365, 21,671/21,710. Stock padded with one environment
+  variable, 4 launches each (09:35:18Z-09:36:56Z), ours unpadded; stock's stack top above ours by 15
+  bytes: CreepJS 29,457 / TorZillaPrint 39,314 / resolvedOptions 27,362.5 against ours 29,454 / 39,311
+  / 27,361; 165 bytes, 29,454 / 39,311 / 27,360; 215 bytes, 29,454 / 39,310 / 27,359; 265 bytes,
+  29,453 / 39,309 / 27,357.5; stock's workers 21,672/21,711 throughout. The verify step's full suite
+  (09:15:32Z) read CreepJS 29,450 against 29,453 and TorZillaPrint 39,306-39,307 against 39,310. With
+  the bound at 5, `recursion-depth` passed 2/2 on this build (09:40:09Z: CreepJS 29,455 against
+  29,458, TorZillaPrint 39,313 against 39,316, resolvedOptions 27,362-27,363 against 27,363-27,364)
+  and failed 0/2 on 0.1 (20261229133626, before E18, copied from its DMG, 09:41:10Z: stack top 6,119
+  against 7,076, CreepJS 29,474 against 29,459, TorZillaPrint 39,338 against 39,317-39,318,
+  resolvedOptions 27,381-27,382 against 27,364-27,365).

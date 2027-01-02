@@ -11,9 +11,10 @@
 // barely move between launches (CreepJS's and TorZillaPrint's, and recursion through
 // resolvedOptions()) then read about 15-25 calls fewer than in a build without one
 // (docs/decisions.md, "Recursion depth: the crash reporter's environment, not the compiler").
-// E18 and B16 close most of that, not all: the fixed build still reads one or two calls off
-// stock's in every launch (docs/decisions.md, 2027-01-01), so the surface stays a known gap and
-// the cases check that the residual stays that small, which a return of the old gap fails.
+// E18 and B16 close most of that, not all: a fixed build still reads a few calls off stock's in
+// every launch, from +1 to -4 depending on the build (docs/decisions.md, 2027-01-01 and
+// 2027-01-02), so the surface stays a known gap and the cases check that the residual stays that
+// small, which a return of the old gap fails.
 //
 // Both apps are cloned (APFS clonefile) into one /tmp/gsb-rdepth-* folder at paths of the same
 // length, because each app path appears in a content process's arguments about six times. An
@@ -38,15 +39,17 @@ const LAUNCHES = 3;
  * of the stable counts takes. */
 const STACK_TOP_SLACK = 32;
 /**
- * Calls outside stock ESR's range over LAUNCHES launches each stable count may read: the residual
- * measured with E18 and B16 (docs/decisions.md, 2027-01-01), where CreepJS and TorZillaPrint read
- * 1 call more and both worker counts 1 fewer in every launch, and resolvedOptions, which moves by up
- * to 5 calls between launches of one build, read up to 3 below stock's range (full suite,
- * 2027-01-01 06:29:08Z) and 2 above it through LaunchServices. The build without E18 read CreepJS
- * 15, TorZillaPrint 20 and resolvedOptions 12-21 calls over (2026-12-31 23:05:56Z), so each bound
- * fails that gap.
+ * Calls outside stock ESR's range over LAUNCHES launches each stable count may read. The page's
+ * counts move with the build, not the source: two release builds with the same engine patches
+ * (E18 and B16) read CreepJS and TorZillaPrint 1 call more (2027-01-01) and 3-4 fewer (build 20270102021727),
+ * a fixed 165-215 bytes of the content process's main-thread stack that padding stock ESR's
+ * environment by the same bytes reproduced (docs/decisions.md, 2027-01-02). resolvedOptions moves
+ * by up to 5 calls between launches of one build (3 below stock's range in a full suite, 2 above
+ * it through LaunchServices, 2027-01-01). The workers read 1 call fewer or equal in every
+ * build. The build without E18 read CreepJS 15, TorZillaPrint 20 and resolvedOptions 12-21 calls
+ * over (2026-12-31 23:05:56Z), so each bound fails that gap.
  */
-const DEPTH_SLACK = { creep: 2, tzp: 2, resolvedOptions: 5, workerCreep: 2, workerTzp: 2 };
+const DEPTH_SLACK = { creep: 5, tzp: 5, resolvedOptions: 5, workerCreep: 2, workerTzp: 2 };
 const STABLE = ["creep", "tzp", "resolvedOptions", "workerCreep", "workerTzp"];
 const stackTop = path.join(path.dirname(new URL(import.meta.url).pathname), "../lib/stack-top.py");
 const appOf = bin => path.resolve(bin, "../../..");

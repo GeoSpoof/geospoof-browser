@@ -190,7 +190,7 @@ code unless they say otherwise; "lines" means changed lines of code, tests exclu
 | 5 | Default speech voice stays the computer's | language on | measured with R1b | **fixed 2026-12-30** for the default voice (E16; measured at Tokyo and Paris); the voice names stay in the build's language, see below |
 | 6 | The first position arrives at once | all | measured against the network provider, then Core Location | **fixed 2026-12-30** (E17: each request waits a time drawn from Core Location's 39 measured answer times, and requests made together are answered together since 2026-12-31; measured by `geo-answer-latency` and `geo-answer-together`), see below |
 | 7 | Branding wordmark size | all | measured | **fixed 2026-12-28** (official sizes in `branding/generate.sh`) |
-| 8 | Recursion depth of our build | all | measured | open, narrowed 2027-01-01 (E18, B16): 15-20 calls off stock on 0.1, 1-2 with the fix, still in every launch (below) |
+| 8 | Recursion depth of our build | all | measured | open, narrowed 2027-01-01 (E18, B16): 15-20 calls off stock on 0.1, +1 to -4 with the fix depending on the build, still in every launch (below) |
 | 9 | Unlabelled text's font language follows the real language | language on | measured | **fixed 2026-12-28** for CJK fallback (E10); Latin text's default font unchanged |
 | 10 | XSLT `xsl:sort` collates in the real language | language on | measured | **fixed 2026-12-28** (E11) |
 | 11 | Accuracy is a whole number of metres | all | measured in GeoSpoof Browser and Core Location | **fixed 2026-12-28** (with gap 2) with a fractional accuracy; **corrected 2026-12-30** to whole metres, Core Location's format, see below |
@@ -532,6 +532,12 @@ alternating launches of each build, CreepJS and TorZillaPrint read 1 call more t
 worker counts 1 fewer in every launch (p < 0.001), and through LaunchServices resolvedOptions read 2
 more; the worker offset is the same as 0.1's, so the rest is most likely compiled frames (inferred).
 `recursion-depth` reports known-gap and fails if a count leaves that residual.
+**Moves with the build, 2027-01-02** (`docs/decisions.md`, "Recursion depth's residual moves with the
+build"): the respun 0.1 beta (build 20270102021727, the same patches, a new PGO profile) reads CreepJS and
+TorZillaPrint 3 calls fewer than stock over 12 alternating launches, with the same stack top as the
+2027-01-01 build. Padding stock's environment by 165-215 bytes gave stock our three page counts at once and
+left the workers alone, so the rest is a fixed number of bytes of the main thread's stack, most likely the
+native frames the compiler lays out (inferred). The bound for those two counts is 5 calls.
 
 ### 9. Unlabelled text's font language follows the real language (language on)
 

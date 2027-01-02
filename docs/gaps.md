@@ -103,8 +103,9 @@ shown it yet. **Inferred** means we worked it out from other results.
 
 ### How deep JavaScript can recurse
 
-- **What differs:** the number of nested function calls a page can make before an error is one or
-  two calls different from Mozilla's build of the same Firefox. Fingerprinting scripts such as
+- **What differs:** the number of nested function calls a page can make before an error is a few
+  calls different from Mozilla's build of the same Firefox, from one more to four fewer depending on
+  the build. Fingerprinting scripts such as
   [CreepJS](https://abrahamjuliot.github.io/creepjs/) and
   [TorZillaPrint](https://arkenfox.github.io/TZP/) read it to tell builds apart. It says nothing about
   your location.
@@ -115,12 +116,14 @@ shown it yet. **Inferred** means we worked it out from other results.
 - **What we changed:** on the 0.1 release the counts were 15 to 20 calls off. Most of that came from
   the settings Mozilla's crash reporter gives Firefox when it starts, which take room at the top of
   the page's stack; GeoSpoof Browser now sets the same ones, without running a crash reporter. What is
-  left is most likely from how the code is compiled (worked out, not measured).
+  left is about 200 bytes of the page's stack, more or less in each build, most likely from how the code
+  is compiled (the bytes measured, the cause worked out).
 - **How we know:** measured on our Mac, 12 launches of each browser in a row (2027-01-01). CreepJS's
   and TorZillaPrint's counts read one call more than Mozilla's build in every launch, and one fewer in
   a worker; the count inside `Intl.DateTimeFormat().resolvedOptions()` overlaps Mozilla's, and read
-  two calls more when the browser was opened from the Finder. On 0.1 they were 15, 20 and 12 to 21
-  calls more.
+  two calls more when the browser was opened from the Finder. A later build of the same code read
+  CreepJS's and TorZillaPrint's counts three calls fewer than Mozilla's (2027-01-02). On 0.1 they were
+  15, 20 and 12 to 21 calls more.
 
 <a id="the-default-speech-voice-stays-your-macs"></a>
 ### Speech voice names stay in English
@@ -220,8 +223,8 @@ A difference could hide in any of these. We list them so you know where our test
   built-in PDF viewer's language.
 - **Text the browser writes into pages that no test reads yet.** The tests read form messages and
   widths, image titles, XML and XSLT errors and deprecation reports.
-- **How deep JavaScript can recurse, on other Macs.** On our Mac it is one or two calls off Mozilla's
-  Firefox ([above](#how-deep-javascript-can-recurse)). It depends on how long the browser's program path, your user name and your settings folder are, as
+- **How deep JavaScript can recurse, on other Macs.** On our Mac it is a few calls off Mozilla's
+  Firefox, from one more to four fewer depending on the build ([above](#how-deep-javascript-can-recurse)). It depends on how long the browser's program path, your user name and your settings folder are, as
   in Firefox, so a copy of GeoSpoof Browser renamed or moved reads a little differently, as Firefox
   would. In the Applications folder, "GeoSpoof Browser" is nine letters longer than "Firefox", which
   we work out takes about one call off the count; a user name eight letters longer moves Firefox's
