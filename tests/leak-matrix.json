@@ -426,6 +426,30 @@
       "evidence": "measured by recursion-depth on the 0.1 beta release (build 20261229133626, copied from its DMG), 2026-12-31 20:29:37Z, 0/2 cases: stack-top bytes 6,184 against stock ESR's 7,141 in each of 3 launches; CreepJS 29,473 against 29,458, TorZillaPrint 39,336 against 39,316-39,317, resolvedOptions 27,372-27,381 against 27,364; workers 21,671/21,710 against 21,672/21,711. With E18 and B16 (release build, full suite 2027-01-01 08:07:06Z, 2/2 cases, known-gap): stack top 7,163 against 7,161; CreepJS 29,459 against 29,458, TorZillaPrint 39,316 against 39,316, resolvedOptions 27,363-27,366 against 27,363-27,364, workers 21,671/21,710 against 21,672/21,711. Before: new entry",
       "test": "recursion-depth",
       "fixedBy": null
+    },
+    {
+      "id": "private-window-identity",
+      "surface": "A private window's tab: zone, languages, Intl locale, Accept-Language and position in the page, its first script, a cross-origin iframe and its worker, dedicated, shared and service workers, at load, after a runtime change with no reload, and after navigating into a site location, with a normal and a container tab open on the same site",
+      "expected": "unmeasured",
+      "evidence": "new entry",
+      "test": "private-containers",
+      "fixedBy": null
+    },
+    {
+      "id": "container-tab-identity",
+      "surface": "A container tab (Firefox's default Personal container): zone, languages, Intl locale, Accept-Language and position in the page, its first script, a cross-origin iframe and its worker, dedicated, shared and service workers, at load, after a runtime change with no reload, and after navigating into a site location, with a normal and a private tab open on the same site",
+      "expected": "unmeasured",
+      "evidence": "new entry",
+      "test": "private-containers",
+      "fixedBy": null
+    },
+    {
+      "id": "private-container-geo-permission",
+      "surface": "Location permission in a private window's tab and a container tab with the real default: prompts on, permissions.query and the prompt as in stock ESR's same kind of tab and the spoofed point after Allow; prompts off, query granted and the spoofed point with no prompt",
+      "expected": "unmeasured",
+      "evidence": "new entry",
+      "test": "private-containers",
+      "fixedBy": null
     }
   ]
 }

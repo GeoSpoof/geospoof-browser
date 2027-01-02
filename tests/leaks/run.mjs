@@ -7,7 +7,7 @@
 //   node tests/leaks/run.mjs [test ...] [--quick] [--app <binary>]
 // Tests: runtime-switch, timing, nav-accept-language, popup-about-blank,
 // geo-first-call-cross-site, geo-prompt, native-surfaces, stock-parity, language-parity, regional-language-parity,
-// look-size.
+// look-size, recursion-depth, private-containers.
 // Default app: scripts/run.sh --print-bin.
 // Prints a few lines; everything else goes to $GSB_WORK/logs/leaks-<time>.log. One
 // `ERROR <test> <case>: <reason>` line per failure. Results JSON in tests/leaks/results/
@@ -21,7 +21,7 @@ import { startServer } from "./server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const TESTS = ["runtime-switch", "timing", "nav-accept-language", "popup-about-blank", "geo-first-call-cross-site", "geo-prompt", "native-surfaces", "stock-parity", "language-parity", "regional-language-parity", "look-size", "recursion-depth"];
+const TESTS = ["runtime-switch", "timing", "nav-accept-language", "popup-about-blank", "geo-first-call-cross-site", "geo-prompt", "native-surfaces", "stock-parity", "language-parity", "regional-language-parity", "look-size", "recursion-depth", "private-containers"];
 const available = TESTS.filter(t => fs.existsSync(path.join(here, "tests", `${t}.mjs`)));
 
 const args = process.argv.slice(2);
