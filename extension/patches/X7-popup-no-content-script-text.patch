@@ -1,0 +1,52 @@
+GeoSpoof Browser change notice (Apache-2.0 section 4(b)): modified by GeoSpoof LLC for
+GeoSpoof Browser's built-in add-on.
+X7: under __GEOSPOOF_BROWSER__ the popup's Details tab has no "Overridden APIs" list (the
+browser's engine replaces no page API, so the list of wrapped functions was false there), and a
+change to a site location or the This site card announces no "Reload affected pages to apply
+the change." to screen readers (X3 already hides the visible hint: changes reach open pages at
+once).
+Applied by scripts/build-extension.sh (blueprint 4.5).
+diff --git a/src/popup/site-locations.ts b/src/popup/site-locations.ts
+index 085940c..262a4ab 100644
+--- a/src/popup/site-locations.ts
++++ b/src/popup/site-locations.ts
+@@ -503,6 +503,8 @@ function cardFocusTarget(): HTMLElement | null {
+ 
+ /** The confirmation after a change: the same words as the visible reload hint. */
+ function announceReloadHint(): void {
++  // GeoSpoof Browser change (X7): changes reach open pages at once, so there is nothing to reload.
++  if (__GEOSPOOF_BROWSER__) return;
+   announce(t("siteLocation_reloadHint") || "Reload affected pages to apply the change.");
+ }
+ 
+diff --git a/src/popup/this-site-card.ts b/src/popup/this-site-card.ts
+index 264b7fb..704008c 100644
+--- a/src/popup/this-site-card.ts
++++ b/src/popup/this-site-card.ts
+@@ -366,7 +366,8 @@ async function handleButton(): Promise<void> {
+     else if (isFocusable(hint)) hint.focus();
+   }
+   const status = cardStatusText();
+-  if (!listChange) {
++  // GeoSpoof Browser change (X7): changes reach open pages at once, so no reload is announced.
++  if (!listChange || __GEOSPOOF_BROWSER__) {
+     if (status !== null) announce(status);
+     return;
+   }
+diff --git a/src/popup/ui.ts b/src/popup/ui.ts
+index 53af84a..eddf1c2 100644
+--- a/src/popup/ui.ts
++++ b/src/popup/ui.ts
+@@ -410,7 +410,11 @@ export function updateDetailsView(settings: Settings): void {
+   if (detailWebRTC) {
+     renderWebRTCDetails(detailWebRTC, settings.webrtcProtection);
+   }
+-  if (detailAPIs) {
++  if (detailAPIs && __GEOSPOOF_BROWSER__) {
++    // GeoSpoof Browser change (X7): the browser's engine replaces no page API, so there is no
++    // list of overridden APIs to show.
++    detailAPIs.closest(".detail-section")?.remove();
++  } else if (detailAPIs) {
+     // The locale group appears only when a Reported Language is actually being
+     // applied — `off` (the default) overrides nothing, so listing it would
+     // misrepresent what's active. `match` additionally needs a timezone to

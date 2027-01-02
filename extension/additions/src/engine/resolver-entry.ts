@@ -19,6 +19,7 @@ export {
   matchSiteLocation,
 } from "@/shared/utils/site-locations";
 export { isRestrictedUrl } from "@/background/restricted-url";
+export { pageUrlForScope } from "@/shared/utils/scope";
 export { createSiteGroupLookup, NO_SITE_GROUPS } from "@/shared/site-groups/matcher";
 export { parseFilterEntry } from "@/shared/utils/filter-entries";
 export { MAX_SITE_LOCATIONS };

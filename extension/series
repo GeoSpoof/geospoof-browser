@@ -10,3 +10,5 @@ patches/X2-background-engine-bridge.patch
 patches/X3-popup-hide-reload-hints.patch
 patches/X4-popup-no-promotions.patch
 patches/X5-browser-preserves-location-prompt.patch
+patches/X6-browser-pages-only-restricted.patch
+patches/X7-popup-no-content-script-text.patch

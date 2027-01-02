@@ -123,3 +123,54 @@ add_task(async function no_refresh_warning_on_a_normal_page() {
     BrowserTestUtils.removeTab(popupTab);
   });
 });
+
+// "Extensions cannot run on this page" (#restrictedPageNotice) is a content-script limit of the
+// other browsers. The browser applies the settings on every page a website's content runs in
+// (a data: page here, which the extension counts as restricted) and its own pages have nothing
+// web-visible, so the notice never shows (extension patch X6). The Details tab lists no
+// "Overridden APIs": the engine replaces no page API (X7).
+add_task(async function no_content_script_notices() {
+  const url = WebExtensionPolicy.getByID(ADDON_ID).getURL("popup/popup.html");
+  const loaded = async browser => {
+    await BrowserTestUtils.browserLoaded(browser, false, url);
+    await SpecialPowers.spawn(browser, [], async () => {
+      await ContentTaskUtils.waitForCondition(
+        () => content.document.body?.classList.contains("loaded"),
+        "the popup initialised"
+      );
+    });
+  };
+  for (const page of ["data:text/html,<title>data</title><p>data", "about:preferences"]) {
+    await BrowserTestUtils.withNewTab(page, async () => {
+      const popupTab = BrowserTestUtils.addTab(gBrowser, url);
+      const popup = popupTab.linkedBrowser;
+      await loaded(popup);
+      const state = await SpecialPowers.spawn(popup, [], async () => {
+        // checkPageStatus runs after the settings load; give it the moment the tasks above do.
+        await new Promise(r => content.setTimeout(r, 1500));
+        const doc = content.document;
+        const api = content.wrappedJSObject.browser;
+        const tabs = await api.tabs.query(Cu.cloneInto({ active: true, currentWindow: true }, content));
+        const notice = doc.getElementById("restrictedPageNotice");
+        return {
+          active: tabs[0]?.url,
+          notice: !!notice && notice.checkVisibility(),
+          overriddenApis: !!doc.getElementById("detailAPIs"),
+          labels: [...doc.querySelectorAll("#detailsView .detail-label")].map(l => l.textContent.trim()),
+        };
+      });
+      info(`popup on ${state.active}: ${JSON.stringify(state)}`);
+      // The add-on can't read a browser page's URL (tabs.query leaves it out), so there it
+      // checks that the page in front is one it can't read.
+      if (page.startsWith("about:")) {
+        is(state.active, undefined, "the popup can't read the browser page's URL");
+      } else {
+        ok(state.active?.startsWith("data:text/html"), "the popup read the page in front");
+      }
+      ok(!state.notice, `no "Extensions cannot run on this page" on ${page}`);
+      ok(!state.overriddenApis, "the Details tab has no Overridden APIs list");
+      Assert.greater(state.labels.length, 0, "the Details tab rendered");
+      BrowserTestUtils.removeTab(popupTab);
+    });
+  }
+});

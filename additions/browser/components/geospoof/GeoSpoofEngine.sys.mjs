@@ -406,7 +406,7 @@ export function resolve(spec) {
  * Location, the network or anything else that could hold the user's real place.
  *   null: no policy, or a policy without display (an older add-on);
  *   "first": no main place (also while off);
- *   "off": GeoSpoof off, or this http(s) site out of scope (`site` is its host);
+ *   "off": GeoSpoof off, or this page out of scope (`site` is its host, null for file: or data:);
  *   "site": a site location with a display entry covers the site;
  *   "vpn" / "on": the main place, synced with the VPN or not.
  * `timezone` is the identity's (the site's, else the main one's) and may be null.
@@ -420,10 +420,13 @@ export function displayFor(spec) {
   if (!settings.enabled) {
     return result(display.main ? "off" : "first");
   }
-  if (typeof spec === "string" && /^https?:/i.test(spec)) {
+  // A page the engine covers, judged as resolve() judges it (reader view by its article's page,
+  // a blob: page by its site); the browser's own pages fall through to the main place.
+  const page = typeof spec === "string" ? lazy.Resolver.pageUrlForScope(spec) : null;
+  if (page && !lazy.Resolver.isRestrictedUrl(page)) {
     let host = null;
     try {
-      host = Services.io.newURI(spec).host || null;
+      host = /^https?:/i.test(page) ? Services.io.newURI(page).host || null : null;
     } catch {}
     const r = lazy.Resolver.resolveSiteSettings(settings, spec, lazy.Resolver.isRestrictedUrl, lookup);
     if (!r.enabled) {

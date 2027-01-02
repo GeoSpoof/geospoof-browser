@@ -50,4 +50,12 @@ add_task(function test_resolve_site_location_and_group() {
   Assert.equal(at("https://b.test/").siteLocation, null);
   Assert.ok(at("https://b.test/").enabled);
   Assert.ok(!at("about:blank").enabled, "restricted URLs are off");
+  Assert.equal(
+    at("about:reader?url=" + encodeURIComponent("https://a.test/x")).siteLocation?.id,
+    "1",
+    "reader view follows its page"
+  );
+  Assert.equal(Resolver.pageUrlForScope("about:reader?url=" + encodeURIComponent("https://a.test/x?y=1")), "https://a.test/x?y=1");
+  Assert.ok(Resolver.isRestrictedUrl("about:reader?url=" + encodeURIComponent("about:config")));
+  Assert.ok(!Resolver.isRestrictedUrl("https://addons.mozilla.org/"), "no content-script limit in the browser");
 });
